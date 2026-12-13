@@ -455,19 +455,25 @@ function registerLibraryIpc(ctx) {
       const installDir = findEpicGameInstallDir(epicAppName);
       if (!installDir) {
         console.warn('[Epic] No se pudo resolver la carpeta de instalación de', epicAppName, '- suspendiendo el launcher como fallback');
-        if (appRecord && (appRecord.source === 'epic' || String(appRecord.id || '').startsWith('epic_')) && appRecord.isInstalled === false) {
-          return { success: false, error: 'epic-game-not-installed' };
-        }
         shell.openExternal(executablePath).catch(console.error);
         suspendLauncherForGame('Epic');
-        setTimeout(() => {
+        const epicFallbackTimer = setTimeout(() => {
           if (state.mainWindow && !state.mainWindow.isDestroyed()) {
             state.mainWindow.webContents.send('game-closed', id);
+            refocusLauncherAfterGame('Epic');
           }
         }, 90000);
+        // Allow cancellation if a future watcher fires game-closed first
+        if (!state.epicFallbackTimers) state.epicFallbackTimers = new Map();
+        state.epicFallbackTimers.set(id, epicFallbackTimer);
         return { success: true, suspended: true };
       }
       shell.openExternal(executablePath).catch(console.error);
+      // Cancel any fallback timer from a previous failed launch of this same game
+      if (state.epicFallbackTimers && state.epicFallbackTimers.has(id)) {
+        clearTimeout(state.epicFallbackTimers.get(id));
+        state.epicFallbackTimers.delete(id);
+      }
       startSteamGameWatch(id, epicAppName, installDir, 'Epic', {
         title: appRecord?.title,
         image: resolveAppRecordThumbnail(appRecord),
