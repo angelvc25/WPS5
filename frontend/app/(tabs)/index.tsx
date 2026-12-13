@@ -11,7 +11,7 @@ import { PSIcons } from '@/constants/psIcons';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useUser } from '@/contexts/UserContext';
 import { fetchAwGameAchievements, fetchPcGameAchievements } from '@/services/achievementWatcherService';
-import { isEpicGame, isEpicGameInstalled, resolveEpicInstallPath } from '@/services/epicLaunchService';
+import { isEpicGame, isEpicGameInstalled, resolveEpicInstallPath, resolveEpicUninstallPath } from '@/services/epicLaunchService';
 import { fetchGameVideosByName, GameVideoResult } from '@/services/gameVideoService';
 import { fetchGamingNews } from '@/services/newsService';
 import { syncProfileMediaToOnline } from '@/services/onlineAccountService';
@@ -799,6 +799,7 @@ export default function ConsoleHome() {
     profileMenuFocusIndex,
     contextMenuFocusIndex,
     contextMenuMode: contextMenuSource,
+    contextMenuIsEpicInstalled: isEpicGame(contextMenuTargetItem) && isEpicGameInstalled(contextMenuTargetItem),
     modalSelectedIndex,
     setActiveTab,
     handleLaunchApp: (item: ConsoleItem) => _handleLaunchAppRef.current(item),
@@ -1473,6 +1474,19 @@ export default function ConsoleHome() {
     ) {
       // Eliminar juego
       setDeleteConfirmItem(item);
+    } else if (idx === 'epicUninstall') {
+      // Desinstalar desde Epic: abre el Epic Launcher en la pantalla de desinstalación
+      // del juego. Cuando el usuario vuelve al launcher, el sync de Epic actualizará
+      // el estado instalado y el juego dejará de aparecer en "Instalados".
+      const uninstallUrl = resolveEpicUninstallPath(item);
+      if (uninstallUrl && Platform.OS === 'web' && (window as any).electronAPI?.openUrl) {
+        (window as any).electronAPI.openUrl(uninstallUrl);
+      } else if (uninstallUrl) {
+        // Fallback para plataformas no-Electron (abre la URL del sistema)
+        if (typeof window !== 'undefined') {
+          window.open(uninstallUrl, '_blank');
+        }
+      }
     }
   };
 
@@ -2964,6 +2978,7 @@ export default function ConsoleHome() {
             onToggleFavorite={handleToggleFavorite}
             mode={contextMenuSource === 'library' ? 'library' : 'carousel'}
             leftOffset={contextMenuSource === 'library' ? 0 : undefined}
+            isEpicInstalled={isEpicGame(contextMenuTargetItem) && isEpicGameInstalled(contextMenuTargetItem)}
             submenuMode={contextMenuSubmenuMode}
             collections={collections}
             onAddToCollection={(collectionId) => {

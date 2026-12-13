@@ -86,6 +86,8 @@ interface GameContextMenuProps {
   onToggleFavorite?: () => void;
   /** Modo de visualización: 'carousel' (por defecto) o 'library' */
   mode?: 'carousel' | 'library';
+  /** true si el juego es de Epic Games y está actualmente instalado (muestra la opción de desinstalar via Epic) */
+  isEpicInstalled?: boolean;
   /** Offset horizontal de anclaje (en carrusel es BASE_LEFT_OFFSET) */
   leftOffset?: number;
   // ─── Submenu props ────────────────────────────────────────────────────────
@@ -116,6 +118,7 @@ export default function GameContextMenu({
   onToggleFavorite,
   mode = 'carousel',
   leftOffset,
+  isEpicInstalled = false,
   submenuMode = null,
   collections = [],
   onAddToCollection,
@@ -139,20 +142,23 @@ export default function GameContextMenu({
   const ITEM_HEIGHT = s(BASE_ITEM_HEIGHT);
   const LEFT_OFFSET = leftOffset !== undefined ? s(leftOffset) : s(BASE_LEFT_OFFSET);
 
-  const favoriteIndex = isLibraryMode ? 3 : FAVORITE_INDEX;
-  const pinIndex = isLibraryMode ? 4 : PIN_INDEX;
-
   const options = isLibraryMode
     ? [
         { id: 'delete', labelKey: 'context.delete' as TranslationKey },
         { id: 'location', labelKey: 'context.location' as TranslationKey },
         { id: 'addToCollection', labelKey: 'context.addToCollection' as TranslationKey },
+        ...(isEpicInstalled
+          ? [{ id: 'epicUninstall', labelKey: 'context.epicUninstall' as TranslationKey }]
+          : []),
       ]
     : [
         { id: 'manage', labelKey: 'context.manage' as TranslationKey },
         { id: 'location', labelKey: 'context.location' as TranslationKey },
         { id: 'delete', labelKey: 'context.delete' as TranslationKey },
       ];
+
+  const favoriteIndex = isLibraryMode ? options.length : FAVORITE_INDEX;
+  const pinIndex = isLibraryMode ? options.length + 1 : PIN_INDEX;
 
   // ─── Animated opacity per item for smooth focus glow transition ───────────
   // 10 entries to safely cover main menu items + submenu rows

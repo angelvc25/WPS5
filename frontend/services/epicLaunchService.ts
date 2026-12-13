@@ -79,3 +79,17 @@ export function resolveEpicInstallPath(item: EpicLaunchableItem | null | undefin
   const title = (item as any).title as string | undefined;
   return appName ? buildEpicInstallUrl(appName, item.namespace, item.catalogItemId, title) : undefined;
 }
+
+export function buildEpicUninstallUrl(appName: string, namespace?: string, catalogItemId?: string): string {
+  if (namespace && catalogItemId && appName) {
+    const composite = `${namespace}:${catalogItemId}:${appName}`;
+    return `com.epicgames.launcher://apps/${encodeURIComponent(composite)}?action=uninstall`;
+  }
+  return `com.epicgames.launcher://apps/${encodeURIComponent(appName)}?action=uninstall`;
+}
+
+export function resolveEpicUninstallPath(item: EpicLaunchableItem | null | undefined): string | undefined {
+  if (!item || !isEpicGame(item) || !isEpicGameInstalled(item)) return undefined;
+  const appName = getEpicAppName(item);
+  return appName ? buildEpicUninstallUrl(appName, item.namespace, item.catalogItemId) : undefined;
+}

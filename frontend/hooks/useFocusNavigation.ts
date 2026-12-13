@@ -125,6 +125,8 @@ export interface UseFocusNavigationOptions {
   handleProfileMenuAction: (index: number) => void;
   handleSystemNavAction: (index: number) => void;
   contextMenuMode?: 'carousel' | 'library';
+  /** true si el juego del menú contextual activo es de Epic y está instalado */
+  contextMenuIsEpicInstalled?: boolean;
   setAddModalVisible: (v: boolean) => void;
   setFavoritesVisible: (v: boolean) => void;
   setRandomSelectorVisible: (v: boolean) => void;
@@ -484,7 +486,9 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
           o.setIsContextMenuOpen(false);
           soundService.playBack();
         } else if (e.key === 'ArrowDown') {
-          const maxIdx = o.contextMenuMode === 'library' ? 4 : 4;
+          const maxIdx = o.contextMenuMode === 'library'
+            ? (o.contextMenuIsEpicInstalled ? 5 : 4)
+            : 4;
           o.setContextMenuFocusIndex(prev => Math.min(prev + 1, maxIdx));
           soundService.playNavigation();
         } else if (e.key === 'ArrowUp') {
@@ -492,13 +496,21 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
           soundService.playNavigation();
         } else if (e.key === 'Enter') {
           if (o.contextMenuMode === 'library') {
-            if (o.contextMenuFocusIndex === 3) {
+            // En library, las opciones son:
+            //   0: delete  1: location  2: addToCollection  [3: epicUninstall (opcional)]
+            //   favoriteIndex = optionCount  pinIndex = optionCount + 1
+            const optionCount = o.contextMenuIsEpicInstalled ? 4 : 3;
+            const favoriteIdx = optionCount;
+            const pinIdx = optionCount + 1;
+            if (o.contextMenuFocusIndex === favoriteIdx) {
               o.handleToggleFavorite();
-            } else if (o.contextMenuFocusIndex === 4) {
+            } else if (o.contextMenuFocusIndex === pinIdx) {
               o.handleTogglePin();
             } else if (o.contextMenuFocusIndex === 2) {
               // "Añadir a la colección" — abre el submenu sin cerrar el menú
               o.handleContextMenuAction('addToCollection');
+            } else if (o.contextMenuIsEpicInstalled && o.contextMenuFocusIndex === 3) {
+              o.handleContextMenuAction('epicUninstall');
             } else {
               o.handleContextMenuAction(o.contextMenuFocusIndex);
             }
