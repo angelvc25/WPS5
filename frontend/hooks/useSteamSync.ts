@@ -3,7 +3,7 @@ import { UserProfile } from '@/components/UserSelectScreen';
 import { useIntroDone } from '@/hooks/useLauncherSettled';
 import { TranslationKey } from '@/i18n/translations';
 import { fetchEpicInstalledGames } from '@/services/epicInstallService';
-import { buildEpicRunUrl, isEpicGame, isEpicGameInstalled } from '@/services/epicLaunchService';
+import { buildEpicRunUrl, isEpicGameInstalled } from '@/services/epicLaunchService';
 import { fetchStoredEpicGames, getEpicLibrarySettings, syncEpicLibrary } from '@/services/epicLibraryService';
 import { fetchSteamGridData } from '@/services/steamGridService';
 import { fetchSteamInstalledAppIds, fetchSteamInstalledGamesDetailed } from '@/services/steamInstallService';
@@ -487,16 +487,8 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
 
     const initialCached = Array.from(readEpicCachedMap().values());
     if (initialCached.length > 0 && epicGamesRef.current.length === 0) {
-      // Usar el caché solo para imágenes/metadatos visuales, nunca como
-      // fuente de verdad para isInstalled. La DB (fetchStoredEpicGames)
-      // es quien manda para el estado de instalación.
-      // Cargamos el caché pero con isInstalled forzado a false para todos
-      // hasta que la DB confirme el estado real.
-      const cachedWithInstallReset = initialCached.map(g =>
-        isEpicGame(g) ? { ...g, isInstalled: false, installDir: '', executable: '', path: '' } : g
-      );
-      setEpicGames(cachedWithInstallReset);
-      epicGamesRef.current = cachedWithInstallReset;
+      setEpicGames(initialCached);
+      epicGamesRef.current = initialCached;
     }
 
     fetchStoredEpicGames().then((stored) => {

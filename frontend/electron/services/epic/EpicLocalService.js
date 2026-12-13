@@ -580,6 +580,76 @@ class EpicLocalService {
       }
     }
 
+    // ── Fuente principal para EGL v2: installations.jsonl ───────────────────
+    // Este archivo es el registro canónico del launcher. Cada línea es un
+    // evento; la última entrada por installationId es el estado actual.
+    // Una entrada con "deleted: true" significa desinstalado.
+    const eglV2Path = this.getEglV2DataPath();
+    if (eglV2Path) {
+      const installationsPath = path.join(eglV2Path, 'installations.jsonl');
+      if (this.fs.existsSync(installationsPath)) {
+        try {
+          const lines = this.fs.readFileSync(installationsPath, 'utf8').split(/\r?\n/).filter(Boolean);
+          // Saltamos la primera línea (header con version/writtenAt/entries)
+          const byInstallationId = new Map();
+          for (const line of lines) {
+            try {
+              const entry = JSON.parse(line);
+              if (entry.installationId) {
+                byInstallationId.set(entry.installationId, entry);
+              }
+            } catch { /* skip malformed lines */ }
+          }
+
+          for (const entry of byInstallationId.values()) {
+            // Ignorar eliminados o instalaciones incompletas
+            if (entry.deleted) continue;
+            if (!entry.complete) continue;
+
+            const appName = String(entry.artifactId || '').trim();
+            const installDir = String(entry.dir || '').trim();
+            if (!appName || !installDir) continue;
+
+            const appKey = appName.toLowerCase();
+            // No sobreescribir un juego ya detectado por .item (más prioritario)
+            if (gamesByAppName.has(appKey)) continue;
+
+            // Verificar que la carpeta existe en disco
+            if (!this.fs.existsSync(installDir)) continue;
+
+            const launchExecutable = String(entry.launchExecutable || '').trim();
+            const candidateLaunchPath = launchExecutable
+              ? path.join(installDir, launchExecutable)
+              : installDir;
+            const launchPath = this.fs.existsSync(candidateLaunchPath)
+              ? candidateLaunchPath
+              : installDir;
+
+            const title = cleanGameTitle(path.basename(installDir));
+
+            gamesByAppName.set(appKey, {
+              id: `epic_${appName}`,
+              appName,
+              namespace: String(entry.namespace || '').trim(),
+              catalogItemId: String(entry.itemId || '').trim(),
+              title,
+              installDir: path.normalize(installDir),
+              installLocation: path.normalize(installDir),
+              executable: launchExecutable,
+              launchExecutable,
+              launchPath,
+              isInstalled: true,
+              platformId: 'Epic',
+              platform: 'Epic',
+              source: 'epic',
+            });
+          }
+        } catch (err) {
+          console.warn('[EpicLocal] Error leyendo installations.jsonl:', err.message);
+        }
+      }
+    }
+
     // Fallback para juegos instalados nativamente por EGL v2 sin archivo .item
     const { installedKeys, candidateRoots } = this.getEglV2InstalledSignals();
     if (installedKeys.length > 0) {

@@ -467,15 +467,21 @@ class EpicLibraryService {
         if (g.isInstalled === false) continue;
 
         const gAppName = String(g.appName || String(g.id || '').replace(/^epic_/, '')).toLowerCase();
-        const appNameMissing = gAppName && !installedAppNames.has(gAppName);
+        const appNameMissing = gAppName ? !installedAppNames.has(gAppName) : false;
 
-        // Comprobar si el directorio de instalación ya no existe en disco
-        // (cubre el caso de juegos cuyo appName no coincide con la cuenta pero
-        // cuya carpeta fue borrada/desinstalada).
+        // Comprobar si el directorio de instalación ya no existe en disco.
+        // Solo se usa como criterio de desinstalación cuando el appName además
+        // no aparece en los manifiestos locales (evita falsos positivos durante
+        // instalaciones en curso donde el .item aún no existe).
         const installDir = String(g.installDir || '').trim();
         const dirGone = installDir ? !require('fs').existsSync(installDir) : false;
 
-        if (appNameMissing || dirGone) {
+        // Marcar como no instalado solo si AMBAS condiciones se cumplen:
+        // - el appName no está en los manifiestos detectados, Y
+        // - la carpeta de instalación no existe en disco (o no había carpeta).
+        // Usar OR causaría falsos negativos en instalaciones en curso (sin .item aún)
+        // y falsos positivos en juegos de cuenta sin instalación local.
+        if (appNameMissing && (dirGone || !installDir)) {
           existingGames[i] = {
             ...g,
             isInstalled: false,
