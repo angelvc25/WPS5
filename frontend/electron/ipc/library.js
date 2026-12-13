@@ -311,10 +311,16 @@ function registerLibraryIpc(ctx) {
     const filterNonEmpty = (obj) =>
       Object.fromEntries(Object.entries(obj).filter(([_, v]) => v !== '' && v !== null && v !== undefined));
 
+    const filteredPatch = filterNonEmpty(updatedApp);
+    if (typeof filteredPatch.image === 'string' && filteredPatch.image.trim()) filteredPatch.customImage = true;
+    if (typeof filteredPatch.backgroundImage === 'string' && filteredPatch.backgroundImage.trim()) filteredPatch.customBackground = true;
+    if (typeof filteredPatch.logo === 'string' && filteredPatch.logo.trim()) filteredPatch.customLogo = true;
+    if (typeof filteredPatch.title === 'string' && filteredPatch.title.trim()) filteredPatch.customTitle = true;
+
     const updateInList = (list) => {
       const index = list.findIndex((item) => item.id === updatedApp.id);
       if (index !== -1) {
-        list[index] = { ...list[index], ...filterNonEmpty(updatedApp) };
+        list[index] = { ...list[index], ...filteredPatch };
         return true;
       }
       return false;
@@ -328,7 +334,7 @@ function registerLibraryIpc(ctx) {
           title: 'Spotify',
           type: 'media',
           platform: 'Spotify',
-          ...filterNonEmpty(updatedApp),
+          ...filteredPatch,
         });
       } else if (
         updatedApp.id.toString().startsWith('steam_') ||
@@ -337,7 +343,7 @@ function registerLibraryIpc(ctx) {
       ) {
         if (updatedApp.title && updatedApp.title.trim() && updatedApp.title !== 'Juego') {
           data.games = data.games || [];
-          data.games.push({ ...filterNonEmpty(updatedApp) });
+          data.games.push({ ...filteredPatch });
         }
       } else {
         return { success: false, error: 'App not found' };

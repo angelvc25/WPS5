@@ -578,6 +578,7 @@ export default function ConsoleHome() {
   // y orphan installs, que pueden cargarse ligeramente m�s tarde sin problema.
   // Se inicializa con array temporal; useLibrary proveer� games real.
   const [_gamesForSteam, _setGamesForSteam] = useState<ConsoleItem[]>([]);
+  const _loadAppsRef = useRef<() => void>(() => { });
   const {
     steamGames,
     setSteamGames,
@@ -598,7 +599,14 @@ export default function ConsoleHome() {
     downloadingSteamGames,
     isSteamTrackedGame,
     getEffectiveSteamGames,
-  } = useSteamSync({ activeUser, games: _gamesForSteam, t, language, libraryTab });
+  } = useSteamSync({
+    activeUser,
+    games: _gamesForSteam,
+    t,
+    language,
+    libraryTab,
+    onEpicSynced: () => _loadAppsRef.current(),
+  });
 
   // -- useLibrary ------------------------------------------------------------
   const GAMES_LIMIT = 10;
@@ -651,8 +659,9 @@ export default function ConsoleHome() {
 
   // Sincroniza games al state auxiliar usado por useSteamSync para overrides/orphans
   useEffect(() => {
+    _loadAppsRef.current = loadApps;
     _setGamesForSteam(games);
-  }, [games]);
+  }, [games, loadApps]);
 
   // Wrapper con firma () => void para el JSX (DeleteConfirmView.onConfirm)
   const handleConfirmDeleteGame = useCallback(() => {

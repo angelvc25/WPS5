@@ -555,6 +555,10 @@ export function useLibrary({
                     installDir: app.installDir,
                     executable: app.executable,
                     lastSyncedAt: app.lastSyncedAt,
+                    customImage: app.customImage,
+                    customBackground: app.customBackground,
+                    customLogo: app.customLogo,
+                    customTitle: app.customTitle,
                     retroSystem: app.retroSystem,
                     isPinned: app.isPinned,
                 });
@@ -828,10 +832,14 @@ export function useLibrary({
 
         if (id.startsWith('epic_')) {
             setEpicGames(prev => {
-                if (prev.some(g => String(g.id) === id)) {
-                    return prev.map(g => String(g.id) === id ? formatUpdated(g) : g);
-                }
-                return [...prev, formatUpdated({ id } as ConsoleItem)];
+                const updatedList = prev.some(g => String(g.id) === id)
+                    ? prev.map(g => String(g.id) === id ? formatUpdated(g) : g)
+                    : [...prev, formatUpdated({ id } as ConsoleItem)];
+                epicGamesRef.current = updatedList;
+                try {
+                    localStorage.setItem('epic_games_cache', JSON.stringify(updatedList));
+                } catch { /* noop */ }
+                return updatedList;
             });
         }
 

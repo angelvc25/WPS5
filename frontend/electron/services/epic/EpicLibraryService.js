@@ -363,11 +363,28 @@ class EpicLibraryService {
         added++;
       } else {
         const prev = existingGames[matchIdx];
+        const hasCustomImage =
+          Boolean(prev.customImage) ||
+          (Boolean(prev.image) && (
+            String(prev.image).startsWith('local-file://') ||
+            String(prev.image).startsWith('data:') ||
+            (Boolean(prev.cover) && prev.image !== prev.cover)
+          ));
+        const hasCustomBackground =
+          Boolean(prev.customBackground) ||
+          (Boolean(prev.backgroundImage) && (
+            String(prev.backgroundImage).startsWith('local-file://') ||
+            String(prev.backgroundImage).startsWith('data:') ||
+            (Boolean(prev.background) && prev.backgroundImage !== prev.background)
+          ));
+        const hasCustomLogo = Boolean(prev.customLogo) || Boolean(prev.logo);
+        const hasCustomTitle = Boolean(prev.customTitle);
+
         // Preservar id original si el usuario ya lo tenia agregado manualmente o con override
         const merged = {
           ...prev,
           id: prev.id || stableId,
-          title: options.updateMetadata ? (incoming.title || prev.title) : (prev.title || incoming.title),
+          title: (!hasCustomTitle && options.updateMetadata) ? (incoming.title || prev.title) : (prev.title || incoming.title),
           type: prev.type || 'game',
           platform: prev.platform || 'Epic',
           platformId: prev.platformId || 'Epic',
@@ -385,28 +402,38 @@ class EpicLibraryService {
           lastSyncedAt: now,
         };
 
-        // Preservar arte y metadatos personalizados del usuario salvo cuando faltan o se pidio actualizar metadatos
-        if (options.updateMetadata) {
-          if (resolvedCover && !String(prev.image || '').startsWith('local-file://')) {
+        // Nunca sobrescribir portadas/fondos/logos personalizados del usuario aunque updateMetadata este activo
+        if (!hasCustomImage) {
+          if (resolvedCover && (options.updateMetadata || !prev.image)) {
             merged.image = resolvedCover;
+          }
+          if (resolvedCover && (options.updateMetadata || !prev.cover)) {
             merged.cover = resolvedCover;
           }
-          if (resolvedBg && !String(prev.backgroundImage || '').startsWith('local-file://')) {
+        } else if (resolvedCover && !prev.cover) {
+          merged.cover = resolvedCover;
+        }
+
+        if (!hasCustomBackground) {
+          if (resolvedBg && (options.updateMetadata || !prev.backgroundImage)) {
             merged.backgroundImage = resolvedBg;
+          }
+          if (resolvedBg && (options.updateMetadata || !prev.background)) {
             merged.background = resolvedBg;
           }
-          if (resolvedLogo && !String(prev.logo || '').startsWith('local-file://')) {
-            merged.logo = resolvedLogo;
-          }
+        } else if (resolvedBg && !prev.background) {
+          merged.background = resolvedBg;
+        }
+
+        if (!hasCustomLogo && resolvedLogo && (options.updateMetadata || !prev.logo)) {
+          merged.logo = resolvedLogo;
+        }
+
+        if (options.updateMetadata) {
           if (incoming.description) merged.description = incoming.description;
           if (incoming.publisher) merged.publisher = incoming.publisher;
           if (incoming.releaseDate) merged.releaseDate = incoming.releaseDate;
         } else {
-          if (!prev.image && resolvedCover) merged.image = resolvedCover;
-          if (!prev.cover && resolvedCover) merged.cover = resolvedCover;
-          if (!prev.backgroundImage && resolvedBg) merged.backgroundImage = resolvedBg;
-          if (!prev.background && resolvedBg) merged.background = resolvedBg;
-          if (!prev.logo && resolvedLogo) merged.logo = resolvedLogo;
           if (!prev.description && incoming.description) merged.description = incoming.description;
           if (!prev.publisher && incoming.publisher) merged.publisher = incoming.publisher;
           if (!prev.releaseDate && incoming.releaseDate) merged.releaseDate = incoming.releaseDate;

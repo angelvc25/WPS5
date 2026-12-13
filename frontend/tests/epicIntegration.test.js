@@ -681,3 +681,60 @@ test('EpicLocalService detects Epic Games Launcher v2 (com.epicgames.eglv2) mani
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('EpicLibraryService never overwrites custom user covers/backgrounds/logos even when updateMetadata is true', () => {
+  const db = {
+    games: [
+      {
+        id: 'epic_CustomApp',
+        appName: 'CustomApp',
+        title: 'Custom Game',
+        platform: 'Epic',
+        image: 'https://cdn.steamgriddb.com/custom-cover.png',
+        cover: 'https://cdn.epic/catalog-cover.jpg',
+        backgroundImage: 'https://cdn.steamgriddb.com/custom-bg.png',
+        background: 'https://cdn.epic/catalog-bg.jpg',
+        logo: 'https://cdn.steamgriddb.com/custom-logo.png',
+        customImage: true,
+        customBackground: true,
+        customLogo: true,
+      },
+      {
+        id: 'epic_SgdbHttpApp',
+        appName: 'SgdbHttpApp',
+        title: 'SGDB HTTP Game',
+        platform: 'Epic',
+        image: 'https://cdn.steamgriddb.com/user-chosen.png',
+        cover: 'https://cdn.epic/default-cover.jpg',
+      },
+    ],
+  };
+
+  const merged = EpicLibraryService.mergeEpicGamesIntoDatabase(
+    db,
+    [
+      {
+        appName: 'CustomApp',
+        title: 'Epic Official Title',
+        cover: 'https://cdn.epic/new-catalog-cover.jpg',
+        background: 'https://cdn.epic/new-catalog-bg.jpg',
+        logo: 'https://cdn.epic/new-catalog-logo.png',
+        isInstalled: true,
+      },
+      {
+        appName: 'SgdbHttpApp',
+        title: 'SGDB HTTP Game',
+        cover: 'https://cdn.epic/default-cover.jpg',
+        isInstalled: false,
+      },
+    ],
+    { updateMetadata: true, detectLocalInstalls: true, accountSyncCompleted: true }
+  );
+
+  const custom = merged.games.find((g) => g.id === 'epic_CustomApp');
+  const sgdb = merged.games.find((g) => g.id === 'epic_SgdbHttpApp');
+  assert.equal(custom.image, 'https://cdn.steamgriddb.com/custom-cover.png');
+  assert.equal(custom.backgroundImage, 'https://cdn.steamgriddb.com/custom-bg.png');
+  assert.equal(custom.logo, 'https://cdn.steamgriddb.com/custom-logo.png');
+  assert.equal(sgdb.image, 'https://cdn.steamgriddb.com/user-chosen.png');
+});
