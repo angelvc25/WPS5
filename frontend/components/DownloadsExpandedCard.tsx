@@ -1,5 +1,7 @@
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
+import type { EpicInstallItem } from '@/hooks/useEpicInstalls';
+import { useEpicInstalls } from '@/hooks/useEpicInstalls';
 import { useSteamDownloads } from '@/hooks/useSteamDownloads';
 import { soundService } from '@/services/soundService';
 import { Ionicons } from '@expo/vector-icons';

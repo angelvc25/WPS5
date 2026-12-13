@@ -1,4 +1,5 @@
 import { useTranslation } from '@/contexts/LanguageContext';
+import type { EpicInstallItem } from '@/hooks/useEpicInstalls';
 import { useAnimClockReady, useLauncherSettled } from '@/hooks/useLauncherSettled';
 import type { SteamDownloadItem } from '@/hooks/useSteamDownloads';
 import { toastService } from '@/services/toastService';

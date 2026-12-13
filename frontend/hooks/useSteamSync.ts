@@ -14,6 +14,8 @@ import { toastService } from '@/services/toastService';
 import { fetchXboxInstalledGames } from '@/services/xboxInstallService';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import type { EpicInstallItem } from './useEpicInstalls';
+import { useEpicInstalls } from './useEpicInstalls';
 import type { SteamDownloadItem } from './useSteamDownloads';
 import { useSteamDownloads } from './useSteamDownloads';
 
