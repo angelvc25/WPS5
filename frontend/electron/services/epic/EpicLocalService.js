@@ -642,7 +642,43 @@ class EpicLocalService {
     const fallbackApp = appList.find(
       (a) => a?.AppName && String(a.AppName).toLowerCase() === lowerTarget && a.InstallLocation && this.fs.existsSync(a.InstallLocation)
     );
-    return fallbackApp ? path.normalize(fallbackApp.InstallLocation) : null;
+    if (fallbackApp) return path.normalize(fallbackApp.InstallLocation);
+
+    // Third attempt: fresh disk read of manifest files, bypassing all caches.
+    try {
+      const manifestDirs = this.getManifestDirectories();
+      for (const manifestsPath of manifestDirs) {
+        let files = [];
+        try {
+          files = this.fs.readdirSync(manifestsPath).filter((f) => f.endsWith('.item'));
+        } catch (_) {
+          continue;
+        }
+        for (const file of files) {
+          try {
+            const filePath = path.join(manifestsPath, file);
+            const content = this.fs.readFileSync(filePath, 'utf8');
+            if (!content || !content.trim()) continue;
+            const manifest = JSON.parse(content);
+            if (
+              manifest &&
+              manifest.AppName &&
+              String(manifest.AppName).toLowerCase() === lowerTarget &&
+              manifest.InstallLocation &&
+              this.fs.existsSync(manifest.InstallLocation)
+            ) {
+              return path.normalize(manifest.InstallLocation);
+            }
+          } catch (_) {
+            // skip unreadable/unparseable manifest
+          }
+        }
+      }
+    } catch (_) {
+      // fall through to null
+    }
+
+    return null;
   }
 }
 

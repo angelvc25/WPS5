@@ -454,12 +454,18 @@ function registerLibraryIpc(ctx) {
       const epicAppName = rawAppParam.includes(':') ? rawAppParam.split(':').pop() : rawAppParam;
       const installDir = findEpicGameInstallDir(epicAppName);
       if (!installDir) {
-        console.warn('[Epic] No se pudo resolver la carpeta de instalación de', epicAppName, '- el launcher no se suspenderá');
+        console.warn('[Epic] No se pudo resolver la carpeta de instalación de', epicAppName, '- suspendiendo el launcher como fallback');
         if (appRecord && (appRecord.source === 'epic' || String(appRecord.id || '').startsWith('epic_')) && appRecord.isInstalled === false) {
           return { success: false, error: 'epic-game-not-installed' };
         }
         shell.openExternal(executablePath).catch(console.error);
-        return { success: true, suspended: false };
+        suspendLauncherForGame('Epic');
+        setTimeout(() => {
+          if (state.mainWindow && !state.mainWindow.isDestroyed()) {
+            state.mainWindow.webContents.send('game-closed', id);
+          }
+        }, 90000);
+        return { success: true, suspended: true };
       }
       shell.openExternal(executablePath).catch(console.error);
       startSteamGameWatch(id, epicAppName, installDir, 'Epic', {
