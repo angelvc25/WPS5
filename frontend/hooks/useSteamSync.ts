@@ -324,6 +324,8 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
   const epicAutoSyncInFlightRef = useRef(false);
   const onEpicSyncedRef = useRef(onEpicSynced);
   onEpicSyncedRef.current = onEpicSynced;
+  const activeUserRef = useRef(activeUser);
+  activeUserRef.current = activeUser;
 
   const toEpicImageSource = useCallback((val: any) => {
     if (!val) return null;
@@ -501,15 +503,35 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
 
     const removeEpicUpdatedListener = (window as any).electronAPI?.onEpicLibraryUpdated
       ? (window as any).electronAPI.onEpicLibraryUpdated((updatedGames: any[]) => {
-        if (cancelled || !Array.isArray(updatedGames) || epicAutoSyncInFlightRef.current) return;
+        if (cancelled || !Array.isArray(updatedGames)) return;
         void applyEpicGamesAndEnrichMissing(updatedGames, false, () => cancelled);
         onEpicSyncedRef.current?.();
+      })
+      : null;
+
+    const removeInstallCompletedListener = (window as any).electronAPI?.onEpicInstallCompleted
+      ? (window as any).electronAPI.onEpicInstallCompleted(() => {
+        if (cancelled) return;
+        setTimeout(async () => {
+          if (cancelled) return;
+          try {
+            const userId = activeUserRef.current?.id || 'default';
+            const syncRes = await syncEpicLibrary(userId);
+            if (!cancelled && Array.isArray(syncRes?.games)) {
+              await applyEpicGamesAndEnrichMissing(syncRes.games, false, () => cancelled);
+              onEpicSyncedRef.current?.();
+            }
+          } catch (err) {
+            console.warn('[Epic] Error en sincronización post-instalación:', (err as any)?.message || err);
+          }
+        }, 3000);
       })
       : null;
 
     return () => {
       cancelled = true;
       if (removeEpicUpdatedListener) removeEpicUpdatedListener();
+      if (removeInstallCompletedListener) removeInstallCompletedListener();
     };
   }, [settled, applyEpicGamesAndEnrichMissing, formatEpicList, readEpicCachedMap]);
 

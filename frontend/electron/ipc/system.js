@@ -332,9 +332,19 @@ function registerSystemIpc(ctx) {
             const segments = appsPart.split(':');
             const appName = segments[segments.length - 1];
             if (appName) {
+              // Extraer el título del parámetro query &title=
+              let gameTitle = appName;
+              try {
+                const parsedUrl = new URL(url.replace('com.epicgames.launcher://', 'https://dummy/'));
+                const rawTitle = parsedUrl.searchParams.get('title');
+                if (rawTitle) {
+                  const decoded = decodeURIComponent(rawTitle);
+                  if (decoded.trim()) gameTitle = decoded.trim();
+                }
+              } catch (_) { /* noop */ }
               const mainWindow = state.mainWindow;
-              console.log('[Epic] Iniciando seguimiento de instalación para:', appName);
-              startEpicInstallTracker(appName, appName, epicLocalService, epicLibraryService, mainWindow);
+              console.log('[Epic] Iniciando seguimiento de instalación para:', appName, '/ título:', gameTitle);
+              startEpicInstallTracker(appName, gameTitle, epicLocalService, epicLibraryService, mainWindow);
             }
           }
         } catch (trackErr) {

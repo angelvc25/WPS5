@@ -77,6 +77,7 @@ function startEpicInstallTracker(appName, title, epicLocalService, epicLibrarySe
     isComplete: false,
     installSize: 0,
     bytesDownloaded: 0,
+    knownInstallSize: 0,
     intervalId: null,
     timeoutId: null,
     startedAt,
@@ -103,9 +104,11 @@ function startEpicInstallTracker(appName, title, epicLocalService, epicLibrarySe
     }
 
     // Re-sync de librería en fire-and-forget
-    epicLibraryService.syncLibrary('default', {}).catch((err) => {
-      console.warn('[Epic] Auto-resync failed:', err.message);
-    });
+    setTimeout(() => {
+      epicLibraryService.syncLibrary('default', {}).catch((err) => {
+        console.warn('[Epic] Auto-resync failed:', err.message);
+      });
+    }, 2000);
   }
 
   function poll() {
@@ -147,9 +150,13 @@ function startEpicInstallTracker(appName, title, epicLocalService, epicLibrarySe
         bytesDownloaded = getFolderSizeBytes(installLocation);
       }
 
-      const percent = installSize > 0
-        ? Math.min(99, Math.round((bytesDownloaded / installSize) * 100))
-        : 0;
+      // Keep the last known non-zero installSize so progress doesn't regress to 0
+      if (installSize > 0) tracker.knownInstallSize = installSize;
+      const effectiveInstallSize = tracker.knownInstallSize || 0;
+
+      const percent = effectiveInstallSize > 0
+        ? Math.min(99, Math.round((bytesDownloaded / effectiveInstallSize) * 100))
+        : -1; // -1 = indeterminate (size not yet known)
 
       const t = epicInstallTrackers.get(appName);
       if (t) {
@@ -158,7 +165,7 @@ function startEpicInstallTracker(appName, title, epicLocalService, epicLibrarySe
         t.percent = percent;
       }
 
-      broadcast({ appName, title, percent, isComplete: false, installSize, bytesDownloaded });
+      broadcast({ appName, title, percent, isComplete: false, installSize: effectiveInstallSize, bytesDownloaded });
     } catch (err) {
       console.warn('[EpicInstallTracker] Error en poll para', appName, err.message);
     }

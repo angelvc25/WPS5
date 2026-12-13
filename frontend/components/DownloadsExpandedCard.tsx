@@ -21,6 +21,8 @@ import Animated, {
     runOnJS,
     useAnimatedStyle,
     useSharedValue,
+    withRepeat,
+    withSequence,
     withTiming,
 } from 'react-native-reanimated';
 import PSIcon from './PSIcon';
@@ -65,6 +67,30 @@ function getTimeSince(timestamp: number): string {
   if (diffH < 24) return `${diffH} h`;
   const diffD = Math.floor(diffH / 24);
   return `${diffD} día${diffD > 1 ? 's' : ''}`;
+}
+
+/** Animated indeterminate progress bar matching the existing Steam bar style. */
+function IndeterminateBar() {
+  const translateX = useSharedValue(-1);
+  React.useEffect(() => {
+    translateX.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+        withTiming(-1, { duration: 0 })
+      ),
+      -1,
+      false
+    );
+  }, []);
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: `${translateX.value * 100}%` as unknown as number }],
+    width: '45%',
+    height: '100%',
+    backgroundColor: '#fff',
+    borderRadius: 2,
+    opacity: 0.85,
+  }));
+  return <Animated.View style={animStyle} />;
 }
 
 export default function DownloadsExpandedCard({
@@ -393,19 +419,23 @@ export default function DownloadsExpandedCard({
                               <Text style={styles.platformBadgeSmallText}>Epic</Text>
                             </View>
                             <Text style={styles.downloadTime}>
-                              {item.percent.toFixed(0)}%
+                              {item.percent === -1 ? '...' : `${item.percent.toFixed(0)}%`}
                             </Text>
                           </View>
                         </View>
 
                         <View style={styles.progressBarContainer}>
                           <View style={styles.progressBarTrack}>
-                            <View
-                              style={[
-                                styles.progressBarFill,
-                                { width: `${Math.min(item.percent, 100)}%` },
-                              ]}
-                            />
+                            {item.percent === -1 ? (
+                              <IndeterminateBar />
+                            ) : (
+                              <View
+                                style={[
+                                  styles.progressBarFill,
+                                  { width: `${Math.min(item.percent, 100)}%` },
+                                ]}
+                              />
+                            )}
                           </View>
                         </View>
                       </View>

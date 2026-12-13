@@ -2673,9 +2673,22 @@ export default function ConsoleHome() {
   const activeItemForDownload = activeItem?.isLastPlayed ? lastPlayedGame : activeItem;
   const activeItemAppId = activeItemForDownload ? getSteamAppId(activeItemForDownload as any) : null;
   const activeDownload = activeItemAppId ? downloadsByAppId.get(activeItemAppId) ?? null : null;
-  const activeEpicInstall = activeItemForDownload && (activeItemForDownload as any).appName
-    ? downloadsByAppName.get((activeItemForDownload as any).appName) ?? null
-    : null;
+  const activeEpicInstall = (() => {
+    if (!activeItemForDownload) return null;
+    const item = activeItemForDownload as any;
+    if (item.appName) {
+      const found = downloadsByAppName.get(item.appName);
+      if (found !== undefined) return found;
+    }
+    // Fallback: try stripping the 'epic_' prefix from the item id
+    const idStr = String(item.id || '');
+    if (idStr.startsWith('epic_')) {
+      const bare = idStr.slice(5);
+      const found = downloadsByAppName.get(bare);
+      if (found !== undefined) return found;
+    }
+    return null;
+  })();
   const displayTitle = activeItem?.isLastPlayed ? (lastPlayedGame ? lastPlayedGame.title : '�ltimo Jugado') : activeItem?.title;
   const displayLogo = activeItem?.isLastPlayed ? lastPlayedGame?.logo : activeItem?.logo;
   const displayDesc = activeItem?.isLastPlayed ? (lastPlayedGame?.description || '') : (activeItem?.description || '');

@@ -51,10 +51,31 @@ export function buildEpicRunUrl(appName: string, namespace?: string, catalogItem
   return `com.epicgames.launcher://apps/${encodeURIComponent(appName)}?action=launch&silent=true`;
 }
 
+export function buildEpicInstallUrl(appName: string, namespace?: string, catalogItemId?: string, title?: string): string {
+  let url: string;
+  if (namespace && catalogItemId && appName) {
+    const composite = `${namespace}:${catalogItemId}:${appName}`;
+    url = `com.epicgames.launcher://apps/${encodeURIComponent(composite)}?action=install`;
+  } else {
+    url = `com.epicgames.launcher://apps/${encodeURIComponent(appName)}?action=install`;
+  }
+  if (title && title.trim()) {
+    url += `&title=${encodeURIComponent(title.trim())}`;
+  }
+  return url;
+}
+
 export function resolveEpicLaunchPath(item: EpicLaunchableItem | null | undefined): string | undefined {
   if (!item || !isEpicGame(item)) return undefined;
   if (!isEpicGameInstalled(item)) return undefined;
   if (item.path) return item.path;
   const appName = getEpicAppName(item);
   return appName ? buildEpicRunUrl(appName, item.namespace, item.catalogItemId) : undefined;
+}
+
+export function resolveEpicInstallPath(item: EpicLaunchableItem | null | undefined): string | undefined {
+  if (!item || !isEpicGame(item) || isEpicGameInstalled(item)) return undefined;
+  const appName = getEpicAppName(item);
+  const title = (item as any).title as string | undefined;
+  return appName ? buildEpicInstallUrl(appName, item.namespace, item.catalogItemId, title) : undefined;
 }

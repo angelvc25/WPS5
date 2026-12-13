@@ -7,7 +7,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { FadeInDown, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
 import { useAchievementWatcher } from '../hooks/useAchievementWatcher';
 import { getRpcs3AppId } from '../services/achievementWatcherService';
@@ -26,6 +26,29 @@ import { ScaleFadeBorder, AnimatedSpinningBorderLogros as SpinningBorderLogros }
 import { GameMetadataSection } from './GameMetadataSection';
 import MusicPlayerCard from './MusicPlayerCard';
 
+
+// ─── Indeterminate progress bar for Epic installs where size is not yet known ─
+function EpicIndeterminateBar() {
+  const translateX = useSharedValue(-1);
+  React.useEffect(() => {
+    translateX.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+        withTiming(-1, { duration: 0 })
+      ),
+      -1,
+      false
+    );
+  }, []);
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: `${translateX.value * 100}%` as unknown as number }],
+    width: '45%',
+    height: '100%',
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    borderRadius: 2,
+  }));
+  return <Animated.View style={animStyle} />;
+}
 
 // ─── Shimmer skeleton placeholder (usado mientras cargan capturas/noticias) ──
 // Evita que las filas de "Capturas y trailers" / "Últimas noticias" aparezcan
@@ -563,17 +586,23 @@ export const GameInfoPanel = ({
                           <Text style={[styles.downloadLabel, { fontSize: s(17) }]}>
                             {t('action.downloading')}
                           </Text>
-                          <Text style={[styles.downloadPercent, { fontSize: s(17) }]}>
-                            {Math.round(activeEpicInstall.percent)}%
-                          </Text>
+                          {activeEpicInstall.percent !== -1 && (
+                            <Text style={[styles.downloadPercent, { fontSize: s(17) }]}>
+                              {Math.round(activeEpicInstall.percent)}%
+                            </Text>
+                          )}
                         </View>
                         <View style={styles.downloadTrack}>
-                          <View
-                            style={[
-                              styles.downloadFill,
-                              { width: `${Math.max(2, Math.round(activeEpicInstall.percent))}%` },
-                            ]}
-                          />
+                          {activeEpicInstall.percent === -1 ? (
+                            <EpicIndeterminateBar />
+                          ) : (
+                            <View
+                              style={[
+                                styles.downloadFill,
+                                { width: `${Math.max(2, Math.round(activeEpicInstall.percent))}%` },
+                              ]}
+                            />
+                          )}
                         </View>
                       </View>
                     ) : (
