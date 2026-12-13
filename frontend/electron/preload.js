@@ -84,6 +84,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('steam-download-updated', listener);
     return () => ipcRenderer.removeListener('steam-download-updated', listener);
   },
+  getEpicInstallProgress: () => ipcRenderer.invoke('get-epic-install-progress'),
+  onEpicInstallProgress: (callback) => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('epic-install-progress', listener);
+    return () => ipcRenderer.removeListener('epic-install-progress', listener);
+  },
+  onEpicInstallCompleted: (callback) => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('epic:install-completed', listener);
+    return () => ipcRenderer.removeListener('epic:install-completed', listener);
+  },
   onMediaSessionsChanged: (callback) => {
     const listener = (_event, sessions) => callback(sessions);
     ipcRenderer.on('media-sessions-changed', listener);

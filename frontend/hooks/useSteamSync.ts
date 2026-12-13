@@ -52,6 +52,8 @@ interface UseSteamSyncResult {
   downloadingSteamGames: ConsoleItem[];
   isSteamTrackedGame: (item: ConsoleItem | null | undefined) => boolean;
   getEffectiveSteamGames: (steamId?: string) => ConsoleItem[];
+  epicInstalls: EpicInstallItem[];
+  downloadsByAppName: Map<string, EpicInstallItem>;
 }
 
 // ── Utilidades puras (exportadas para que useLibrary pueda usarlas) ──────────
@@ -119,6 +121,9 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
 
   // ── Steam downloads ───────────────────────────────────────────────────────
   const { downloads: steamDownloads } = useSteamDownloads();
+
+  // ── Epic installs (seguimiento de instalaciones en curso) ─────────────────
+  const { downloads: epicInstalls, downloadsByAppName } = useEpicInstalls();
 
   // ── downloadsByAppId ──────────────────────────────────────────────────────
   const downloadsByAppId = useMemo(() => {
@@ -848,5 +853,7 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
     downloadingSteamGames,
     isSteamTrackedGame,
     getEffectiveSteamGames,
+    epicInstalls,
+    downloadsByAppName,
   };
 }

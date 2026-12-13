@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
+const { startEpicInstallTracker } = require('../services/epic/EpicInstallTracker');
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 
@@ -37,6 +38,8 @@ function registerSystemIpc(ctx) {
     isExternalUrl,
     getEpicInstalledGames,
     getXboxInstalledGames,
+    epicLocalService,
+    epicLibraryService,
   } = ctx;
 
   const showOpenDialogWithParent = (options) => {
@@ -317,6 +320,28 @@ function registerSystemIpc(ctx) {
     if (!isExternalUrl(url)) return { success: false, error: 'URL no válida' };
     try {
       await shell.openExternal(url);
+
+      // Detectar si es una URL de instalación de Epic Games y activar el rastreador
+      if (typeof url === 'string' && url.includes('com.epicgames.launcher://') && url.includes('action=install')) {
+        try {
+          // Extraer el appName de la URL: ...apps/<ns>:<catId>:<appName>?... o ...apps/<appName>?...
+          const appsMatch = url.match(/\/apps\/([^?]+)/);
+          if (appsMatch) {
+            const appsPart = appsMatch[1];
+            // Si tiene formato ns:catId:appName, el appName es el último segmento
+            const segments = appsPart.split(':');
+            const appName = segments[segments.length - 1];
+            if (appName) {
+              const mainWindow = state.mainWindow;
+              console.log('[Epic] Iniciando seguimiento de instalación para:', appName);
+              startEpicInstallTracker(appName, appName, epicLocalService, epicLibraryService, mainWindow);
+            }
+          }
+        } catch (trackErr) {
+          console.warn('[Epic] Error iniciando tracker:', trackErr.message);
+        }
+      }
+
       return { success: true };
     } catch (error) {
       console.error('Error abriendo URL externa:', error);

@@ -1,33 +1,33 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-  Pressable,
-  Platform,
-  useWindowDimensions,
-} from 'react-native';
-import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
-import PSIcon from './PSIcon';
 import { PSIcons } from '@/constants/psIcons';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  Easing,
-  runOnJS,
-} from 'react-native-reanimated';
 import { useTranslation } from '@/contexts/LanguageContext';
+import { useSteamDownloads } from '@/hooks/useSteamDownloads';
 import { soundService } from '@/services/soundService';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    useWindowDimensions,
+    View,
+} from 'react-native';
+import Animated, {
+    Easing,
+    runOnJS,
+    useAnimatedStyle,
+    useSharedValue,
+    withTiming,
+} from 'react-native-reanimated';
+import PSIcon from './PSIcon';
 import { SpinningBorderSearch } from './SpinningBorderSearch';
-import { useSteamDownloads, SteamDownloadItem } from '@/hooks/useSteamDownloads';
 
 interface DownloadsExpandedCardProps {
   isOpen: boolean;
   onClose: () => void;
+  epicInstalls?: EpicInstallItem[];
 }
 
 function formatBytes(bytes: number): string {
@@ -68,10 +68,13 @@ function getTimeSince(timestamp: number): string {
 export default function DownloadsExpandedCard({
   isOpen,
   onClose,
+  epicInstalls: epicInstallsProp,
 }: DownloadsExpandedCardProps) {
   const { width: winW, height: winH } = useWindowDimensions();
   const { t } = useTranslation();
   const { downloads, completedDownloads, dismissCompletion } = useSteamDownloads(2000);
+  const { downloads: epicInstallsFromHook } = useEpicInstalls();
+  const epicInstalls = epicInstallsProp ?? epicInstallsFromHook;
 
   const [selectedDownloadId, setSelectedDownloadId] = useState<string | null>(null);
   const selectedDownload = selectedDownloadId
@@ -118,7 +121,7 @@ export default function DownloadsExpandedCard({
     transform: [{ translateY: cardTranslateY.value }, { scale: cardScale.value }],
   }));
 
-  const totalRows = selectedDownload ? 1 : downloads.length + completedDownloads.length;
+  const totalRows = selectedDownload ? 1 : downloads.length + epicInstalls.length + completedDownloads.length;
 
   useEffect(() => {
     if (focusedRow > totalRows - 1) setFocusedRow(Math.max(0, totalRows - 1));
@@ -140,6 +143,7 @@ export default function DownloadsExpandedCard({
         soundService.playActivation?.();
       }
     }
+    // Epic items are display-only (no detail view), just play navigation sound
   };
 
   const handleBackFromDetail = () => {
@@ -355,7 +359,62 @@ export default function DownloadsExpandedCard({
             </View>
           )}
 
-          {downloads.length === 0 && completedDownloads.length === 0 && (
+          {epicInstalls.length > 0 && (
+            <View style={styles.section}>
+              {downloads.length === 0 && (
+                <Text style={styles.sectionTitle}>{t('downloads.activeDownloads')}</Text>
+              )}
+              {epicInstalls.map((item, idx) => {
+                const rowIndex = downloads.length + idx;
+                const isFocused = focusedRow === rowIndex;
+                return (
+                  <TouchableOpacity
+                    key={item.appName}
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      setFocusedRow(rowIndex);
+                      soundService.playNavigation?.();
+                    }}
+                    style={[styles.downloadCard, isFocused && styles.downloadCardFocused]}
+                  >
+                    {isFocused && <SpinningBorderSearch size={50} spread={1} borderRadius={2} />}
+                    <View style={styles.downloadCardInner}>
+                      <View style={[styles.downloadIcon, styles.downloadIconFallback]}>
+                        <Ionicons name="game-controller" size={18} color="rgba(255,255,255,0.6)" />
+                      </View>
+
+                      <View style={styles.downloadMeta}>
+                        <View style={styles.downloadTopRow}>
+                          <Text style={styles.downloadTitle} numberOfLines={1}>{item.title}</Text>
+                          <View style={styles.downloadInfoRight}>
+                            <View style={styles.platformBadgeSmall}>
+                              <Text style={styles.platformBadgeSmallText}>Epic</Text>
+                            </View>
+                            <Text style={styles.downloadTime}>
+                              {item.percent.toFixed(0)}%
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.progressBarContainer}>
+                          <View style={styles.progressBarTrack}>
+                            <View
+                              style={[
+                                styles.progressBarFill,
+                                { width: `${Math.min(item.percent, 100)}%` },
+                              ]}
+                            />
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          {downloads.length === 0 && epicInstalls.length === 0 && completedDownloads.length === 0 && (
             <View style={styles.emptyWrap}>
               <Ionicons name="cloud-download-outline" size={30} color="rgba(255,255,255,0.2)" />
               <Text style={styles.emptyText}>{t('downloads.noDownloads')}</Text>
@@ -367,7 +426,7 @@ export default function DownloadsExpandedCard({
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>{t('downloads.recentlyInstalled')}</Text>
               {completedDownloads.map((item, idx) => {
-                const rowIndex = downloads.length + idx;
+                const rowIndex = downloads.length + epicInstalls.length + idx;
                 const isFocused = focusedRow === rowIndex;
                 return (
                   <TouchableOpacity
@@ -397,7 +456,7 @@ export default function DownloadsExpandedCard({
           )}
 
           <View style={styles.footerHints}>
-            {downloads.length > 0 && (
+            {(downloads.length > 0 || epicInstalls.length > 0) && (
               <TouchableOpacity style={styles.hintItem} activeOpacity={0.7} onPress={activateFocusedRow}>
                 <PSIcon char={PSIcons.cross} size={16} color="rgba(255,255,255,0.9)" />
                 <Text style={styles.hintText}>{t('downloads.viewDetails')}</Text>

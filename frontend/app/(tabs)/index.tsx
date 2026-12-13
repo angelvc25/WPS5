@@ -11,12 +11,12 @@ import { PSIcons } from '@/constants/psIcons';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useUser } from '@/contexts/UserContext';
 import { fetchAwGameAchievements, fetchPcGameAchievements } from '@/services/achievementWatcherService';
+import { isEpicGame, isEpicGameInstalled, resolveEpicInstallPath } from '@/services/epicLaunchService';
 import { fetchGameVideosByName, GameVideoResult } from '@/services/gameVideoService';
 import { fetchGamingNews } from '@/services/newsService';
 import { syncProfileMediaToOnline } from '@/services/onlineAccountService';
 import { extractSteamAppId as extractTrophySteamAppId, syncLocalTrophiesToOnline } from '@/services/onlineTrophiesService';
 import { soundService } from '@/services/soundService';
-import { isEpicGame, isEpicGameInstalled } from '@/services/epicLaunchService';
 import { getGameActionLabel, resolveSteamLaunchPath } from '@/services/steamLaunchService';
 import { resolveGameScreenshots, SteamMediaItem } from '@/services/steamMediaService';
 import { fetchSteamNewsByName, SteamNewsItem } from '@/services/steamNewsService';
@@ -53,9 +53,6 @@ import ThemeCharacterOverlay from '@/components/ThemeCharacterOverlay';
 import TrophiesView from '@/components/TrophiesView';
 import VirtualKeyboard from '@/components/VirtualKeyboard';
 import WelcomeSettingsView from '@/components/WelcomeSettingsView';
-import { SlideshowOverlay } from '@/components/home/SlideshowOverlay';
-import { LaunchingOverlayModal, ShutdownOverlayModal, UserPowerModal } from '@/components/home/PowerAndLaunchModals';
-import { homeStyles as styles } from '@/components/home/homeStyles';
 import WelcomeWidgets, { WelcomeWidgetsHandle } from '@/components/WelcomeWidgets';
 import WidgetEditPanel, {
     clampWidgetSize,
@@ -70,6 +67,9 @@ import WidgetEditPanel, {
     WidgetSizes,
     WidgetVisibility
 } from '@/components/WidgetEditPanel';
+import { LaunchingOverlayModal, ShutdownOverlayModal, UserPowerModal } from '@/components/home/PowerAndLaunchModals';
+import { SlideshowOverlay } from '@/components/home/SlideshowOverlay';
+import { homeStyles as styles } from '@/components/home/homeStyles';
 import { PLATFORMS } from '@/constants/platforms';
 import { useCollections } from '@/contexts/CollectionsContext';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -599,6 +599,8 @@ export default function ConsoleHome() {
     downloadingSteamGames,
     isSteamTrackedGame,
     getEffectiveSteamGames,
+    epicInstalls,
+    downloadsByAppName,
   } = useSteamSync({
     activeUser,
     games: _gamesForSteam,
@@ -1801,13 +1803,27 @@ export default function ConsoleHome() {
       }
     }
 
-    if (targetItem?.id && (!targetItem.type || targetItem.type === 'game') && !(isEpicGame(targetItem as any) && !isEpicGameInstalled(targetItem as any))) {
-      markGameAsLastPlayed(targetItem);
+    if (isEpicGame(targetItem as any) && !isEpicGameInstalled(targetItem as any)) {
+      const installUrl = resolveEpicInstallPath(targetItem as any);
+      if (!installUrl) {
+        toastService.show(t('epic.notInstalledToast'));
+        return;
+      }
+      soundService.playActivation();
+      if (Platform.OS === 'web' && (window as any).electronAPI?.openExternalUrl) {
+        void (window as any).electronAPI.openExternalUrl(installUrl);
+      } else {
+        void Linking.openURL(installUrl);
+      }
+      toastService.show(t('epic.openingInstallerToast', { gameTitle: targetItem.title }), {
+        icon: require('@/assets/images/Epicico.png'),
+        source: 'epic',
+      });
+      return;
     }
 
-    if (isEpicGame(targetItem as any) && !isEpicGameInstalled(targetItem as any)) {
-      toastService.show(t('epic.notInstalledToast'));
-      return;
+    if (targetItem?.id && (!targetItem.type || targetItem.type === 'game')) {
+      markGameAsLastPlayed(targetItem);
     }
 
     const launchPath = resolveSteamLaunchPath(targetItem, installedSteamAppIds);
@@ -2657,6 +2673,9 @@ export default function ConsoleHome() {
   const activeItemForDownload = activeItem?.isLastPlayed ? lastPlayedGame : activeItem;
   const activeItemAppId = activeItemForDownload ? getSteamAppId(activeItemForDownload as any) : null;
   const activeDownload = activeItemAppId ? downloadsByAppId.get(activeItemAppId) ?? null : null;
+  const activeEpicInstall = activeItemForDownload && (activeItemForDownload as any).appName
+    ? downloadsByAppName.get((activeItemForDownload as any).appName) ?? null
+    : null;
   const displayTitle = activeItem?.isLastPlayed ? (lastPlayedGame ? lastPlayedGame.title : '�ltimo Jugado') : activeItem?.title;
   const displayLogo = activeItem?.isLastPlayed ? lastPlayedGame?.logo : activeItem?.logo;
   const displayDesc = activeItem?.isLastPlayed ? (lastPlayedGame?.description || '') : (activeItem?.description || '');
@@ -3338,6 +3357,7 @@ export default function ConsoleHome() {
                 infoCardsStyle={infoCardsStyle}
                 topPanelStyle={topPanelStyle}
                 installedSteamAppIds={installedSteamAppIds}
+                activeEpicInstall={activeEpicInstall}
               />
             )
           )}

@@ -1,6 +1,7 @@
 'use strict';
 
 const { EPIC_ERROR_CODES, serializeEpicError } = require('../services/epic/epicErrors');
+const { getEpicInstallTrackers } = require('../services/epic/EpicInstallTracker');
 
 function validateUserId(rawUserId) {
   if (rawUserId === undefined || rawUserId === null || rawUserId === '') return 'default';
@@ -220,6 +221,10 @@ function registerEpicIpc(ctx) {
         error: serializeEpicError(err),
       };
     }
+  });
+
+  ipcMain.handle('get-epic-install-progress', () => {
+    return getEpicInstallTrackers();
   });
 }
 

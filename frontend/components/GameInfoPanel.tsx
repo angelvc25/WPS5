@@ -1,30 +1,29 @@
 import { useTranslation } from '@/contexts/LanguageContext';
+import { useAnimClockReady, useLauncherSettled } from '@/hooks/useLauncherSettled';
 import type { SteamDownloadItem } from '@/hooks/useSteamDownloads';
+import { toastService } from '@/services/toastService';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { FadeInDown, useSharedValue, useAnimatedStyle, withTiming, interpolate } from 'react-native-reanimated';
-import { useAnimClockReady, useLauncherSettled } from '@/hooks/useLauncherSettled';
+import Animated, { FadeInDown, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
 import { useAchievementWatcher } from '../hooks/useAchievementWatcher';
 import { getRpcs3AppId } from '../services/achievementWatcherService';
 import {
-  fetchGameTrophies,
-  getCachedGameTrophies,
-  getTrophyContextFromUser,
+    fetchGameTrophies,
+    getCachedGameTrophies,
+    getTrophyContextFromUser,
 } from '../services/gameTrophiesService';
+import { resolveFieldSyncPreferences } from '../services/metadataPreferences';
 import { formatPlaytime } from '../services/playtimeService';
-import { STEAM_API_LANG } from '../services/steamLanguage';
 import { fetchSteamDescription, isPlaytimePlaceholder } from '../services/steamDescriptionService';
+import { STEAM_API_LANG } from '../services/steamLanguage';
 import { getGameActionLabel, getSteamAppId, isSteamGame } from '../services/steamLaunchService';
 import { SteamGameAchievementsSummary } from '../services/steamUserService';
-import MusicPlayerCard from './MusicPlayerCard';
-import { GameMetadataSection } from './GameMetadataSection';
-import { resolveFieldSyncPreferences } from '../services/metadataPreferences';
-import SpinningBorderNoticias from './SpinningborderNoticias';
 import { ScaleFadeBorder, AnimatedSpinningBorderLogros as SpinningBorderLogros } from './AnimatedSpinningBorders';
-import { toastService } from '@/services/toastService';
+import { GameMetadataSection } from './GameMetadataSection';
+import MusicPlayerCard from './MusicPlayerCard';
 
 
 // ─── Shimmer skeleton placeholder (usado mientras cargan capturas/noticias) ──
@@ -115,6 +114,7 @@ interface GameInfoPanelProps {
   topPanelStyle: any;
   installedSteamAppIds?: Set<string> | null;
   activeDownload?: SteamDownloadItem | null;
+  activeEpicInstall?: EpicInstallItem | null;
   onAchievementCountChange?: (count: number) => void;
   onOpenMediaGallery?: () => void;
   onOpenConfig?: (item: ConsoleItem) => void;
@@ -147,6 +147,7 @@ export const GameInfoPanel = ({
   topPanelStyle,
   installedSteamAppIds = null,
   activeDownload = null,
+  activeEpicInstall = null,
   onAchievementCountChange,
   onOpenMediaGallery,
   onOpenConfig,
@@ -546,6 +547,30 @@ export const GameInfoPanel = ({
                             style={[
                               styles.downloadFill,
                               { width: `${Math.max(2, Math.round(activeDownload.percent))}%` },
+                            ]}
+                          />
+                        </View>
+                      </View>
+                    ) : activeEpicInstall ? (
+                      <View
+                        style={[
+                          styles.downloadContainer,
+                          { width: s(320), height: s(65), borderRadius: s(28), paddingHorizontal: s(24) },
+                        ]}
+                      >
+                        <View style={styles.downloadHeaderRow}>
+                          <Text style={[styles.downloadLabel, { fontSize: s(17) }]}>
+                            {t('action.downloading')}
+                          </Text>
+                          <Text style={[styles.downloadPercent, { fontSize: s(17) }]}>
+                            {Math.round(activeEpicInstall.percent)}%
+                          </Text>
+                        </View>
+                        <View style={styles.downloadTrack}>
+                          <View
+                            style={[
+                              styles.downloadFill,
+                              { width: `${Math.max(2, Math.round(activeEpicInstall.percent))}%` },
                             ]}
                           />
                         </View>
