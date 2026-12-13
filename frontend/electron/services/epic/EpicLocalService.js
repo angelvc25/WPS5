@@ -599,17 +599,22 @@ class EpicLocalService {
             unmatchedFolders.find((f) => f.folderName.toLowerCase() === k.appName.toLowerCase()) ||
             (missingKeys.length === 1 && unmatchedFolders.length === 1 ? unmatchedFolders[0] : null);
 
+          // Solo agregar si la carpeta del juego realmente existe en disco.
+          // activity.json nunca elimina entradas al desinstalar, así que sin
+          // esta comprobación juegos desinstalados quedarían marcados isInstalled: true.
+          if (!matchedFolder) continue;
+
           gamesByAppName.set(k.appName.toLowerCase(), {
             id: `epic_${k.appName}`,
             appName: k.appName,
             namespace: k.namespace,
             catalogItemId: k.catalogItemId,
-            title: matchedFolder?.folderName || k.appName,
-            installDir: matchedFolder?.folderPath || '',
-            installLocation: matchedFolder?.folderPath || '',
+            title: matchedFolder.folderName,
+            installDir: matchedFolder.folderPath,
+            installLocation: matchedFolder.folderPath,
             executable: '',
             launchExecutable: '',
-            launchPath: matchedFolder?.folderPath || '',
+            launchPath: matchedFolder.folderPath,
             isInstalled: true,
             platformId: 'Epic',
             platform: 'Epic',

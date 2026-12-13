@@ -464,8 +464,18 @@ class EpicLibraryService {
           String(g.id || '').startsWith('epic_') ||
           String(g.source || '').toLowerCase() === 'epic';
         if (!isEpicRecord) continue;
+        if (g.isInstalled === false) continue;
+
         const gAppName = String(g.appName || String(g.id || '').replace(/^epic_/, '')).toLowerCase();
-        if (gAppName && !installedAppNames.has(gAppName) && g.isInstalled !== false) {
+        const appNameMissing = gAppName && !installedAppNames.has(gAppName);
+
+        // Comprobar si el directorio de instalación ya no existe en disco
+        // (cubre el caso de juegos cuyo appName no coincide con la cuenta pero
+        // cuya carpeta fue borrada/desinstalada).
+        const installDir = String(g.installDir || '').trim();
+        const dirGone = installDir ? !require('fs').existsSync(installDir) : false;
+
+        if (appNameMissing || dirGone) {
           existingGames[i] = {
             ...g,
             isInstalled: false,

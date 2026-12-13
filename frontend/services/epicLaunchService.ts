@@ -22,7 +22,7 @@ export function isEpicGame(item: EpicLaunchableItem | null | undefined): boolean
 
 export function isEpicGameInstalled(item: EpicLaunchableItem | null | undefined): boolean {
   if (!item) return false;
-  return item.isInstalled !== false;
+  return item.isInstalled === true;
 }
 
 export function getEpicAppName(item: EpicLaunchableItem | null | undefined): string | null {

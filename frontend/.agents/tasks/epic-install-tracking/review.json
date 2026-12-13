@@ -1,0 +1,33 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "id": "B1",
+      "file": "components/DownloadsExpandedCard.tsx",
+      "lines": [30, 76, 367],
+      "title": "Missing import: EpicInstallItem and useEpicInstalls",
+      "evidence": "tsc --noEmit: TS2304 'EpicInstallItem' not found (line 30), TS2552 'useEpicInstalls' not found (line 76), TS7006 implicit any on epicInstalls.map parameters (lines 367-368). Import block (lines 1-25) contains no reference to '@/hooks/useEpicInstalls'.",
+      "consequence": "useEpicInstalls is undefined at runtime; calling it throws TypeError when the downloads panel opens, crashing the panel.",
+      "correction": "Add `import { useEpicInstalls, type EpicInstallItem } from '@/hooks/useEpicInstalls';` to the file's import block."
+    },
+    {
+      "id": "B2",
+      "file": "hooks/useSteamSync.ts",
+      "lines": [55, 56, 126],
+      "title": "Missing import: EpicInstallItem and useEpicInstalls",
+      "evidence": "tsc --noEmit: TS2304 'EpicInstallItem' not found (lines 55-56), TS2552 'useEpicInstalls' not found (line 126). Import block (lines 1-18) contains no reference to './useEpicInstalls'.",
+      "consequence": "useEpicInstalls is undefined at runtime; calling it inside useSteamSync throws TypeError on initial render, crashing the home screen and leaving epicInstalls and downloadsByAppName empty.",
+      "correction": "Add `import { useEpicInstalls, type EpicInstallItem } from './useEpicInstalls';` to the file's import block."
+    },
+    {
+      "id": "B3",
+      "file": "components/GameInfoPanel.tsx",
+      "lines": [117],
+      "title": "Missing import: EpicInstallItem",
+      "evidence": "tsc --noEmit: TS2304 'EpicInstallItem' not found (line 117). Import block (lines 1-26) has no reference to useEpicInstalls or EpicInstallItem.",
+      "consequence": "Under strict mode the prop type degrades to any, defeating type safety; combined with B2 the Epic progress bar never renders because downloadsByAppName is never populated.",
+      "correction": "Add `import { type EpicInstallItem } from '@/hooks/useEpicInstalls';` to the file's import block."
+    }
+  ],
+  "reviewDoc": "C:\\Users\\GAMER-VIANA PRIME\\Documents\\GitLab\\energy\\WPS5\\frontend\\.agents\\tasks\\epic-install-tracking\\review.md"
+}

@@ -1,4 +1,4 @@
-import { isEpicGame, isEpicGameInstalled, resolveEpicLaunchPath } from './epicLaunchService';
+import { isEpicGame, isEpicGameInstalled, resolveEpicInstallPath, resolveEpicLaunchPath } from './epicLaunchService';
 
 export function getSteamAppIdFromGameId(id: string): string | null {
   const match = id.toString().match(/^steam_(\d+)$/);
@@ -61,6 +61,9 @@ export function resolveSteamLaunchPath(
   installedAppIds: Set<string> | readonly string[] | null | undefined
 ): string | undefined {
   if (isEpicGame(item as any)) {
+    if (!isEpicGameInstalled(item as any)) {
+      return resolveEpicInstallPath(item as any);
+    }
     return resolveEpicLaunchPath(item as any);
   }
   const appId = getSteamAppId(item);
@@ -86,7 +89,7 @@ export function getGameActionKind(
   }
 
   if (isEpicGame(item as any) && !isEpicGameInstalled(item as any)) {
-    return 'notInstalled';
+    return resolveEpicInstallPath(item as any) ? 'download' : 'notInstalled';
   }
 
   if (!resolveLaunchPath(item as { id: string; platform?: string; path?: string; isInstalled?: boolean })) {

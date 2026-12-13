@@ -1,0 +1,8 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    "Timeout does not restore the window — the 90-second setTimeout sends game-closed but never calls refocusLauncherAfterGame. Under hide or minimize settings the launcher stays invisible. Add refocusLauncherAfterGame('Epic-fallback') inside the timeout, guarded by checking activeGameWatchers.has(id) so it skips if a watcher already handled recovery.",
+    "Orphaned timer on re-launch — the timeout id is not stored, so stopSteamGameWatch cannot cancel it. If the user re-launches within 90 seconds, the stale timer fires a spurious game-closed for a game still running. Store the setTimeout return value keyed to id (e.g. an epicFallbackTimers map) and cancel it in stopSteamGameWatch."
+  ],
+  "reviewDoc": "c:\\Users\\GAMER-VIANA PRIME\\Documents\\GitLab\\energy\\WPS5\\frontend\\.agents\\tasks\\epic-launch-behavior\\review.md"
+}

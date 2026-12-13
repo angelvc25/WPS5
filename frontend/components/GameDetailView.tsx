@@ -24,7 +24,7 @@ import { fetchRawgGameData, fetchRawgMediaByName } from '../services/rawgService
 import { soundService } from '../services/soundService';
 import { fetchSteamDescription, isPlaytimePlaceholder } from '../services/steamDescriptionService';
 import { fetchSteamGridAssets as fetchSteamGridAssetsService, fetchSteamGridData as fetchSteamGridDataService } from '../services/steamGridService';
-import { isEpicGame, isEpicGameInstalled } from '../services/epicLaunchService';
+import { isEpicGame, isEpicGameInstalled, resolveEpicInstallPath } from '../services/epicLaunchService';
 import { getSteamAppId, getSteamLaunchPath, isSteamGame, resolveSteamLaunchPath } from '../services/steamLaunchService';
 import { resolveGameScreenshots, SteamMediaItem } from '../services/steamMediaService';
 import { fetchSteamNewsByName, SteamNewsItem } from '../services/steamNewsService';
@@ -1523,7 +1523,20 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
             if (item?.id === 'media_gallery') {
               onOpenMediaGallery?.();
             } else if (isEpicGame(item as any) && !isEpicGameInstalled(item as any)) {
-              toastService.show(t('epic.notInstalledToast'));
+              const installUrl = resolveEpicInstallPath(item as any);
+              if (!installUrl) {
+                toastService.show(t('epic.notInstalledToast'));
+              } else {
+                if (Platform.OS === 'web' && (window as any).electronAPI?.openExternalUrl) {
+                  void (window as any).electronAPI.openExternalUrl(installUrl);
+                } else {
+                  void Linking.openURL(installUrl);
+                }
+                toastService.show(t('epic.openingInstallerToast', { gameTitle: item.title }), {
+                  icon: require('@/assets/images/Epicico.png'),
+                  source: 'epic',
+                });
+              }
             } else if (item?.path) {
               if (onLaunch) onLaunch(item.id, item.path, item.launchArgs);
               else if ((window as any).electronAPI) (window as any).electronAPI.launchApp(item.id, item.path, item.launchArgs);
@@ -1939,7 +1952,21 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                   handleLaunchApp={async () => {
                     const candidate = { ...item, ...editData } as ConsoleItem;
                     if (isEpicGame(candidate as any) && !isEpicGameInstalled(candidate as any)) {
-                      toastService.show(t('epic.notInstalledToast'));
+                      const installUrl = resolveEpicInstallPath(candidate as any);
+                      if (!installUrl) {
+                        toastService.show(t('epic.notInstalledToast'));
+                      } else {
+                        soundService.playActivation?.();
+                        if (Platform.OS === 'web' && (window as any).electronAPI?.openExternalUrl) {
+                          void (window as any).electronAPI.openExternalUrl(installUrl);
+                        } else {
+                          void Linking.openURL(installUrl);
+                        }
+                        toastService.show(t('epic.openingInstallerToast', { gameTitle: candidate.title }), {
+                          icon: require('@/assets/images/Epicico.png'),
+                          source: 'epic',
+                        });
+                      }
                       return;
                     }
                     const launchPath = resolveSteamLaunchPath(candidate, installedSteamAppIds);
