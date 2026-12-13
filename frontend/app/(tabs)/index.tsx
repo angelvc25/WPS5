@@ -1,4 +1,4 @@
-﻿import { AnimatedSpinningBorderTabs } from '@/components/AnimatedSpinningBorders';
+import { AnimatedSpinningBorderTabs } from '@/components/AnimatedSpinningBorders';
 import { ResizeMode, Video } from '@/components/AppVideo';
 import BackgroundVideo from '@/components/BackgroundVideo';
 import ClockText from '@/components/ClockText';
@@ -16,13 +16,13 @@ import { fetchGamingNews } from '@/services/newsService';
 import { syncProfileMediaToOnline } from '@/services/onlineAccountService';
 import { extractSteamAppId as extractTrophySteamAppId, syncLocalTrophiesToOnline } from '@/services/onlineTrophiesService';
 import { soundService } from '@/services/soundService';
+import { isEpicGame, isEpicGameInstalled } from '@/services/epicLaunchService';
 import { getGameActionLabel, resolveSteamLaunchPath } from '@/services/steamLaunchService';
 import { resolveGameScreenshots, SteamMediaItem } from '@/services/steamMediaService';
 import { fetchSteamNewsByName, SteamNewsItem } from '@/services/steamNewsService';
 import { fetchSteamGameAchievements } from '@/services/steamUserService';
 import { toastService } from '@/services/toastService';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
@@ -53,6 +53,9 @@ import ThemeCharacterOverlay from '@/components/ThemeCharacterOverlay';
 import TrophiesView from '@/components/TrophiesView';
 import VirtualKeyboard from '@/components/VirtualKeyboard';
 import WelcomeSettingsView from '@/components/WelcomeSettingsView';
+import { SlideshowOverlay } from '@/components/home/SlideshowOverlay';
+import { LaunchingOverlayModal, ShutdownOverlayModal, UserPowerModal } from '@/components/home/PowerAndLaunchModals';
+import { homeStyles as styles } from '@/components/home/homeStyles';
 import WelcomeWidgets, { WelcomeWidgetsHandle } from '@/components/WelcomeWidgets';
 import WidgetEditPanel, {
     clampWidgetSize,
@@ -92,86 +95,12 @@ const TABS: { id: string; labelKey: 'tabs.games' | 'tabs.media' }[] = [
   { id: 'Media', labelKey: 'tabs.media' },
 ];
 
-// --- Slideshow Overlay ----------------------------------------
-interface SlideshowOverlayProps {
-  images: string[];
-  currentIndex: number;
-  transition: string;
-  windowWidth: number;
-  windowHeight: number;
-}
-
-const SLIDE_MS = 900;
-
 // Transici�n de fondo del carrusel (estilo PS5): larga, suave y con desaceleraci�n.
 const BG_TRANSITION_MS = 750;
 // Deslizamiento (px) de las capas de fondo. Cada capa se extiende este mismo
 // margen por ambos lados para que al desplazarse no deje ver su borde.
 const BG_SLIDE_PX = 44;
 const BG_EASING = Easing.bezier(0.25, 0.8, 0.25, 1);
-
-const SlideshowOverlay = React.memo<SlideshowOverlayProps>(({
-  images, currentIndex, transition, windowWidth, windowHeight,
-}) => {
-  const uri = images[currentIndex % images.length] ?? null;
-
-  const progress = useSharedValue(1);
-  const lastUriRef = useRef<string | null>(uri);
-  const [pair, setPair] = useState<{ prev: string | null; current: string | null }>({
-    prev: null,
-    current: uri,
-  });
-
-  useEffect(() => {
-    if (!uri || uri === lastUriRef.current) return;
-    setPair({ prev: lastUriRef.current, current: uri });
-    lastUriRef.current = uri;
-    progress.value = 0;
-    progress.value = withTiming(1, { duration: SLIDE_MS, easing: Easing.out(Easing.cubic) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uri]);
-
-  // 'left' => el contenido se desplaza hacia la izquierda
-  const dir = transition === 'left' ? -1 : 1;
-
-  // saliente: 0 -> dir * W
-  const outgoingStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: progress.value * dir * windowWidth }],
-    opacity: progress.value < 1 ? 1 : 0,
-  }));
-
-  // entrante: -dir * W -> 0
-  const incomingStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: (1 - progress.value) * -dir * windowWidth }],
-  }));
-
-  return (
-    <View style={[StyleSheet.absoluteFill, { zIndex: 0, elevation: 0, }]} pointerEvents="none">
-      {pair.prev && (
-        <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 10, elevation: 10, }, outgoingStyle]}>
-          <Image
-            source={{ uri: pair.prev }}
-            style={{ width: windowWidth, height: windowHeight }}
-            contentFit="cover"
-            cachePolicy="memory-disk"
-          />
-        </Animated.View>
-      )}
-      {pair.current && (
-        <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 11, elevation: 11, }, incomingStyle]}>
-          <Image
-            source={{ uri: pair.current }}
-            style={{ width: windowWidth, height: windowHeight }}
-            contentFit="cover"
-            cachePolicy="memory-disk"
-          />
-        </Animated.View>
-      )}
-    </View>
-  );
-});
-
-SlideshowOverlay.displayName = 'SlideshowOverlay';
 
 export interface ConsoleItem {
   id: string;
@@ -202,6 +131,16 @@ export interface ConsoleItem {
   youtubeId?: string;
   type?: 'game' | 'media' | 'web';
   platform?: string;
+  platformId?: string;
+  source?: string;
+  appName?: string;
+  namespace?: string;
+  catalogItemId?: string;
+  sandboxType?: string;
+  isInstalled?: boolean;
+  installDir?: string;
+  executable?: string;
+  lastSyncedAt?: number;
   /** Sistema retro espec�fico cuando platform === 'Retro'. Ej: "SNES", "Sega Genesis", "Arcade - MAME" */
   retroSystem?: string;
   isPinned?: boolean;
@@ -1581,7 +1520,8 @@ export default function ConsoleHome() {
     } else if (idx === 2) {
       // Trofeos
       soundService.playActivation?.();
-      alert(t('alert.trophies', { name: activeUser?.name || t('alert.userFallback') }));
+      setTrophiesItem(null);
+      openTrophies();
     } else if (idx === 3) {
       // Cambiar usuario
       changeUser();
@@ -1852,8 +1792,13 @@ export default function ConsoleHome() {
       }
     }
 
-    if (targetItem?.id && (!targetItem.type || targetItem.type === 'game')) {
+    if (targetItem?.id && (!targetItem.type || targetItem.type === 'game') && !(isEpicGame(targetItem as any) && !isEpicGameInstalled(targetItem as any))) {
       markGameAsLastPlayed(targetItem);
+    }
+
+    if (isEpicGame(targetItem as any) && !isEpicGameInstalled(targetItem as any)) {
+      toastService.show(t('epic.notInstalledToast'));
+      return;
     }
 
     const launchPath = resolveSteamLaunchPath(targetItem, installedSteamAppIds);
@@ -2043,6 +1988,8 @@ export default function ConsoleHome() {
           const trackedItem =
             games.find(item => item.id === id) ||
             steamGames.find(item => item.id === id) ||
+            epicGames.find(item => item.id === id) ||
+            xboxGames.find(item => item.id === id) ||
             (lastPlayedGame && lastPlayedGame.id === id ? lastPlayedGame : null);
 
           if (trackedItem) {
@@ -2285,8 +2232,6 @@ export default function ConsoleHome() {
     if (!item) return;
     const newFav = !item.isFavorite;
 
-    const isSteamOrEpicId = item.id?.toString().startsWith('steam_') || item.id?.toString().startsWith('epic_') || item.id?.toString().startsWith('xbox_');
-
     if (isSteamTrackedGame(item)) {
       // Steam: la fuente de verdad es `steamGames` + su cach? en localStorage.
       // Hay que persistirla, o el favorito se pierde al recargar/cambiar de usuario.
@@ -2306,6 +2251,7 @@ export default function ConsoleHome() {
       setEpicGames(prev => {
         const updated = prev.map(g => g.id === item.id ? { ...g, isFavorite: newFav } : g);
         epicGamesRef.current = updated;
+        try { localStorage.setItem('epic_games_cache', JSON.stringify(updated)); } catch { /* noop */ }
         return updated;
       });
       setGames(prev => prev.map(g => g.id === item.id ? { ...g, isFavorite: newFav } : g));
@@ -2324,9 +2270,9 @@ export default function ConsoleHome() {
       setContextMenuTargetItem(prev => (prev ? { ...prev, isFavorite: newFav } : prev));
     }
 
-    // Para Steam/Epic NO escribimos en games.json (evita registros "fantasma"
-    // sin t?tulo/portada, igual que en markGameAsLastPlayed).
-    if (!isSteamOrEpicId && Platform.OS === 'web' && (window as any).electronAPI?.updateApp) {
+    // Para Steam/Xbox evitamos crear registros "fantasma"; para Epic persistimos si ya existe en DB.
+    const isSteamOrXboxId = item.id?.toString().startsWith('steam_') || item.id?.toString().startsWith('xbox_');
+    if (!isSteamOrXboxId && Platform.OS === 'web' && (window as any).electronAPI?.updateApp) {
       await (window as any).electronAPI.updateApp({ id: item.id, isFavorite: newFav });
     }
     soundService.playNavigation();
@@ -2709,7 +2655,13 @@ export default function ConsoleHome() {
   const isSpotify =
     activeItem?.title?.toLowerCase()?.includes('spotify');
 
-  const buttonLabel = getGameActionLabel(activeItem, installedSteamAppIds);
+  const buttonLabel = getGameActionLabel(activeItem, installedSteamAppIds, {
+    play: t('action.play'),
+    playMedia: t('action.playMedia'),
+    assignPath: t('action.assignPath'),
+    download: t('action.download'),
+    notInstalled: t('action.notInstalled'),
+  });
 
   const collapseAnim = useDerivedValue(() => {
     return Math.max(gamePanelFocusAnim.value, welcomeWidgetsFocusAnim.value);
@@ -3798,135 +3750,34 @@ export default function ConsoleHome() {
         </Animated.View>
       )}
 
-      {/* USER/POWER MODAL */}
-      <Modal visible={isUserModalVisible} transparent animationType="fade">
-        <TouchableOpacity style={styles.userModalOverlay} activeOpacity={1} onPress={() => setUserModalVisible(false)}>
-          <TouchableOpacity activeOpacity={1} onPress={(e) => e.stopPropagation()} style={{ width: '100%', alignItems: 'center' }}>
-            <View style={styles.userModalContent}>
-              <View style={styles.userModalHeader}>
-                <View style={styles.modalAvatarContainer}>
-                  {activeUser?.avatar ? (
-                    <Image
-                      source={{ uri: (activeUser?.settings?.useSteamAvatar && activeUser?.steamAvatarUrl) ? activeUser.steamAvatarUrl : ((activeUser as any).avatarBase64 || activeUser.avatar) }}
-                      style={styles.modalAvatar}
-                      contentFit="contain"
-                    />
-                  ) : (
-                    <View style={styles.defaultAvatarModal}><Ionicons name="person" size={24} color="#FFF" /></View>
-                  )}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.userModalHeaderName}>{activeUser?.name}</Text>
-                  <Text style={styles.userModalHeaderStatus}>Online</Text>
-                </View>
-              </View>
-              <View style={styles.powerButtonsContainer}>
-                <TouchableOpacity style={[styles.powerButton, modalSelectedIndex === 0 && styles.powerButtonActive, modalSelectedIndex === 0 && styles.buttonFocused]} activeOpacity={0.8} onPress={() => { setModalSelectedIndex(0); setUserModalVisible(false); openSettings(); }}>
-                  <Ionicons name="settings-outline" size={48} color={modalSelectedIndex === 0 ? styles.powerIconActive.color : styles.powerIcon.color} />
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.powerButton, modalSelectedIndex === 1 && styles.powerButtonActive, modalSelectedIndex === 1 && styles.buttonFocused]} activeOpacity={0.8} onPress={() => setModalSelectedIndex(1)}>
-                  <Ionicons name="log-out-outline" size={48} color={modalSelectedIndex === 1 ? styles.powerIconActive.color : styles.powerIcon.color} />
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.powerButton, modalSelectedIndex === 2 && styles.powerButtonActive, modalSelectedIndex === 2 && styles.buttonFocused]} activeOpacity={0.8} onPress={() => { setModalSelectedIndex(2); setUserModalVisible(false); changeUser(); }}>
-                  <Ionicons name="sync-outline" size={48} color={modalSelectedIndex === 2 ? styles.powerIconActive.color : styles.powerIcon.color} />
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.powerButton, modalSelectedIndex === 3 && styles.powerButtonActive, modalSelectedIndex === 3 && styles.buttonFocused]} activeOpacity={0.8} onPress={() => { setModalSelectedIndex(3); setUserModalVisible(false); requestAppShutdown(); }}>
-                  <Ionicons name="power-outline" size={48} color={modalSelectedIndex === 3 ? styles.powerIconActive.color : styles.powerIcon.color} />
-                </TouchableOpacity>
-              </View>
-              <View style={styles.userModalFooter}>
-                <View style={styles.statusInfo}>
-                  <Ionicons name="desktop-outline" size={16} color="#A0A0C0" />
-                  <Text style={styles.statusText}>WPS5 Console</Text>
-                </View>
-                <Text style={styles.statusSeparator}>|</Text>
-                <View style={styles.statusInfo}>
-                  <Ionicons name="time-outline" size={16} color="#A0A0C0" />
-                  <ClockText style={styles.statusText} />
-                </View>
-              </View>
-            </View>
-          </TouchableOpacity>
-        </TouchableOpacity>
-      </Modal>
+      <UserPowerModal
+        visible={isUserModalVisible}
+        onClose={() => setUserModalVisible(false)}
+        activeUser={activeUser}
+        modalSelectedIndex={modalSelectedIndex}
+        setModalSelectedIndex={setModalSelectedIndex}
+        onOpenSettings={() => openSettings()}
+        onChangeUser={changeUser}
+        onRequestShutdown={requestAppShutdown}
+        styles={styles}
+      />
 
-      {/* LAUNCHING OVERLAY */}
-      <Modal visible={isLaunching} transparent animationType="fade">
-        {launchingItem ? (
-          <Animated.View
-            style={[StyleSheet.absoluteFill, { zIndex: 1000, backgroundColor: '#000' }]}
-            entering={FadeIn.duration(800)}
-            exiting={FadeOut.duration(800)}
-          >
-            {/* Background image of the game, sin oscurecer */}
-            {launchingItem.backgroundImage ? (
-              <Image
-                source={launchingItem.backgroundImage}
-                style={StyleSheet.absoluteFillObject}
-                contentFit="cover"
-              />
-            ) : launchingItem.image ? (
-              <Image
-                source={launchingItem.image}
-                style={StyleSheet.absoluteFillObject}
-                contentFit="cover"
-              />
-            ) : null}
+      <LaunchingOverlayModal
+        visible={isLaunching}
+        launchingItem={launchingItem}
+        launchFadeToBlackStyle={launchFadeToBlackStyle}
+        styles={styles}
+      />
 
-            <View style={styles.launchingOverlay}>
-              <Animated.View style={{ alignItems: 'center', marginBottom: 40 }} entering={FadeIn.delay(600).duration(2000)}>
-                {launchingItem.logo ? (
-                  <Image
-                    source={launchingItem.logo}
-                    style={{ width: 450, height: 180, marginBottom: 20 }}
-                    contentFit="contain"
-                  />
-                ) : (
-                  <Text style={[styles.ps5Title, { fontSize: 42, textAlign: 'center', marginBottom: 20, fontWeight: '200' }]} numberOfLines={1}>
-                    {launchingItem.title}
-                  </Text>
-                )}
-              </Animated.View>
-            </View>
-
-            {/* Capa de fade a negro: cubre la splash justo antes de lanzar el juego */}
-            <Animated.View
-              pointerEvents="none"
-              style={[StyleSheet.absoluteFill, { backgroundColor: '#000', zIndex: 10 }, launchFadeToBlackStyle]}
-            />
-          </Animated.View>
-        ) : (
-          <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill}>
-          </BlurView>
-        )}
-      </Modal>
-
-      {/* SHUTDOWN OVERLAY: reproduce el video de suspensi�n configurado por
-          el usuario (Settings -> Splash Videos) antes de cerrar la app. */}
-      <Modal visible={isShuttingDown} transparent animationType="fade">
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
-          {(suspendCustomActive || !suspendDefaultFailed) ? (
-            <BackgroundVideo
-              key={suspendCustomActive ? 'suspend-custom' : 'suspend-default'}
-              source={suspendVideoSource}
-              style={StyleSheet.absoluteFillObject}
-              resizeMode="cover"
-              muted={false}
-              shouldPlay
-              isLooping={false}
-              onEnd={finishShutdown}
-              onError={() => {
-                if (suspendCustomActive) { setSuspendCustomFailed(true); return; }
-                setSuspendDefaultFailed(true);
-                finishShutdown(); // el de por defecto tambi�n fall�: cerrar sin esperar
-              }}
-            />
-          ) : (
-            <Ionicons name="power-outline" size={64} color="#FFFFFF" />
-          )}
-        </View>
-      </Modal>
-
+      <ShutdownOverlayModal
+        visible={isShuttingDown}
+        suspendCustomActive={suspendCustomActive}
+        suspendDefaultFailed={suspendDefaultFailed}
+        suspendVideoSource={suspendVideoSource}
+        onFinishShutdown={finishShutdown}
+        onCustomFailed={() => setSuspendCustomFailed(true)}
+        onDefaultFailed={() => setSuspendDefaultFailed(true)}
+      />
       {/* PROFILE DROPDOWN MENU & BACKDROP */}
       {isProfileMenuOpen && (
         <View style={[StyleSheet.absoluteFill, { zIndex: 9999 }]}>
@@ -3961,842 +3812,3 @@ export default function ConsoleHome() {
     </SafeAreaView >
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0D1117',
-  },
-  homeElementsContainer: {
-    flex: 1,
-    width: '100%',
-    height: '100%',
-    zIndex: 2,
-  },
-
-  // === OVERLAY GRADIENTS ===
-  gradientOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundImage: 'linear-gradient(to right, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.55) 40%, rgba(0,0,0,0.1) 100%)',
-  } as any,
-  gradientOverlayTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 130,
-    backgroundImage: 'linear-gradient(to bottom, rgba(0,0,0,0.6) 0%, transparent 100%)',
-  } as any,
-
-  // === HEADER ===
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 50,
-    paddingTop: 16,
-    paddingBottom: 4,
-    zIndex: 5,
-  },
-  miniHeader: {
-    position: 'absolute',
-    top: 38,
-    left: 50,
-    zIndex: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  miniHeaderToolbar: {
-    position: 'absolute',
-    top: 16,
-    right: 50,
-    zIndex: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  miniToolbarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 28,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    left: 30,
-    gap: 35,
-  },
-  tabTouchable: {
-    position: 'relative',
-    overflow: 'visible',
-  },
-  navItem: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: 30,
-    fontFamily: 'SSTLight',
-    fontWeight: '200',
-    letterSpacing: 0.2,
-    borderWidth: 2,
-    borderColor: 'transparent',
-    borderStyle: 'solid',
-    borderRadius: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  navItemActive: {
-    color: '#FFFFFF',
-    fontFamily: 'SSTBold',
-    //fontWeight: '400',
-  },
-  tabFocused: {
-    color: '#ffffffff',
-    //borderColor: "#a8a8a8ff",
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 40,
-  },
-  headerIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    // Sin fondo cuando no tiene focus � el RadarFocusWrapper maneja el efecto visual
-  },
-  headerIconBtnFocused: {
-    backgroundColor: 'rgba(255, 255, 255, 1)',
-  },
-  timeText: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 16,
-    fontFamily: 'SSTMedium',
-    fontWeight: '600',
-    letterSpacing: 0.5,
-    marginHorizontal: 4,
-  },
-  timeText2: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 35,
-    fontFamily: 'SSTLight',
-    fontWeight: '200',
-    letterSpacing: 0.8,
-    marginHorizontal: 4,
-  },
-  avatarContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    overflow: 'hidden',
-  },
-  avatarFocused: {
-    borderColor: '#FFFFFF',
-    borderWidth: 2,
-  },
-  avatar: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarMensajes: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 100,
-  },
-  defaultAvatarHeader: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.15)',
-  },
-  activeStatusDot: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 13,
-    height: 13,
-    borderRadius: 10,
-    backgroundColor: '#4CD964',
-    borderWidth: 1,
-    borderColor: '#308a3fa2',
-    zIndex: 10,
-  },
-
-  // === MAIN CONTENT (scrollable) ===
-  mainContent: {
-    flex: 1,
-    paddingTop: 0,
-    zIndex: 2,
-  },
-  mainScrollContent: {
-    paddingTop: 10, // space for fixed header (reduced to move games higher)
-    paddingBottom: 60, // space for footer
-    flexGrow: 1,
-    minHeight: '100%',
-  },
-
-
-  // === CAROUSEL ===
-  carouselSection: {
-    height: 240,
-    justifyContent: 'center',
-    marginBottom: 0,
-  },
-
-  // === MEDIA LIGHTBOX ===
-  lightboxOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.92)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 3000,
-  },
-  lightboxContent: {
-    width: '82%',
-    maxWidth: 1060,
-    aspectRatio: 16 / 9,
-    borderRadius: 14,
-    overflow: 'hidden',
-    backgroundColor: '#000',
-    position: 'relative',
-  },
-  lightboxImage: { width: '100%', height: '100%' },
-  lightboxVideo: { width: '100%', height: '100%' },
-  lightboxCloseBtn: {
-    position: 'absolute',
-    top: 14,
-    right: 14,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 10,
-  },
-  lightboxBadge: {
-    position: 'absolute',
-    top: 14,
-    left: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    zIndex: 10,
-  },
-  lightboxBadgeText: {
-    color: '#FFF',
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 0.5,
-  },
-  lightboxCounter: {
-    position: 'absolute',
-    bottom: 14,
-    right: 14,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    zIndex: 10,
-  },
-  lightboxCounterText: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  lightboxArrow: {
-    position: 'absolute',
-    top: '50%' as any,
-    marginTop: -24,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 10,
-  },
-  lightboxArrowLeft: { left: '8%' as any },
-  lightboxArrowRight: { right: '8%' as any },
-  lightboxStrip: {
-    position: 'absolute',
-    bottom: 28,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-  },
-  lightboxStripContent: {
-    paddingHorizontal: 20,
-    gap: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  lightboxThumb: {
-    width: 80,
-    height: 46,
-    borderRadius: 6,
-    overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.2)',
-    opacity: 0.55,
-  },
-  lightboxThumbActive: {
-    borderColor: '#FFFFFF',
-    opacity: 1,
-  },
-  lightboxThumbPlay: {
-    position: 'absolute',
-    inset: 0 as any,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-
-  // === FOOTER ===
-  footer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 50,
-    paddingVertical: 14,
-    backgroundColor: 'rgba(0,0,0,0.0)',
-  },
-  footerLeft: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  footerRight: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-
-  // === EMPTY STATES ===
-  mediaEmptyContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingLeft: 60,
-  },
-  mediaEmptyText: {
-    color: 'rgba(255,255,255,0.3)',
-    fontSize: 16,
-    marginTop: 15,
-    fontWeight: '600',
-  },
-
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
-  modalContent: {
-    width: 420,
-    backgroundColor: 'rgba(23, 23, 30, 1)',
-    borderRadius: 12,
-    padding: 24,
-    position: 'relative',
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 15,
-    elevation: 10,
-  },
-  modalTitle: { color: '#FFF', fontSize: 18, fontWeight: '300', marginBottom: 20, textAlign: 'center', letterSpacing: 0.5 },
-  input: { backgroundColor: 'rgba(255,255,255,0.02)', color: '#FFF', padding: 12, borderRadius: 8, marginBottom: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', fontSize: 15 },
-  inputFocused: { borderColor: 'rgba(255,255,255,0.45)', backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, transform: [{ scale: 1.02 }] },
-  pickerRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 15 },
-  typeBtn: { flex: 1, padding: 12, alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: 8, marginHorizontal: 4, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  typeBtnActive: { borderColor: 'rgba(255,255,255,0.45)', backgroundColor: 'rgba(255,255,255,0.06)' },
-  typeBtnText: { color: 'rgba(255,255,255,0.5)', fontWeight: '300', fontSize: 13 },
-  typeBtnTextActive: { color: '#FFF', fontWeight: '500' },
-  platformScrollContent: { gap: 8, paddingVertical: 5 },
-  platformBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.02)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  platformBtnActive: { borderColor: 'rgba(255,255,255,0.45)', backgroundColor: 'rgba(255,255,255,0.06)' },
-  platformBtnText: { color: 'rgba(255,255,255,0.5)', fontWeight: '300', marginLeft: 6, fontSize: 12 },
-  platformBtnTextActive: { color: '#FFF', fontWeight: '500' },
-  fileBtn: { backgroundColor: 'rgba(255,255,255,0.02)', padding: 15, borderRadius: 8, flexDirection: 'row', alignItems: 'center', marginBottom: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  fileBtnText: { color: 'rgba(255,255,255,0.85)', fontWeight: '300', marginLeft: 10, flex: 1, fontSize: 13 },
-  modalActions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
-  cancelBtn: { flex: 1, padding: 12, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 8, marginRight: 5, alignItems: 'center', borderWidth: 1, borderColor: 'transparent' },
-  cancelBtnText: { color: 'rgba(255,255,255,0.7)', fontWeight: '300' },
-  saveBtn: { flex: 1, padding: 12, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 8, marginLeft: 5, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
-  saveBtnText: { color: '#FFF', fontWeight: '600' },
-
-  // === SETTINGS MODAL ===
-  settingsOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  settingsContainer: { width: 850, height: 600, backgroundColor: '#1C1C1E', borderRadius: 24, flexDirection: 'row', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.1)' },
-  settingsSidebar: { width: 240, backgroundColor: '#141416', padding: 24, borderRightWidth: 1, borderRightColor: 'rgba(255, 255, 255, 0.08)' },
-  settingsSidebarTitle: { color: '#FFF', fontSize: 20, fontFamily: 'SSTBold', fontWeight: 'bold', marginBottom: 25, letterSpacing: 0.5 },
-  settingsTab: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: 'transparent', gap: 10 },
-  settingsTabActive: { backgroundColor: 'rgba(255,255,255,0.08)', borderColor: 'rgba(255,255,255,0.15)' },
-  settingsTabText: { color: '#8E8E93', fontSize: 15, fontWeight: '600' },
-  settingsTabTextActive: { color: '#FFF', fontWeight: 'bold' },
-  settingsSidebarClose: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 12, borderWidth: 1, borderColor: 'transparent', gap: 10 },
-  settingsSidebarCloseText: { color: '#8E8E93', fontSize: 15, fontWeight: '600' },
-  settingsMain: { flex: 1, padding: 30, backgroundColor: '#1C1C1E' },
-  settingsMainTitle: { color: '#FFF', fontSize: 22, fontWeight: 'bold', marginBottom: 20 },
-  settingsScrollContentInner: { paddingBottom: 20 },
-  settingsSection: { marginBottom: 35 },
-  settingsLabel: { color: '#888', fontSize: 12, fontWeight: '900', marginBottom: 15, textTransform: 'uppercase', letterSpacing: 1.5 },
-  settingsAvatarContainer: { position: 'relative', width: 120, height: 120, borderRadius: 60, borderWidth: 3, borderColor: '#FFF', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.05)' },
-  settingsAvatar: { width: '100%', height: '100%', borderRadius: 60 },
-  settingsAvatarEditBadge: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0, 0, 0, 0.6)', height: '30%', justifyContent: 'center', alignItems: 'center' },
-  settingsInput: { backgroundColor: 'rgba(0, 0, 0, 0.3)', color: '#FFF', padding: 15, borderRadius: 15, fontSize: 16, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.1)' },
-  colorPickerContainer: { flexDirection: 'row', gap: 15, alignItems: 'center' },
-  colorCircle: { width: 38, height: 38, borderRadius: 19, borderWidth: 2, borderColor: 'rgba(255,255,255,0.2)', cursor: 'pointer' } as any,
-  colorCircleActive: { borderColor: '#FFF', transform: [{ scale: 1.15 }] },
-  settingsOptionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 30, paddingBottom: 20, borderBottomWidth: 1, borderBottomColor: 'rgba(255, 255, 255, 0.05)' },
-  settingsOptionInfo: { flex: 1, marginRight: 20 },
-  settingsOptionLabel: { color: '#E0E0FF', fontSize: 16, fontWeight: '600', marginBottom: 5 },
-  settingsOptionDesc: { color: '#888', fontSize: 13, lineHeight: 18 },
-  toggleContainer: { width: 54, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.1)', padding: 3, justifyContent: 'center' },
-  toggleContainerActive: { backgroundColor: 'rgba(255,255,255,0.7)' },
-  toggleCircle: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#FFF' },
-  toggleCircleActive: { transform: [{ translateX: 25 }] },
-  settingsSecondaryBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', padding: 15, borderRadius: 15, gap: 12, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.1)' },
-  settingsSecondaryBtnText: { color: '#FFF', fontSize: 14, fontWeight: '600' },
-  defaultAvatarContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.05)' },
-
-  // === WIDGET MOVE MODE FOOTER ===
-  moveModeFooter: {
-    position: 'absolute' as const,
-    bottom: 30,
-    right: 48,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: 20,
-    zIndex: 99999,
-    backgroundColor: 'rgba(12, 12, 12, 1)',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
-    elevation: 20,
-  },
-  moveHintItem: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 },
-  moveHintBadge: { width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center' as const, justifyContent: 'center' as const },
-  moveHintBadgeText: { color: '#FFF', fontSize: 12, fontWeight: '700' as const },
-  moveHintText: { color: 'rgba(255,255,255,0.85)', fontSize: 13, fontFamily: 'SSTMedium', fontWeight: '500' as const },
-
-  // === USER MODAL ===
-  userModalOverlay: { flex: 1, backgroundColor: 'rgba(10, 10, 15, 0.95)', justifyContent: 'center', alignItems: 'center' },
-  userModalContent: { width: '90%', maxWidth: 800, alignItems: 'center' },
-  userModalHeader: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(30, 30, 45, 0.8)', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 15, marginBottom: 40, alignSelf: 'flex-end', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  modalAvatarContainer: { position: 'relative', marginRight: 15 },
-  modalAvatar: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: '#FFF' },
-  defaultAvatarModal: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#FFF' },
-  userModalHeaderName: { color: '#E0E0FF', fontSize: 16, fontWeight: '500' },
-  userModalHeaderStatus: { color: '#4CD964', fontSize: 10, fontWeight: 'bold' },
-  powerButtonsContainer: { flexDirection: 'row', justifyContent: 'center', gap: 20, marginBottom: 50 },
-  powerButton: { width: 160, height: 160, backgroundColor: 'rgba(40, 40, 60, 0.5)', borderRadius: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  powerButtonActive: { backgroundColor: '#C4B5FD', borderColor: '#A78BFA' },
-  powerIcon: { color: '#E0E0FF' },
-  powerIconActive: { color: '#1E1E2E' },
-  userModalFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 15 },
-  statusInfo: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  statusText: { color: '#A0A0C0', fontSize: 14 },
-  statusSeparator: { color: '#404060', fontSize: 18 },
-
-  // === FOCUS / BUTTON STATES ===
-  buttonFocused: { borderColor: '#FFFFFF', borderWidth: 2, transform: [{ scale: 1.04 }], zIndex: 10 },
-
-  // === LAUNCHING ===
-  launchingOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' },
-  launchingText: { color: '#FFFFFF', fontSize: 22, fontFamily: 'SSTBold', fontWeight: 'bold', marginTop: 20, letterSpacing: 3, textTransform: 'uppercase' },
-
-  // === ACTIVE CARD LABEL ===
-  activeLabelContainer: {
-    position: 'absolute',
-    top: 120,
-    left: 190,
-    flexDirection: 'row',
-    alignItems: 'center',
-    zIndex: 100,
-    minWidth: 500,
-  },
-  platformBadge: {
-    //backgroundColor: '#FFFFFF',
-    paddingHorizontal: 9,
-    paddingVertical: 2,
-    //borderRadius: 4,
-    marginRight: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  platformBadgeText: {
-    color: '#000000',
-    fontSize: 13,
-    fontWeight: 'bold',
-    letterSpacing: 0.5,
-  },
-  activeGameTitle: {
-    color: '#FFFFFF',
-    fontSize: 30,
-    fontFamily: 'SSTLight',
-    fontWeight: '300',
-    textShadowColor: 'rgba(0,0,0,0.5)',
-    textShadowRadius: 2,
-    whiteSpace: 'nowrap',
-  } as any,
-
-
-  profileMenuBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    zIndex: 9998,
-  },
-  profileMenuDropdownWrapper: {
-    position: 'absolute',
-    top: 90,
-    right: 175,
-    zIndex: 9999,
-  },
-
-  // === NEW FULL SCREEN SETTINGS VIEW ===
-  settingsViewContainer: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#000',
-    zIndex: 999,
-  },
-  settingsOverlayDark: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(7, 8, 12, 0.45)',
-  },
-  settingsContentContainer: {
-    flex: 1,
-    paddingTop: 60,
-    paddingBottom: 40,
-    paddingHorizontal: 80,
-  },
-  settingsMainTitleLarge: {
-    color: '#FFF',
-    fontSize: 40,
-    fontFamily: 'SSTLight',
-    fontWeight: '200',
-    letterSpacing: 0.5,
-    marginBottom: 30,
-  },
-  settingsTwoColumns: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 60,
-  },
-  settingsSidebarNew: {
-    width: 320,
-    borderRightWidth: 1,
-    borderRightColor: 'rgba(255, 255, 255, 0.08)',
-    paddingRight: 40,
-    justifyContent: 'flex-start',
-  },
-  settingsTabNew: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 18,
-    paddingHorizontal: 20,
-    // borderRadius: 14,
-    marginBottom: 10,
-    borderWidth: 2,
-    borderColor: 'transparent',
-    gap: 15,
-    // backgroundColor: 'rgba(255, 255, 255, 0.02)',
-  },
-  settingsTabActiveNew: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  settingsTabFocusedNew: {
-    borderColor: '#FFFFFF',
-    // backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    // shadowColor: '#FFF',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    borderRadius: 5,
-  },
-  settingsTabTextNew: {
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontSize: 18,
-    fontWeight: '400',
-  },
-  settingsTabTextActiveNew: {
-    color: '#FFF',
-    fontWeight: '600',
-  },
-  settingsSidebarCloseNew: {
-    marginTop: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.01)',
-  },
-  settingsSidebarCloseTextNew: {
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontSize: 18,
-    fontWeight: '400',
-  },
-  settingsMainNew: {
-    flex: 1,
-    // backgroundColor: 'rgba(20, 20, 30, 0.15)',
-    borderRadius: 0,
-    paddingHorizontal: 40,
-    paddingVertical: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0)',
-  },
-  settingsSectionTitleNew: {
-    color: '#FFF',
-    fontSize: 26,
-    fontWeight: '300',
-    marginBottom: 30,
-  },
-  settingsScrollContentInnerNew: {
-    paddingBottom: 40,
-  },
-  settingsSectionNew: {
-    marginBottom: 35,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  settingsLabelNew: {
-    color: '#8E8E93',
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 15,
-    textTransform: 'uppercase',
-    letterSpacing: 1.5,
-  },
-  settingsAvatarContainerNew: {
-    position: 'relative',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    borderWidth: 3,
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  settingsAvatarNew: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 70,
-  },
-  settingsAvatarEditBadgeNew: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    height: '30%',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  defaultAvatarContainerNew: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  settingsInputNew: {
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-    color: '#FFF',
-    padding: 16,
-    borderRadius: 14,
-    fontSize: 16,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  settingsInputFocusedNew: {
-    borderColor: '#FFFFFF',
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-  },
-  colorPickerContainerNew: {
-    flexDirection: 'row',
-    gap: 15,
-    alignItems: 'center',
-  },
-  colorCircleNew: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 2.5,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  colorCircleActiveNew: {
-    borderColor: '#FFF',
-    transform: [{ scale: 1.15 }],
-  },
-  settingsOptionRowNew: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 35,
-    paddingBottom: 25,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  settingsOptionInfoNew: {
-    flex: 1,
-    marginRight: 30,
-  },
-  settingsOptionLabelNew: {
-    color: '#E0E0FF',
-    fontSize: 18,
-    fontWeight: '500',
-    marginBottom: 6,
-  },
-  settingsOptionDescNew: {
-    color: '#8A8A8F',
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  toggleContainerNew: {
-    width: 60,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    padding: 3,
-    justifyContent: 'center',
-  },
-  toggleContainerActiveNew: {
-    backgroundColor: '#FFFFFF',
-  },
-  toggleCircleNew: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#1C1C1E',
-  },
-  toggleCircleActiveNew: {
-    transform: [{ translateX: 26 }],
-    backgroundColor: '#000',
-  },
-  settingsSecondaryBtnNew: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    padding: 16,
-    borderRadius: 14,
-    gap: 12,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  settingsSecondaryBtnTextNew: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: '500',
-  },
-  settingsElementFocusedNew: {
-    borderColor: '#FFFFFF',
-    borderWidth: 2,
-  },
-  platformBtnNew: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  platformBtnActiveNew: {
-    backgroundColor: '#FFF',
-  },
-  platformBtnTextNew: {
-    color: '#8E8E93',
-    fontWeight: '600',
-  },
-  platformBtnTextActiveNew: {
-    color: '#000',
-    fontWeight: '700',
-  },
-  ps5Title: {
-    //fontSize: 30,
-    //color: '#ffffff',
-    //fontWeight: 'bold',
-    //letterSpacing: 1,
-    //marginBottom: 12,
-    //textShadowColor: '#000',
-    //textShadowOffset: { width: 2, height: 2 },
-    //textShadowRadius: 5,
-  },
-  welcomePanel: {
-    marginTop: 'auto' as any,
-    width: '100%',
-    maxWidth: '100%' as any,
-  },
-  supportMessageContainer: {
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: 14,
-    padding: 24,
-    marginBottom: 30,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-  },
-  supportTextMain: {
-    color: '#FFF',
-    fontSize: 22,
-    fontWeight: '300',
-    textAlign: 'center',
-    marginBottom: 10,
-    letterSpacing: 0.5,
-  },
-  supportTextSub: {
-    color: 'rgba(255, 255, 255, 0.65)',
-    fontSize: 15,
-    textAlign: 'center',
-    lineHeight: 22,
-    maxWidth: 600,
-  },
-  supportLinksRow: {
-    flexDirection: 'row',
-    gap: 16,
-    marginBottom: 35,
-  },
-  supportLinkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    paddingVertical: 14,
-    paddingHorizontal: 22,
-    borderRadius: 12,
-    gap: 10,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  supportLinkBtnText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  patronsSection: {
-    marginTop: 10,
-  },
-  patronsListGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginTop: 15,
-  },
-  patronCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  patronName: {
-    color: 'rgba(255, 255, 255, 0.85)',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  presentationClock: {
-    position: 'absolute',
-    top: 16,
-    right: 40,
-    zIndex: 9998,
-  },
-});

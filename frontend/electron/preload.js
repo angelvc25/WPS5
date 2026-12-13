@@ -38,6 +38,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSteamInstalledApps: () => ipcRenderer.invoke('get-steam-installed-apps'),
   getSteamInstalledAppsDetailed: () => ipcRenderer.invoke('get-steam-installed-apps-detailed'),
   getEpicInstalledGames: () => ipcRenderer.invoke('get-epic-installed-games'),
+  epicGetAccountStatus: (userId) => ipcRenderer.invoke('epic:get-account-status', { userId }),
+  epicLogin: (userId) => ipcRenderer.invoke('epic:login', { userId }),
+  epicLogout: (userId) => ipcRenderer.invoke('epic:logout', { userId }),
+  epicSyncLibrary: (userId, options) => ipcRenderer.invoke('epic:sync-library', { userId, options }),
+  epicGetSyncStatus: (userId) => ipcRenderer.invoke('epic:get-sync-status', { userId }),
+  epicGetLibrarySettings: (userId) => ipcRenderer.invoke('epic:get-library-settings', { userId }),
+  epicUpdateLibrarySettings: (userId, settings) => ipcRenderer.invoke('epic:update-library-settings', { userId, settings }),
+  epicGetStoredGames: () => ipcRenderer.invoke('epic:get-stored-games'),
+  onEpicLibraryUpdated: (callback) => {
+    const listener = (_event, games) => callback(games);
+    ipcRenderer.on('epic:library-updated', listener);
+    return () => ipcRenderer.removeListener('epic:library-updated', listener);
+  },
   getXboxInstalledGames: () => ipcRenderer.invoke('get-xbox-installed-games'),
   getInstalledPrograms: () => ipcRenderer.invoke('get-installed-programs'),
   detectEmulatorExe: (exeNames) => ipcRenderer.invoke('detect-emulator-exe', exeNames),

@@ -1,7 +1,60 @@
-export function isEpicGame(item: { id?: string; platform?: string } | null | undefined): boolean {
-  return item?.platform === 'Epic';
+export interface EpicLaunchableItem {
+  id?: string;
+  platform?: string;
+  platformId?: string;
+  source?: string;
+  path?: string;
+  appName?: string;
+  namespace?: string;
+  catalogItemId?: string;
+  isInstalled?: boolean;
 }
 
-export function buildEpicRunUrl(appName: string): string {
+export function isEpicGame(item: EpicLaunchableItem | null | undefined): boolean {
+  if (!item) return false;
+  return (
+    item.platform === 'Epic' ||
+    item.platformId === 'Epic' ||
+    item.source === 'epic' ||
+    String(item.id || '').startsWith('epic_')
+  );
+}
+
+export function isEpicGameInstalled(item: EpicLaunchableItem | null | undefined): boolean {
+  if (!item) return false;
+  return item.isInstalled !== false;
+}
+
+export function getEpicAppName(item: EpicLaunchableItem | null | undefined): string | null {
+  if (!item) return null;
+  if (item.appName && item.appName.trim()) return item.appName.trim();
+  const idStr = String(item.id || '');
+  if (idStr.startsWith('epic_')) {
+    const rest = idStr.slice(5).trim();
+    if (rest) return rest;
+  }
+  if (item.path) {
+    const match = item.path.match(/^com\.epicgames\.launcher:\/\/apps\/([^?]+)\?action=launch/i);
+    if (match) {
+      const decoded = decodeURIComponent(match[1]);
+      return decoded.includes(':') ? decoded.split(':').pop() || null : decoded;
+    }
+  }
+  return null;
+}
+
+export function buildEpicRunUrl(appName: string, namespace?: string, catalogItemId?: string): string {
+  if (namespace && catalogItemId && appName) {
+    const composite = `${namespace}:${catalogItemId}:${appName}`;
+    return `com.epicgames.launcher://apps/${encodeURIComponent(composite)}?action=launch&silent=true`;
+  }
   return `com.epicgames.launcher://apps/${encodeURIComponent(appName)}?action=launch&silent=true`;
+}
+
+export function resolveEpicLaunchPath(item: EpicLaunchableItem | null | undefined): string | undefined {
+  if (!item || !isEpicGame(item)) return undefined;
+  if (!isEpicGameInstalled(item)) return undefined;
+  if (item.path) return item.path;
+  const appName = getEpicAppName(item);
+  return appName ? buildEpicRunUrl(appName, item.namespace, item.catalogItemId) : undefined;
 }

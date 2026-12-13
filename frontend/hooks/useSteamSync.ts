@@ -3,7 +3,8 @@ import { UserProfile } from '@/components/UserSelectScreen';
 import { useIntroDone } from '@/hooks/useLauncherSettled';
 import { TranslationKey } from '@/i18n/translations';
 import { fetchEpicInstalledGames } from '@/services/epicInstallService';
-import { buildEpicRunUrl } from '@/services/epicLaunchService';
+import { buildEpicRunUrl, isEpicGameInstalled } from '@/services/epicLaunchService';
+import { fetchStoredEpicGames, getEpicLibrarySettings, syncEpicLibrary } from '@/services/epicLibraryService';
 import { fetchSteamGridData } from '@/services/steamGridService';
 import { fetchSteamInstalledAppIds, fetchSteamInstalledGamesDetailed } from '@/services/steamInstallService';
 import { buildSteamRunUrl, getSteamAppId, resolveLaunchPath } from '@/services/steamLaunchService';
@@ -309,53 +310,87 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
     return () => clearInterval(interval);
   }, [settled, activeUser?.settings?.steamId, t]);
 
-  // ── Effect: carga inicial de juegos Epic ──────────────────────────────────
+  // ── Effect: carga inicial y sincronización de juegos Epic ─────────────────
   useEffect(() => {
     if (!settled) return;
     if (Platform.OS !== 'web' || !(window as any).electronAPI?.getEpicInstalledGames) return;
-    if (epicGames.length > 0 || loadingEpic) return;
+    if (loadingEpic) return;
 
-    // Cargar de inmediato desde la caché local para no demorar el inicio
-    try {
-      const cachedRaw = localStorage.getItem('epic_games_cache');
-      if (cachedRaw) {
-        const cached = JSON.parse(cachedRaw);
-        if (Array.isArray(cached) && cached.length > 0) {
-          setEpicGames(cached);
-          epicGamesRef.current = cached;
-        }
+    let cancelled = false;
+    const userId = activeUser?.id || 'default';
+
+    const toImageSource = (val: any) => {
+      if (!val) return null;
+      if (typeof val === 'object' && typeof val.uri === 'string') return val;
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (!trimmed) return null;
+        if (/^(https?:|data:|blob:|local-file:)/i.test(trimmed)) return { uri: trimmed };
+        return { uri: `local-file:///${trimmed.replace(/\\/g, '/')}` };
       }
-    } catch { /* noop */ }
+      return val;
+    };
 
-    setLoadingEpic(true);
-    fetchEpicInstalledGames().then(async (gamesList) => {
-      let cachedMap = new Map<string, ConsoleItem>();
+    const formatEpicList = (gamesList: any[], cachedMap: Map<string, ConsoleItem>): ConsoleItem[] =>
+      (gamesList || []).map((g: any) => {
+        const id = g.id || `epic_${g.appName}`;
+        const existing = cachedMap.get(id);
+        const isInstalled = isEpicGameInstalled(g);
+        const appName = g.appName || String(id).replace(/^epic_/, '');
+        const img = toImageSource(g.image || g.cover) || existing?.image || null;
+        const bg = toImageSource(g.backgroundImage || g.background) || existing?.backgroundImage || null;
+        const logo = toImageSource(g.logo) || existing?.logo || null;
+
+        return {
+          ...g,
+          id,
+          title: g.title,
+          time: 'Epic',
+          platform: 'Epic',
+          platformId: 'Epic',
+          source: 'epic',
+          type: 'game',
+          appName,
+          namespace: g.namespace || existing?.namespace || '',
+          catalogItemId: g.catalogItemId || existing?.catalogItemId || '',
+          sandboxType: g.sandboxType || existing?.sandboxType || 'LIVE',
+          isInstalled,
+          installDir: isInstalled ? (g.installDir || g.installLocation || '') : '',
+          executable: isInstalled ? (g.executable || g.launchExecutable || '') : '',
+          path: isInstalled ? (g.path || buildEpicRunUrl(appName, g.namespace, g.catalogItemId)) : '',
+          image: img,
+          backgroundImage: bg,
+          logo,
+          description: g.description || existing?.description || '',
+          publisher: g.publisher || existing?.publisher || '',
+          releaseDate: g.releaseDate || existing?.releaseDate || '',
+          playtimeMinutes: Number(g.playtimeMinutes ?? g.playtime_forever ?? existing?.playtimeMinutes ?? 0),
+          playtime_forever: Number(g.playtime_forever ?? g.playtimeMinutes ?? existing?.playtime_forever ?? 0),
+          isFavorite: g.isFavorite ?? existing?.isFavorite,
+          isPinned: g.isPinned ?? existing?.isPinned,
+          lastPlayed: g.lastPlayed ?? existing?.lastPlayed,
+        };
+      });
+
+    const readCachedMap = (): Map<string, ConsoleItem> => {
+      const map = new Map<string, ConsoleItem>();
       try {
         const cachedRaw = localStorage.getItem('epic_games_cache');
         if (cachedRaw) {
           const list: ConsoleItem[] = JSON.parse(cachedRaw);
-          list.forEach(g => cachedMap.set(g.id, g));
+          if (Array.isArray(list)) list.forEach((g) => map.set(g.id, g));
         }
       } catch { /* noop */ }
+      return map;
+    };
 
-      const baseFormatted: ConsoleItem[] = gamesList.map((g: any) => {
-        const existing = cachedMap.get(g.id);
-        return {
-          id: g.id,
-          title: g.title,
-          time: 'Epic',
-          platform: 'Epic',
-          type: 'game',
-          path: buildEpicRunUrl(g.appName),
-          image: existing?.image || null,
-          backgroundImage: existing?.backgroundImage || null,
-          logo: existing?.logo || null,
-        };
-      });
-
-      // Solo consultar SteamGridDB para juegos que NO tengan arte guardado aún
+    const enrichArtworkAndCache = async (rawList: any[], notifyNew: boolean) => {
+      const cachedMap = readCachedMap();
+      const baseFormatted = formatEpicList(rawList, cachedMap);
       const withMetadata: ConsoleItem[] = [];
+
       for (const game of baseFormatted) {
+        if (cancelled) return;
         if (game.image && game.backgroundImage && game.logo) {
           withMetadata.push(game);
           continue;
@@ -367,9 +402,9 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
           if (res?.success && res.data) {
             withMetadata.push({
               ...game,
-              image: res.data.grid || game.image,
-              backgroundImage: res.data.hero || game.backgroundImage,
-              logo: res.data.logo || game.logo,
+              image: game.image || res.data.grid || null,
+              backgroundImage: game.backgroundImage || res.data.hero || null,
+              logo: game.logo || res.data.logo || null,
             });
             continue;
           }
@@ -379,28 +414,83 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
         withMetadata.push(game);
       }
 
-      // Notifica solo los juegos de Epic nuevos desde el último escaneo
+      if (cancelled) return;
+
       try {
-        const knownRaw = localStorage.getItem('epic_known_games');
-        const known: string[] = knownRaw ? JSON.parse(knownRaw) : null;
-        if (known) {
-          const newOnes = withMetadata.filter(g => !known.includes(g.id));
-          newOnes.forEach(g => {
-            toastService.show(t('notifications.epicGames', { gameTitle: g.title }), {
-              icon: require('@/assets/images/Epicico.png'),
-              source: 'epic',
-              coverImage: g.image,
+        if (notifyNew) {
+          const knownRaw = localStorage.getItem('epic_known_games');
+          const known: string[] | null = knownRaw ? JSON.parse(knownRaw) : null;
+          if (Array.isArray(known)) {
+            const newOnes = withMetadata.filter((g) => !known.includes(g.id));
+            newOnes.forEach((g) => {
+              toastService.show(t('notifications.epicGames', { gameTitle: g.title }), {
+                icon: require('@/assets/images/Epicico.png'),
+                source: 'epic',
+                coverImage: g.image,
+              });
             });
-          });
+          }
         }
-        localStorage.setItem('epic_known_games', JSON.stringify(withMetadata.map(g => g.id)));
+        localStorage.setItem('epic_known_games', JSON.stringify(withMetadata.map((g) => g.id)));
         localStorage.setItem('epic_games_cache', JSON.stringify(withMetadata));
-      } catch (e) { /* noop */ }
+      } catch { /* noop */ }
 
       setEpicGames(withMetadata);
-      setLoadingEpic(false);
-    }).catch(() => setLoadingEpic(false));
-  }, [settled]);
+      epicGamesRef.current = withMetadata;
+    };
+
+    // 1. Cargar de inmediato desde caché / database.json (soporte offline instantáneo)
+    const initialCached = Array.from(readCachedMap().values());
+    if (initialCached.length > 0 && epicGamesRef.current.length === 0) {
+      setEpicGames(initialCached);
+      epicGamesRef.current = initialCached;
+    }
+
+    setLoadingEpic(true);
+    (async () => {
+      try {
+        const stored = await fetchStoredEpicGames();
+        if (!cancelled && stored.length > 0) {
+          const formattedStored = formatEpicList(stored, readCachedMap());
+          setEpicGames(formattedStored);
+          epicGamesRef.current = formattedStored;
+        }
+
+        const settingsRes = await getEpicLibrarySettings(userId);
+        const shouldAutoSync = settingsRes.settings?.autoSyncOnStartup !== false;
+
+        if (shouldAutoSync && (window as any).electronAPI?.epicSyncLibrary) {
+          const syncRes = await syncEpicLibrary(userId);
+        if (!cancelled && Array.isArray(syncRes?.games)) {
+          await enrichArtworkAndCache(syncRes.games, true);
+          return;
+        }
+        }
+
+        // Fallback si no se ejecutó sync (p. ej. autoSyncOnStartup=false y sin juegos en DB)
+        if (!cancelled && stored.length === 0 && settingsRes.settings?.detectLocalInstalls !== false) {
+          const localGames = await fetchEpicInstalledGames();
+          await enrichArtworkAndCache(localGames, true);
+        }
+      } catch (err) {
+        console.warn('[Epic] Error en carga/sincronización inicial:', (err as any)?.message || err);
+      } finally {
+        if (!cancelled) setLoadingEpic(false);
+      }
+    })();
+
+    const removeEpicUpdatedListener = (window as any).electronAPI?.onEpicLibraryUpdated
+      ? (window as any).electronAPI.onEpicLibraryUpdated((updatedGames: any[]) => {
+        if (cancelled || !Array.isArray(updatedGames)) return;
+        void enrichArtworkAndCache(updatedGames, false);
+      })
+      : null;
+
+    return () => {
+      cancelled = true;
+      if (removeEpicUpdatedListener) removeEpicUpdatedListener();
+    };
+  }, [settled, activeUser?.id]);
 
   // ── Effect: carga inicial de juegos Xbox ──────────────────────────────────
   useEffect(() => {

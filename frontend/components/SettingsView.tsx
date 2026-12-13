@@ -6,8 +6,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Dimensions,
-  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -44,135 +42,29 @@ import UserProfileView, { resolveImageSource } from './UserProfileView';
 import { UserProfile } from './UserSelectScreen';
 import VirtualKeyboard from './VirtualKeyboard';
 
-function compareVersions(a: string, b: string): number {
-  const aParts = a.split('.').map(Number);
-  const bParts = b.split('.').map(Number);
-  const length = Math.max(aParts.length, bParts.length);
+import {
+  type SettingsScreenType,
+  OVERLAY_COMBO_OPTIONS,
+  formatCustomCombo,
+  type SplashFilterType,
+  type DownloadedSplashPost,
+  type SplashModalAction,
+  SPLASH_DOWNLOADED_STORAGE_KEY,
+  applyOverlaySettingsToElectron,
+  type LauncherPlayBehavior,
+  LAUNCHER_BEHAVIOR_OPTIONS,
+  applyLauncherBehaviorToElectron,
+  HIGH_REFRESH_OPTIONS,
+} from './settings/settingsConstants';
+import { createSettingsStyles as createStyles, type ScaleFn } from './settings/SettingsView.styles';
+import { SettingsGuideScreen } from './settings/SettingsGuideScreen';
+import { SettingsSystemScreen } from './settings/SettingsSystemScreen';
+import {
+  EpicPlatformSettingsPanel,
+  type EpicPlatformSettingsPanelHandle,
+} from './settings/EpicPlatformSettingsPanel';
 
-  for (let i = 0; i < length; i++) {
-    const aNum = aParts[i] || 0;
-    const bNum = bParts[i] || 0;
-    if (aNum > bNum) return 1;
-    if (aNum < bNum) return -1;
-  }
-  return 0;
-}
-
-export type SettingsScreenType =
-  | 'main'
-  | 'guide'
-  | 'accessibility'
-  | 'users_and_accounts'
-  | 'profile_edit'
-  | 'profile_edit_detail'
-  | 'online_auth'
-  | 'emulation'
-  | 'themes'
-  | 'system';
-
-const OVERLAY_COMBO_OPTIONS = [
-  { id: 'SELECT_START', labelKey: 'settings.comboSelectStart' },
-  { id: 'L3_R3', labelKey: 'settings.comboL3R3' },
-  { id: 'L1_R1', labelKey: 'settings.comboL1R1' },
-  { id: 'L2_R2_START', labelKey: 'settings.comboL2R2Start' },
-  { id: 'PS_START', labelKey: 'settings.comboPsStart' },
-] as const;
-
-// Mapeo de índice de botón (Gamepad API) a nombre legible
-const GAMEPAD_BUTTON_NAMES: Record<number, string> = {
-  0: 'A/×',
-  1: 'B/○',
-  2: 'X/□',
-  3: 'Y/△',
-  4: 'L1',
-  5: 'R1',
-  6: 'L2',
-  7: 'R2',
-  8: 'Select/Share',
-  9: 'Start/Options',
-  10: 'L3',
-  11: 'R3',
-  12: 'D↑',
-  13: 'D↓',
-  14: 'D←',
-  15: 'D→',
-  16: 'Guía / PS',
-};
-
-function formatCustomCombo(combo: string): string {
-  if (!combo?.startsWith('RAW:')) return combo;
-  const indices = combo.substring(4).split(',').map(Number);
-  return indices.map(i => GAMEPAD_BUTTON_NAMES[i] ?? `Btn${i}`).join(' + ');
-}
-
-// Tipo de filtro de la sección Splash Videos: los tipos que soporta la API de
-// SteamDeckRepo, más un pseudo-tipo local 'downloaded' que no viaja a la API
-// y en su lugar muestra los videos que el usuario ya descargó anteriormente.
-type SplashFilterType = SteamDeckRepoVideoType | 'downloaded';
-
-// Post de SteamDeckRepo con metadata extra que agregamos al guardarlo en el
-// historial local de descargas (fecha y a qué target se aplicó por última vez).
-type DownloadedSplashPost = SteamDeckRepoPost & {
-  downloadedAt: number;
-  lastTarget: 'boot' | 'suspend';
-};
-
-// Acciones disponibles en el modal de preview de un Splash Video.
-type SplashModalAction = { id: 'boot' | 'suspend' | 'remove'; label: string };
-
-const SPLASH_DOWNLOADED_STORAGE_KEY = 'wps5_splash_downloaded_v1';
-
-
-
-function applyOverlaySettingsToElectron(enabled: boolean, combo: string) {
-  if (Platform.OS === 'web' && (window as any).electronAPI?.setOverlaySettings) {
-    (window as any).electronAPI.setOverlaySettings({ enabled, combo });
-  }
-}
-
-type LauncherPlayBehavior = 'hide' | 'minimize' | 'background';
-
-const LAUNCHER_BEHAVIOR_OPTIONS: {
-  id: LauncherPlayBehavior;
-  labelKey: string;
-  descKey: string;
-}[] = [
-    { id: 'hide', labelKey: 'settings.launcherBehaviorHide', descKey: 'settings.launcherBehaviorHideDesc' },
-    { id: 'minimize', labelKey: 'settings.launcherBehaviorMinimize', descKey: 'settings.launcherBehaviorMinimizeDesc' },
-    { id: 'background', labelKey: 'settings.launcherBehaviorBackground', descKey: 'settings.launcherBehaviorBackgroundDesc' },
-  ];
-
-function applyLauncherBehaviorToElectron(behavior: LauncherPlayBehavior) {
-  if (Platform.OS === 'web' && (window as any).electronAPI?.setLauncherPlayBehavior) {
-    (window as any).electronAPI.setLauncherPlayBehavior(behavior);
-  }
-}
-
-// Modos de alto refresco.
-//
-// 'auto' (por defecto): Chromium ya limita el frame rate a la frecuencia de
-// refresco del monitor, asi que en un panel de 165 Hz se renderiza a 165 fps
-// sin tocar nada.
-//
-// 'on': aplica el switch 'disable-frame-rate-limit' de Chromium, que elimina
-// el limite de frames. Solo hace falta en los setups en los que Chromium se
-// queda enganchado a 60 Hz (drivers o configuracion de multi-monitor), y
-// multiplica el consumo de CPU, asi que no se activa por defecto.
-//
-// El switch solo se puede aplicar al arrancar el proceso: cualquier cambio
-// aqui surte efecto al reiniciar el launcher.
-const HIGH_REFRESH_OPTIONS: { id: 'auto' | 'on'; label: string; desc: string }[] = [
-  {
-    id: 'auto',
-    label: 'Auto (recommended)',
-    desc: 'Follow the monitor refresh rate (165 fps on a 165 Hz screen)',
-  },
-  {
-    id: 'on',
-    label: 'Uncapped',
-    desc: 'Remove the frame rate limit. Only if the FPS counter shows 60 fps on a high refresh monitor (uses more CPU)',
-  },
-];
+export type { SettingsScreenType };
 
 // Valores por defecto estables: un `[]` nuevo en cada render invalidaría los useMemo.
 const NO_GAMES: any[] = [];
@@ -256,6 +148,9 @@ export default function SettingsView({
   const [accessibilityLeftIndex, setAccessibilityLeftIndex] = useState(0);
 
   const [accessibilityFocusArea, setAccessibilityFocusArea] = useState<'left' | 'right'>('left');
+  const [platformsLeftIndex, setPlatformsLeftIndex] = useState(0);
+  const [platformsFocusArea, setPlatformsFocusArea] = useState<'left' | 'right'>('left');
+  const epicPanelRef = useRef<EpicPlatformSettingsPanelHandle>(null);
   const [systemLeftIndex, setSystemLeftIndex] = useState(0);
   const [systemFocusArea, setSystemFocusArea] = useState<'left' | 'right'>('left');
 
@@ -658,6 +553,10 @@ export default function SettingsView({
     } else if (screen === 'accessibility') {
       setAccessibilityFocusArea('left');
       setAccessibilityLeftIndex(0);
+    } else if (screen === 'platforms') {
+      setPlatformsFocusArea('left');
+      setPlatformsLeftIndex(0);
+      setSubColumnIndex(0);
     }
   };
 
@@ -1071,7 +970,7 @@ export default function SettingsView({
       if (currentScreen === 'main') {
         if (e.key === 'ArrowDown') {
           e.preventDefault();
-          setMainFocusIndex((prev) => Math.min(prev + 1, 5));
+          setMainFocusIndex((prev) => Math.min(prev + 1, 6));
           soundService.playNavigation();
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
@@ -1082,9 +981,77 @@ export default function SettingsView({
           if (mainFocusIndex === 0) navigateToScreen('guide');
           else if (mainFocusIndex === 1) navigateToScreen('accessibility');
           else if (mainFocusIndex === 2) navigateToScreen('users_and_accounts');
-          else if (mainFocusIndex === 3) navigateToScreen('emulation');
-          else if (mainFocusIndex === 4) navigateToScreen('themes');
-          else if (mainFocusIndex === 5) navigateToScreen('system');
+          else if (mainFocusIndex === 3) navigateToScreen('platforms');
+          else if (mainFocusIndex === 4) navigateToScreen('emulation');
+          else if (mainFocusIndex === 5) navigateToScreen('themes');
+          else if (mainFocusIndex === 6) navigateToScreen('system');
+        }
+      } else if (currentScreen === 'platforms') {
+        if (platformsFocusArea === 'left') {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setPlatformsLeftIndex((prev) => Math.min(prev + 1, 1));
+            setSubFocusIndex(0);
+            setSubColumnIndex(0);
+            soundService.playNavigation();
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setPlatformsLeftIndex((prev) => Math.max(prev - 1, 0));
+            setSubFocusIndex(0);
+            setSubColumnIndex(0);
+            soundService.playNavigation();
+          } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+            e.preventDefault();
+            setPlatformsFocusArea('right');
+            setSubFocusIndex(0);
+            setSubColumnIndex(0);
+            soundService.playNavigation();
+          }
+        } else if (platformsLeftIndex === 0) {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            if (subColumnIndex > 0) {
+              setSubColumnIndex(0);
+            } else {
+              setPlatformsFocusArea('left');
+            }
+            soundService.playNavigation();
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            if (epicPanelRef.current?.hasSecondCol(subFocusIndex)) {
+              setSubColumnIndex(1);
+            }
+            soundService.playNavigation();
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            const maxRow = epicPanelRef.current?.getMaxFocusRow() ?? 5;
+            setSubFocusIndex((prev) => Math.min(prev + 1, maxRow));
+            setSubColumnIndex(0);
+            soundService.playNavigation();
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setSubFocusIndex((prev) => Math.max(prev - 1, 0));
+            setSubColumnIndex(0);
+            soundService.playNavigation();
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            epicPanelRef.current?.activateRow(subFocusIndex, subColumnIndex);
+            soundService.playActivation?.();
+          }
+        } else if (platformsLeftIndex === 1) {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            setPlatformsFocusArea('left');
+            soundService.playNavigation();
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (activeUser?.settings?.steamId) {
+              updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any });
+            } else {
+              handleSteamLogin();
+            }
+            soundService.playActivation?.();
+          }
         }
       } else if (currentScreen === 'accessibility') {
         // L1 / R1 (Q / E / PageUp / PageDown): Cambiar página de resultados (Paginación de la grilla de videos)
@@ -1419,6 +1386,8 @@ export default function SettingsView({
     splashModalActions,
     systemLeftIndex,
     systemFocusArea,
+    platformsLeftIndex,
+    platformsFocusArea,
     allUsers,
     onSwitchUser,
     onGamePress,
@@ -1515,6 +1484,12 @@ export default function SettingsView({
         onPress: () => navigateToScreen('users_and_accounts'),
       },
       {
+        id: 'platforms',
+        title: t('settings.platforms'),
+        icon: 'layers-outline' as const,
+        onPress: () => navigateToScreen('platforms'),
+      },
+      {
         id: 'emulation',
         title: t('emu.title'),
         icon: 'game-controller-outline' as const,
@@ -1583,72 +1558,9 @@ export default function SettingsView({
   // ==========================================
   // SCREEN: GUIDE (User's guide & Other info)
   // ==========================================
-  const renderGuideScreen = () => {
-    return (
-      <View style={styles.contentWrapper}>
-        <View style={styles.subScreenHeader}>
-          <TouchableOpacity style={styles.backButtonInline} onPress={handleBack}>
-            <Ionicons name="arrow-back" size={s(24)} color="#FFF" />
-          </TouchableOpacity>
-          <Text style={styles.subScreenHeaderTitle}>{t('settings.userGuide')}</Text>
-        </View>
-
-        <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
-          {/* Apoyo al Proyecto */}
-          <View style={styles.supportMessageContainer}>
-            <Ionicons
-              name="heart-circle-sharp"
-              size={s(64)}
-              color="#FF3B30"
-              style={{ marginBottom: 16, alignSelf: 'center' }}
-            />
-            <Text style={styles.supportTextMain}>{t('settings.thanks')}</Text>
-            <Text style={styles.supportTextSub}>{t('settings.supportBody')}</Text>
-          </View>
-
-          {/* Social Links */}
-          <View style={styles.supportLinksRow}>
-            <TouchableOpacity
-              style={styles.supportLinkBtn}
-              onPress={() => Linking.openURL('https://patreon.com/WPS5')}
-            >
-              <Ionicons name="logo-octocat" size={s(22)} color="#FF4500" />
-              <Text style={styles.supportLinkBtnText}>Patreon</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.supportLinkBtn}
-              onPress={() => Linking.openURL('https://github.com/angelvc25/WPS5')}
-            >
-              <Ionicons name="logo-github" size={s(22)} color="#FFF" />
-              <Text style={styles.supportLinkBtnText}>GitHub</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.supportLinkBtn}
-              onPress={() => Linking.openURL('https://www.youtube.com/@Re-Devs')}
-            >
-              <Ionicons name="logo-youtube" size={s(22)} color="#FF0000" />
-              <Text style={styles.supportLinkBtnText}>YouTube</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Patrons list */}
-          <View style={styles.patronsSection}>
-            <Text style={styles.sectionLabel}>{t('settings.patrons')}</Text>
-            <View style={styles.patronsListGrid}>
-              {['angelvc25', 'Crizz_Vc', 'WPS5 Community'].map((name, idx) => (
-                <View key={idx} style={styles.patronCard}>
-                  <Ionicons name="star" size={s(14)} color="#FFCC00" />
-                  <Text style={styles.patronName}>{name}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        </ScrollView>
-      </View>
-    );
-  };
+  const renderGuideScreen = () => (
+    <SettingsGuideScreen styles={styles} s={s} onBack={handleBack} />
+  );
 
   // Filtros de la sección Splash Videos, aplanados en una sola lista para que
   // el mando pueda recorrerlos con Izquierda/Derecha en una sola fila lógica.
@@ -3006,46 +2918,40 @@ export default function SettingsView({
   // ── Perfil: ver UserProfileView.tsx ────────────────────────────────────
   // SCREEN: SYSTEM (Image 3 - Two Columns: Software, HDMI, Language, Date)
   // =========================================================================
-  const renderSystemScreen = () => {
-    const systemSections = [
-      { id: 'software', title: t('settings.systemSoftware') },
-      { id: 'hdmi', title: t('settings.hdmi') },
-      { id: 'language', title: t('settings.language') },
-      { id: 'date_time', title: t('settings.dateAndTime') },
-      { id: 'launcher_behavior', title: t('settings.launcherBehavior') },
-      { id: 'gpu', title: 'GPU & Performance' },
+  const renderSystemScreen = () => (
+    <SettingsSystemScreen
+      styles={styles}
+      s={s}
+      onBack={handleBack}
+      activeUser={activeUser}
+      language={language}
+      changeLanguage={changeLanguage}
+      systemLeftIndex={systemLeftIndex}
+      setSystemLeftIndex={setSystemLeftIndex}
+      systemFocusArea={systemFocusArea}
+      subFocusIndex={subFocusIndex}
+      hdmiDeviceLink={hdmiDeviceLink}
+      setHdmiDeviceLink={setHdmiDeviceLink}
+      hdmiHdcp={hdmiHdcp}
+      setHdmiHdcp={setHdmiHdcp}
+      persistLauncherBehavior={persistLauncherBehavior}
+      gpuInfo={gpuInfo}
+      setGpuInfo={setGpuInfo}
+      gpuLoading={gpuLoading}
+      setGpuLoading={setGpuLoading}
+      displayInfo={displayInfo}
+      setDisplayInfo={setDisplayInfo}
+      displayLoading={displayLoading}
+      setDisplayLoading={setDisplayLoading}
+      displayInfoRequestedRef={displayInfoRequestedRef}
+    />
+  );
+
+  const renderPlatformsScreen = () => {
+    const platformSections = [
+      { id: 'epic', title: t('epic.title') },
+      { id: 'steam', title: 'Steam' },
     ];
-
-    // Load GPU info when user navigates to GPU section
-    if (systemLeftIndex === 5 && !gpuInfo && !gpuLoading) {
-      setGpuLoading(true);
-      Promise.all([
-        (window as any).electronAPI?.getGpuInfo?.() ?? Promise.resolve(null),
-      ]).then(([info]) => {
-        setGpuInfo(info);
-        setGpuLoading(false);
-      }).catch(() => setGpuLoading(false));
-    }
-
-    // Load display / refresh-rate info for the same section.
-    // El ref evita volver a pedirlo en cada render (y evita un bucle de
-    // render-phase updates cuando el launcher corre fuera de Electron).
-    if (systemLeftIndex === 5 && !displayInfo && !displayLoading && !displayInfoRequestedRef.current) {
-      const displayApi = (window as any).electronAPI;
-      if (displayApi?.getDisplayInfo) {
-        displayInfoRequestedRef.current = true;
-        setDisplayLoading(true);
-        displayApi.getDisplayInfo()
-          .then((info: any) => {
-            setDisplayInfo(info);
-            setDisplayLoading(false);
-          })
-          .catch(() => setDisplayLoading(false));
-      }
-    }
-
-    const currentLauncherBehavior: LauncherPlayBehavior =
-      (activeUser?.settings as any)?.launcherPlayBehavior || 'hide';
 
     return (
       <View style={styles.contentWrapper}>
@@ -3053,15 +2959,14 @@ export default function SettingsView({
           <TouchableOpacity style={styles.backButtonInline} onPress={handleBack}>
             <Ionicons name="arrow-back" size={s(24)} color="#FFF" />
           </TouchableOpacity>
-          <Text style={styles.subScreenHeaderTitle}>{t('settings.system')}</Text>
+          <Text style={styles.subScreenHeaderTitle}>{t('settings.platforms')}</Text>
         </View>
 
         <View style={styles.twoColumnContainer}>
-          {/* Left Column (Menu items) */}
           <View style={styles.systemLeftColumn}>
-            {systemSections.map((sec, idx) => {
-              const isSelected = systemLeftIndex === idx;
-              const isFocused = systemFocusArea === 'left' && systemLeftIndex === idx;
+            {platformSections.map((sec, idx) => {
+              const isSelected = platformsLeftIndex === idx;
+              const isFocused = platformsFocusArea === 'left' && platformsLeftIndex === idx;
               return (
                 <TouchableOpacity
                   key={sec.id}
@@ -3071,11 +2976,14 @@ export default function SettingsView({
                     isFocused && styles.systemLeftItemFocused,
                   ]}
                   onPress={() => {
-                    setSystemLeftIndex(idx);
+                    setPlatformsLeftIndex(idx);
+                    setPlatformsFocusArea('left');
+                    setSubFocusIndex(0);
+                    setSubColumnIndex(0);
                     soundService.playNavigation();
                   }}
                 >
-                  {isFocused && <SpinningBorderSettings size={s(180)} spread={2} borderRadius={1} />}
+                  {isFocused && <SpinningBorderSearch size={s(200)} spread={1} borderRadius={0} />}
                   <Text
                     style={[
                       styles.systemLeftItemText,
@@ -3089,478 +2997,65 @@ export default function SettingsView({
             })}
           </View>
 
-          {/* Right Column (Sub-options for selected item) */}
           <View style={styles.systemRightColumn}>
-            {systemLeftIndex === 0 && (
-              <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                {/* ── Banner WPS5 ── */}
-                <View style={styles.systemBannerContainer}>
-                  <Image
-                    source={require('@/assets/banner/BannerWps5.png')}
-                    style={styles.systemBannerImage}
-                    contentFit="cover"
-                  />
-                  <Text style={styles.systemBannerTitle}>WPS5</Text>
-                </View>
-
-                <Text style={styles.rightSectionTitle}>{t('settings.systemSoftware')}</Text>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoRowLabel}>WPS5 Console OS</Text>
-                  <Text style={styles.infoRowValue}>Version 1.1.7 (Build 2026.11)</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoRowLabel}>Environment</Text>
-                  <Text style={styles.infoRowValue}>{Platform.OS === 'web' ? 'Electron / Web' : Platform.OS}</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoRowLabel}>Screen Resolution</Text>
-                  <Text style={styles.infoRowValue}>
-                    {Math.round(Dimensions.get('window').width)} x {Math.round(Dimensions.get('window').height)}
-                  </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoRowLabel}>Check for updates</Text>
-                  <TouchableOpacity
-                    style={styles.psButtonLarge}
-                    onPress={async () => {
-                      try {
-                        const res = await fetch(
-                          'https://angelvc25.github.io/WPS5-API/WPS5-API-V.json'
-                        );
-                        if (!res.ok) throw new Error('Network response was not ok');
-                        const data = await res.json() as {
-                          name: string;
-                          tipe: string;
-                          version: string;
-                          link: string;
-                        }[];
-                        const latest = data[0];
-                        console.log(latest.version, latest.tipe, latest.link);
-                        console.log(data);
-                        const currentVersion = '1.1.7';
-                        const comparison = compareVersions(latest.version, currentVersion);
-                        if (comparison > 0) {
-                          toastService.show(`${t('settings.updateAvailable')}\n${latest.version}`, {
-                            icon: require('@/assets/images/applogo_clean.png'),
-                            source: 'steam',
-                          });
-                          setTimeout(() => {
-                            Linking.openURL(latest.link);
-                          }, 1500);
-                        } else {
-                          toastService.show(t('settings.youHaveTheLatestVersion'), {
-                            icon: require('@/assets/images/applogo_clean.png'),
-                            source: 'steam',
-                          });
-                        }
-                      } catch (error) {
-                        console.error('Error checking for updates:', error);
-                        toastService.show(t('settings.updateCheckFailed'), {
-                          icon: require('@/assets/images/applogo_clean.png'),
-                          source: 'steam',
-                        });
-                      }
-                    }}
-                  >
-                    <Text style={styles.psButtonLargeText}>Check</Text>
-                  </TouchableOpacity>
-                </View>
-              </ScrollView>
+            {platformsLeftIndex === 0 && (
+              <EpicPlatformSettingsPanel
+                ref={epicPanelRef}
+                userId={activeUser?.id}
+                isRightFocused={platformsFocusArea === 'right'}
+                subFocusIndex={subFocusIndex}
+                subColumnIndex={subColumnIndex}
+                s={s}
+                styles={styles}
+                onSyncCompleted={onGamesImported}
+              />
             )}
 
-            {systemLeftIndex === 1 && (
-              <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                <Text style={styles.rightSectionTitle}>{t('settings.hdmi')}</Text>
-
-                <View
-                  style={[
-                    styles.toggleRowSection,
-                    systemFocusArea === 'right' && subFocusIndex === 0 && styles.rightItemFocused,
-                  ]}
-                >
-                  {systemFocusArea === 'right' && subFocusIndex === 0 && <SpinningBorderSettings size={s(160)} spread={0} borderRadius={1} />}
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.toggleRowTitle}>Enable HDMI Device Link</Text>
-                    <Text style={styles.toggleRowDesc}>Control power state via connected HDMI displays.</Text>
-                  </View>
-                  <TouchableOpacity
-                    style={[styles.psSwitch, hdmiDeviceLink && styles.psSwitchActive]}
-                    onPress={() => setHdmiDeviceLink(!hdmiDeviceLink)}
-                  >
-                    <View style={[styles.psSwitchThumb, hdmiDeviceLink && styles.psSwitchThumbActive]} />
-                  </TouchableOpacity>
-                </View>
-
-                <View
-                  style={[
-                    styles.toggleRowSection,
-                    systemFocusArea === 'right' && subFocusIndex === 1 && styles.rightItemFocused,
-                  ]}
-                >
-                  {systemFocusArea === 'right' && subFocusIndex === 1 && <SpinningBorderSettings size={s(160)} spread={0} borderRadius={1} />}
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.toggleRowTitle}>Enable HDCP</Text>
-                    <Text style={styles.toggleRowDesc}>High-bandwidth Digital Content Protection.</Text>
-                  </View>
-                  <TouchableOpacity
-                    style={[styles.psSwitch, hdmiHdcp && styles.psSwitchActive]}
-                    onPress={() => setHdmiHdcp(!hdmiHdcp)}
-                  >
-                    <View style={[styles.psSwitchThumb, hdmiHdcp && styles.psSwitchThumbActive]} />
-                  </TouchableOpacity>
-                </View>
-              </ScrollView>
-            )}
-
-            {systemLeftIndex === 2 && (
-              <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                <Text style={styles.rightSectionTitle}>{t('settings.language')}</Text>
-                <Text style={[styles.pathDesc, { marginBottom: 20 }]}>{t('settings.languageDesc')}</Text>
-
-                <View style={{ gap: 12 }}>
-                  {LANGUAGE_OPTIONS.map((opt, optIdx) => {
-                    const isSelected = language === opt.id;
-                    const isRowFocused = systemFocusArea === 'right' && subFocusIndex === optIdx;
-                    return (
-                      <TouchableOpacity
-                        key={opt.id}
-                        style={[
-                          styles.languageSelectRow,
-                          isSelected && styles.languageSelectRowActive,
-                          isRowFocused && styles.rightItemFocused,
-                        ]}
-                        onPress={() => changeLanguage(opt.id)}
-                      >
-                        {isRowFocused && <SpinningBorderSettings size={s(160)} spread={1} borderRadius={8} />}
-                        <Text
-                          style={[
-                            styles.languageSelectText,
-                            isSelected && styles.languageSelectTextActive,
-                          ]}
-                        >
-                          {opt.nativeName}
-                        </Text>
-                        {isSelected && (
-                          <Ionicons name="checkmark-circle" size={s(22)} color="#00D4FF" />
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </ScrollView>
-            )}
-
-            {systemLeftIndex === 4 && (
-              <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                <Text style={styles.rightSectionTitle}>{t('settings.launcherBehavior')}</Text>
-                <Text style={[styles.pathDesc, { marginBottom: 20 }]}>
-                  {t('settings.launcherBehaviorDesc')}
-                </Text>
-
-                <View style={{ gap: 12 }}>
-                  {LAUNCHER_BEHAVIOR_OPTIONS.map((opt, optIdx) => {
-                    const isSelected = currentLauncherBehavior === opt.id;
-                    const isRowFocused = systemFocusArea === 'right' && subFocusIndex === optIdx;
-                    return (
-                      <TouchableOpacity
-                        key={opt.id}
-                        style={[
-                          styles.toggleRowSection,
-                          isSelected && styles.languageSelectRowActive,
-                          isRowFocused && styles.rightItemFocused,
-                        ]}
-                        onPress={() => persistLauncherBehavior(opt.id)}
-                      >
-                        {isRowFocused && <SpinningBorderSettings size={s(160)} spread={0} borderRadius={1} />}
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.toggleRowTitle}>
-                            {t(opt.labelKey as Parameters<typeof t>[0])}
-                          </Text>
-                          <Text style={styles.toggleRowDesc}>
-                            {t(opt.descKey as Parameters<typeof t>[0])}
-                          </Text>
-                        </View>
-                        {isSelected && (
-                          <Ionicons name="checkmark-circle" size={s(22)} color="#00D4FF" />
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </ScrollView>
-            )}
-
-            {systemLeftIndex === 3 && (
-              <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                <Text style={styles.rightSectionTitle}>{t('settings.dateAndTime')}</Text>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoRowLabel}>Current Time</Text>
-                  <Text style={styles.infoRowValue}>{new Date().toLocaleTimeString()}</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoRowLabel}>Timezone</Text>
-                  <Text style={styles.infoRowValue}>{Intl.DateTimeFormat().resolvedOptions().timeZone}</Text>
-                </View>
-              </ScrollView>
-            )}
-
-            {systemLeftIndex === 5 && (() => {
-              const gpuData = gpuInfo?.gpu;
-              const summary = gpuData?.summary;
-              const isAccelerated = summary?.hardwareAccelerated;
-              // Si el handler falló ({ success: false }) no hay datos: "Unavailable", no "Inactive".
-              const gpuFailed = !!gpuInfo && !gpuData;
-              const refreshRate = displayInfo?.primaryRefreshRate || 0;
-              const highRefreshMode: 'auto' | 'on' =
-                displayInfo?.highRefreshMode === 'on' ? 'on' : 'auto';
-              const highRefreshApplied = highRefreshMode === 'on';
-              const showFpsCounter = !!activeUser?.settings?.showFpsCounter;
+            {platformsLeftIndex === 1 && (() => {
+              const isRightFocused = platformsFocusArea === 'right';
+              const isConnected = !!activeUser?.settings?.steamId;
               return (
                 <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>GPU & Performance</Text>
-
-                  {/* ── Display & Frame Rate ───────────────────────────────── */}
-                  <Text style={[styles.rightSectionTitle, { marginTop: 18, fontSize: 13 }]}>
-                    Display &amp; Frame Rate
+                  <Text style={styles.rightSectionTitle}>Steam</Text>
+                  <Text style={[styles.pathDesc, { marginBottom: 16 }]}>
+                    {t('settings.Steam')}
                   </Text>
-
-                  <View style={styles.infoRow}>
-                    <Text style={styles.infoRowLabel}>Display Refresh Rate</Text>
-                    <Text style={styles.infoRowValue}>
-                      {displayLoading ? 'Checking…' : refreshRate ? `${refreshRate} Hz` : 'Unknown'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.infoRow}>
-                    <Text style={styles.infoRowLabel}>Frame Rate</Text>
-                    <Text
-                      style={[
-                        styles.infoRowValue,
-                        { color: highRefreshApplied ? '#FFB84D' : '#00D478' },
-                      ]}
-                    >
-                      {highRefreshApplied
-                        ? 'Uncapped'
-                        : refreshRate
-                          ? `Follows the monitor (${refreshRate} Hz)`
-                          : 'Follows the monitor'}
-                    </Text>
-                  </View>
-
-                  <Text style={{ color: '#888', fontSize: 11, marginTop: 2, marginBottom: 8 }}>
-                    {highRefreshApplied
-                      ? 'The frame rate limit is disabled: the launcher renders as fast as it can. This uses considerably more CPU.'
-                      : "The launcher renders at the monitor's refresh rate. Enable the FPS counter below to check the real frame rate."}
-                  </Text>
-
-                  {HIGH_REFRESH_OPTIONS.map((opt, optIdx) => {
-                    const isRowFocused = systemFocusArea === 'right' && subFocusIndex === optIdx;
-                    const isActive = highRefreshMode === opt.id;
-                    return (
-                      <View
-                        key={opt.id}
-                        style={[
-                          styles.toggleRowSection,
-                          isRowFocused && styles.rightItemFocused,
-                        ]}
-                      >
-                        {isRowFocused && <SpinningBorderSettings size={s(160)} spread={1} borderRadius={8} />}
-                        <View style={{ flex: 1, paddingRight: 20 }}>
-                          <Text style={styles.toggleRowTitle}>{opt.label}</Text>
-                          <Text style={styles.toggleRowDesc}>{opt.desc}</Text>
-                        </View>
-                        {isActive && <Ionicons name="checkmark-circle" size={22} color="#00D478" />}
-                      </View>
-                    );
-                  })}
-
-                  {/* Contador de fps en vivo */}
-                  <View
-                    style={[
-                      styles.toggleRowSection,
-                      systemFocusArea === 'right' &&
-                      subFocusIndex === HIGH_REFRESH_OPTIONS.length &&
-                      styles.rightItemFocused,
-                    ]}
-                  >
-                    {systemFocusArea === 'right' &&
-                      subFocusIndex === HIGH_REFRESH_OPTIONS.length && (
-                        <SpinningBorderSettings size={s(160)} spread={1} borderRadius={8} />
-                      )}
-                    <View style={{ flex: 1, paddingRight: 20 }}>
-                      <Text style={styles.toggleRowTitle}>Show FPS Counter</Text>
-                      <Text style={styles.toggleRowDesc}>
-                        Live frame rate overlay in the top-left corner
-                      </Text>
-                    </View>
-                    <View style={[styles.psSwitch, showFpsCounter && styles.psSwitchActive]}>
-                      <View
-                        style={[styles.psSwitchThumb, showFpsCounter && styles.psSwitchThumbActive]}
-                      />
-                    </View>
-                  </View>
-
-                  {highRefreshMode === 'on' && (
-                    <Text style={{ color: '#FFD166', fontSize: 11, marginTop: 4 }}>
-                      Restart the launcher to apply this change.
-                    </Text>
-                  )}
-
-                  {/* Hardware Acceleration Status Badge */}
-                  <View
-                    style={[
-                      styles.infoRow,
-                      {
-                        backgroundColor: isAccelerated
-                          ? 'rgba(0,212,120,0.12)'
-                          : 'rgba(255,80,80,0.10)',
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: isAccelerated
-                          ? 'rgba(0,212,120,0.35)'
-                          : 'rgba(255,80,80,0.30)',
-                        paddingVertical: 14,
-                        paddingHorizontal: 16,
-                        marginBottom: 4,
-                      },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.infoRowLabel, { fontSize: 13 }]}>Hardware Acceleration</Text>
-                      <Text style={{ color: '#aaa', fontSize: 11, marginTop: 2 }}>
-                        GPU-accelerated rendering for animations & video
-                      </Text>
-                    </View>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 6,
-                        backgroundColor: isAccelerated
-                          ? 'rgba(0,212,120,0.25)'
-                          : 'rgba(255,80,80,0.20)',
-                        borderRadius: 20,
-                        paddingHorizontal: 12,
-                        paddingVertical: 4,
-                      }}
-                    >
-                      <View
-                        style={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: 4,
-                          backgroundColor: isAccelerated ? '#00D478' : '#FF5050',
-                        }}
-                      />
-                      <Text
-                        style={{
-                          color: isAccelerated ? '#00D478' : '#FF5050',
-                          fontSize: 13,
-                          fontWeight: '700',
-                        }}
-                      >
-                        {gpuLoading
-                          ? 'Checking…'
-                          : isAccelerated
-                            ? 'Active'
-                            : gpuData
-                              ? 'Inactive'
-                              : 'Unavailable'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {summary?.isSoftware && (
-                    <Text style={{ color: '#FF7070', fontSize: 11, marginTop: 6, marginBottom: 2 }}>
-                      The launcher is rendering in software (no real GPU in use). Update your graphics driver or check that the GPU process is not crashing.
-                    </Text>
-                  )}
-
-                  {/* GPU Device info */}
-                  {gpuData?.gpuDevice && (
-                    <>
-                      <View style={styles.infoRow}>
-                        <Text style={styles.infoRowLabel}>GPU Device</Text>
-                        <Text style={[styles.infoRowValue, { flexShrink: 1, textAlign: 'right', maxWidth: '60%' }]}>
-                          {summary?.deviceName || 'Unknown'}
-                        </Text>
-                      </View>
-                      <View style={styles.infoRow}>
-                        <Text style={styles.infoRowLabel}>Driver Version</Text>
-                        <Text style={styles.infoRowValue}>
-                          {gpuData.gpuDevice?.driverVersion || summary?.driverVersion || 'N/A'}
-                        </Text>
-                      </View>
-                    </>
-                  )}
-                  {summary?.renderer && summary.renderer !== 'Unknown' && (
-                    <View style={styles.infoRow}>
-                      <Text style={styles.infoRowLabel}>GL Renderer</Text>
-                      <Text style={[styles.infoRowValue, { flexShrink: 1, textAlign: 'right', maxWidth: '60%' }]}>
-                        {summary.renderer}
-                      </Text>
-                    </View>
-                  )}
-                  {summary?.vendor && summary.vendor !== 'Unknown' && (
-                    <View style={styles.infoRow}>
-                      <Text style={styles.infoRowLabel}>GL Vendor</Text>
-                      <Text style={styles.infoRowValue}>{summary.vendor}</Text>
-                    </View>
-                  )}
-
-                  {/* Feature Status */}
-                  {gpuData?.featureStatus && (
-                    <>
-                      <Text style={[styles.rightSectionTitle, { marginTop: 20, fontSize: 13 }]}>Feature Status</Text>
-                      {[
-                        { key: 'gpu_compositing', label: 'GPU Compositing' },
-                        { key: 'rasterization', label: 'GPU Rasterization' },
-                        { key: 'video_decode', label: 'Hardware Video Decode' },
-                        { key: 'video_encode', label: 'Hardware Video Encode' },
-                        { key: 'webgl', label: 'WebGL' },
-                        { key: 'webgl2', label: 'WebGL 2' },
-                        { key: 'webgpu', label: 'WebGPU' },
-                      ].map((feat) => {
-                        let raw: string | undefined = gpuData.featureStatus?.[feat.key];
-                        // Algunas versiones de Electron no reportan webgl2 en featureStatus:
-                        // se comprueba creando un contexto real.
-                        if (!raw && feat.key === 'webgl2') {
-                          try {
-                            raw = document.createElement('canvas').getContext('webgl2') ? 'enabled' : 'unavailable';
-                          } catch {
-                            raw = 'unavailable';
-                          }
-                        }
-                        const missing = !raw;
-                        const isEnabled = !!raw && raw.startsWith('enabled');
-                        return (
-                          <View key={feat.key} style={styles.infoRow}>
-                            <Text style={styles.infoRowLabel}>{feat.label}</Text>
-                            <Text
-                              style={[
-                                styles.infoRowValue,
-                                {
-                                  color: missing ? '#888' : isEnabled ? '#00D478' : '#FF7070',
-                                  fontWeight: '600',
-                                  fontSize: 11,
-                                },
-                              ]}
-                            >
-                              {missing ? 'N/A' : raw}
+                  <View style={styles.cardSection}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        <Ionicons name="logo-steam" size={s(26)} color="#FFF" />
+                        <View>
+                          <Text style={styles.toggleRowTitle}>Steam</Text>
+                          {isConnected && (
+                            <Text style={styles.toggleRowDesc}>
+                              {t('settings.steamConnected', { id: activeUser?.settings?.steamId || '' })}
                             </Text>
-                          </View>
-                        );
-                      })}
-                    </>
-                  )}
-
-                  {!gpuLoading && (!gpuInfo || gpuFailed) && (
-                    <Text style={[styles.pathDesc, { marginTop: 20, textAlign: 'center' }]}>
-                      {gpuFailed
-                        ? 'Could not read GPU info.'
-                        : 'GPU info is only available in the Electron desktop app.'}
-                    </Text>
-                  )}
+                          )}
+                        </View>
+                      </View>
+                      <TouchableOpacity
+                        style={[
+                          isConnected
+                            ? [styles.actionBtnSecondary, { backgroundColor: '#3D1E24', borderColor: '#772233' }]
+                            : styles.actionBtnSecondary,
+                          isRightFocused && subFocusIndex === 0 && styles.rightItemFocused,
+                        ]}
+                        onPress={() => {
+                          if (isConnected) {
+                            updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any });
+                          } else {
+                            handleSteamLogin();
+                          }
+                        }}
+                      >
+                        {isRightFocused && subFocusIndex === 0 && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                        <Ionicons name={isConnected ? 'unlink-outline' : 'log-in-outline'} size={s(18)} color="#FFF" />
+                        <Text style={styles.actionBtnSecondaryText}>
+                          {isConnected ? t('settings.unlink') : t('settings.steamLink')}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
                 </ScrollView>
               );
             })()}
@@ -3593,6 +3088,7 @@ export default function SettingsView({
           {currentScreen === 'main' && renderMainScreen()}
           {currentScreen === 'guide' && renderGuideScreen()}
           {currentScreen === 'accessibility' && renderAccessibilityScreen()}
+          {currentScreen === 'platforms' && renderPlatformsScreen()}
           {currentScreen === 'users_and_accounts' && (
             <UserProfileView
               visible={visible}
@@ -3695,1277 +3191,3 @@ export default function SettingsView({
     </Animated.View>
   );
 }
-
-type ScaleFn = (px: number) => number;
-
-const createStyles = (s: ScaleFn) => StyleSheet.create({
-  fullScreenContainer: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 999,
-    backgroundColor: '#0D0D12',
-  },
-  darkOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 10, 16, 0.34)',
-  },
-  bottomControlBar: {
-    position: 'absolute',
-    padding: s(2),
-    //bottom: 60,
-    left: s(15),
-    //right: 72,
-    display: 'flex',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-
-  },
-  bottomBarText: {
-    color: '#FFF',
-    fontSize: s(20),
-    paddingHorizontal: s(10),
-    fontFamily: 'SSTMedium'
-  },
-  bottomControlBarContainer: {
-    //width: 340,
-    minWidth: s(270),
-
-    height: s(37),
-    //maxWidth: 340,
-    position: 'fixed',
-    right: s(20),
-    bottom: s(20),
-    paddingHorizontal: s(22),
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    gap: s(20),
-    display: 'flex',
-    justifyContent: 'center',
-  },
-  bottomControlBarContainer2: {
-    //width: 340,
-    minWidth: s(270),
-
-    height: s(37),
-    //maxWidth: 340,
-    position: 'fixed',
-    left: s(20),
-    bottom: s(20),
-    paddingHorizontal: s(22),
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    gap: s(20),
-    display: 'flex',
-    justifyContent: 'center',
-  },
-  settingsBody: {
-    flex: 1,
-    paddingTop: s(56),
-    paddingHorizontal: s(72),
-    paddingBottom: s(60),
-  },
-  contentWrapper: {
-    flex: 1,
-  },
-  mainHeaderTitle: {
-    color: '#FFF',
-    fontSize: s(32),
-    fontFamily: 'SSTLight',
-    marginBottom: s(28),
-    letterSpacing: 0.4,
-  },
-  subScreenHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: s(30),
-    gap: s(16),
-  },
-  backButtonInline: {
-    padding: s(8),
-    borderRadius: s(20),
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  subScreenHeaderTitle: {
-    color: '#FFF',
-    fontSize: s(26),
-    fontFamily: 'SSTLight',
-  },
-
-  // Pantalla de cuenta online (vista aparte estilo login de consola)
-  authSplit: {
-    flexDirection: 'row',
-    gap: s(48),
-    marginTop: s(24),
-    alignItems: 'flex-start',
-  },
-  authBrand: {
-    flex: 1,
-    paddingTop: s(40),
-  },
-  authBrandLogo: {
-    color: '#FFF',
-    fontFamily: 'SSTBold',
-    letterSpacing: 4,
-    marginBottom: s(16),
-  },
-  authBrandDesc: {
-    color: 'rgba(255,255,255,0.7)',
-    fontFamily: 'SSTLight',
-    lineHeight: s(26),
-  },
-  authCardWrap: {
-    flex: 1,
-    maxWidth: 560,
-  },
-  authFooter: {
-    alignItems: 'center',
-    marginTop: s(32),
-  },
-  authFooterHint: {
-    color: 'rgba(255,255,255,0.55)',
-    fontSize: s(14),
-    fontFamily: 'SSTLight',
-    marginBottom: s(12),
-  },
-  authFooterBtns: {
-    flexDirection: 'row',
-    gap: s(16),
-  },
-  authFooterBtn: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 20,
-    paddingHorizontal: s(28),
-    paddingVertical: s(12),
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  authFooterBtnFocused: {
-    borderColor: 'rgba(255,255,255,0.9)',
-  },
-  authFooterBtnText: {
-    color: '#FFF',
-    fontSize: s(15),
-    fontFamily: 'SSTMedium',
-  },
-
-  // Main Vertical List (PS5 style: centered, elongated)
-  elongatedListWrap: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  psMenuList: {
-    width: '88%',
-    maxWidth: s(1100),
-    borderRightColor: 'rgba(255, 255, 255, 0.16)',
-  },
-  psMenuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    paddingVertical: s(26),
-    paddingHorizontal: s(16),
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.14)',
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-    borderRadius: s(0),
-  },
-  psMenuRowFocused: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    //borderColor: 'rgba(255, 255, 255, 0.9)',
-  },
-  // Contenedor del borde giratorio: se posiciona sobre la fila (inset 0) para
-  // poder animar su opacidad sin mover el resto del layout.
-  spinningBorderContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    pointerEvents: 'none',
-  },
-  psMenuRowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(18),
-  },
-  mainMenuItemIcon: {
-    width: s(32),
-    textAlign: 'center',
-  },
-  mainMenuUserAvatar: {
-    width: s(32),
-    height: s(32),
-    borderRadius: s(16),
-  },
-  psMenuRowText: {
-    color: '#FFFFFF',
-    fontSize: s(20),
-    fontFamily: 'SSTLight',
-    letterSpacing: 0.25,
-  },
-  psMenuRowTextFocused: {
-    color: '#FFF',
-    fontFamily: 'SSTLight',
-  },
-
-  // Scroll body for sub screens
-  scrollBody: {
-    paddingBottom: s(60),
-  },
-
-  // Section Cards & Controls
-  cardSection: {
-    marginBottom: s(30),
-    paddingBottom: s(20),
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  sectionLabel: {
-    color: '#9c9b96ff',
-    fontSize: s(15),
-    fontWeight: '700',
-    fontFamily: 'SSTMedium',
-    letterSpacing: 1.2,
-    marginBottom: s(10),
-  },
-  pathDesc: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-    lineHeight: s(20),
-  },
-  actionBtnSecondary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    paddingVertical: s(12),
-    paddingHorizontal: s(20),
-    borderRadius: 0,
-    gap: s(10),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    alignSelf: 'flex-start',
-  },
-  actionBtnSecondaryText: {
-    color: '#FFF',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-    //fontWeight: '600',
-  },
-
-  // Toggle rows
-  // Margen extra alrededor del contenido para que el borde giratorio, al escalar,
-  // no sea recortado por el ScrollView. El margen negativo compensa el padding.
-  borderBleedScroll: {
-    marginHorizontal: -s(24),
-    marginVertical: -s(16),
-  },
-  borderBleedContent: {
-    paddingHorizontal: s(24),
-    paddingVertical: s(16),
-  },
-  toggleRowSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: s(18),
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  toggleRowTitle: {
-    color: '#FFF',
-    fontSize: s(17),
-    paddingHorizontal: s(20),
-    fontFamily: 'SSTLight',
-    marginBottom: s(4),
-  },
-  toggleRowDesc: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: s(15),
-    paddingHorizontal: s(20),
-    fontFamily: 'SSTLight',
-    lineHeight: s(18),
-  },
-  psSwitch: {
-    width: s(52),
-    height: s(30),
-    borderRadius: s(15),
-    marginRight: s(20),
-    backgroundColor: 'rgba(48, 49, 54, 1)',
-    padding: s(3),
-    justifyContent: 'center',
-  },
-  psSwitchActive: {
-    backgroundColor: 'rgba(71, 73, 80, 1)',
-  },
-  psSwitchThumb: {
-    width: s(24),
-    height: s(24),
-    borderRadius: s(12),
-    borderWidth: 2,
-    borderColor: 'rgba(94, 100, 105, 1)',
-    backgroundColor: 'rgba(48, 49, 54, 1)',
-  },
-  psSwitchThumbActive: {
-    transform: [{ translateX: 22 }],
-    backgroundColor: '#ffffffff',
-    borderColor: 'rgba(255, 255, 255, 1)',
-  },
-
-  // Platform/Sync buttons
-  syncItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: s(12),
-    paddingHorizontal: s(20),
-  },
-  syncItemLabel: {
-    color: '#E0E0FF',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-  },
-  platformBtn: {
-    paddingVertical: s(8),
-    paddingHorizontal: s(16),
-    borderRadius: s(8),
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  platformBtnActive: {
-    backgroundColor: '#FFFFFF',
-  },
-  platformBtnText: {
-    color: 'rgba(255, 255, 255, 0.7)',
-    fontSize: s(15),
-    fontFamily: 'SSTMedium',
-    //fontWeight: '600',
-  },
-  platformBtnTextActive: {
-    color: '#000',
-    fontWeight: 'bold',
-  },
-
-  // Support / Guide
-  supportMessageContainer: {
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: s(16),
-    padding: s(28),
-    marginBottom: s(30),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-  },
-  supportTextMain: {
-    color: '#FFF',
-    fontSize: s(22),
-    fontFamily: 'SSTLight',
-    //fontWeight: '300',
-    textAlign: 'center',
-    marginBottom: s(10),
-  },
-  supportTextSub: {
-    color: 'rgba(255, 255, 255, 0.65)',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-    textAlign: 'center',
-    lineHeight: s(22),
-    maxWidth: s(600),
-  },
-  supportLinksRow: {
-    flexDirection: 'row',
-    gap: s(16),
-    marginBottom: s(35),
-  },
-  supportLinkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    paddingVertical: s(12),
-    paddingHorizontal: s(20),
-    borderRadius: s(12),
-    gap: s(10),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  supportLinkBtnText: {
-    color: '#FFF',
-    fontSize: s(15),
-    fontFamily: 'SSTMedium',
-    //fontWeight: '600',
-  },
-  patronsSection: {
-    marginTop: s(10),
-  },
-  patronsListGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: s(12),
-    marginTop: s(12),
-  },
-  patronCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    paddingVertical: s(8),
-    paddingHorizontal: s(14),
-    borderRadius: s(10),
-    gap: s(8),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  patronName: {
-    color: 'rgba(255, 255, 255, 0.85)',
-    fontSize: s(14),
-    fontFamily: 'SSTMedium',
-    //fontWeight: '500',
-  },
-
-  // Profile View (Image 2)
-  profileBannerContainer: {
-    width: '100%',
-    height: s(380),
-    borderRadius: s(16),
-    overflow: 'hidden',
-    position: 'relative',
-    marginBottom: s(-45),
-  },
-  profileBannerImage: {
-    width: '100%',
-    height: '100%',
-  },
-  profileBannerGradient: {
-    width: '100%',
-    height: '100%',
-  },
-  profileBannerOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  profileBackButton: {
-    position: 'absolute',
-    top: s(16),
-    left: s(16),
-    width: s(38),
-    height: s(38),
-    borderRadius: s(19),
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileHeaderContent: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingHorizontal: s(24),
-    marginBottom: s(25),
-  },
-  profileAvatarWrapper: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: s(18),
-  },
-  profileAvatarCircle: {
-    width: s(90),
-    height: s(90),
-    borderRadius: s(45),
-    borderWidth: 3.5,
-    backgroundColor: '#1E1E24',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'visible',
-    position: 'relative',
-  },
-  profileAvatarImg: {
-    width: '100%',
-    height: '100%',
-    borderRadius: s(45),
-  },
-  profileOnlineDot: {
-    position: 'absolute',
-    bottom: s(2),
-    right: s(2),
-    width: s(18),
-    height: s(18),
-    borderRadius: s(9),
-    backgroundColor: '#4CD964',
-    borderWidth: 3,
-    borderColor: '#0D0D12',
-  },
-  profileInfoDetails: {
-    marginBottom: s(6),
-  },
-  profileNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(8),
-  },
-  profileDisplayName: {
-    color: '#FFF',
-    fontSize: s(24),
-    fontFamily: 'SSTBold',
-  },
-  profilePlusBadge: {
-    width: s(20),
-    height: s(20),
-    borderRadius: s(10),
-    backgroundColor: '#FFCC00',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileHandleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(8),
-    marginTop: s(2),
-  },
-  profileHandleText: {
-    color: 'rgba(255, 255, 255, 0.65)',
-    fontSize: s(14),
-    fontFamily: 'SSTLight',
-  },
-  profileHandleSep: {
-    color: 'rgba(255, 255, 255, 0.3)',
-    fontSize: s(14),
-    fontFamily: 'SSTLight',
-  },
-  profileHeaderActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(12),
-    marginBottom: s(8),
-  },
-  profileActionButtonRound: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(8),
-    //backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    paddingVertical: s(10),
-    paddingHorizontal: s(18),
-    //borderRadius: s(24),
-    //borderWidth: 1,
-    //borderColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  profileActionButtonRoundSmall: {
-    width: s(44),
-    height: s(44),
-    borderRadius: s(22),
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  profileActionButtonFocused: {
-    //borderColor: '#FFFFFF',
-    //backgroundColor: 'rgba(255, 255, 255, 0.25)',
-  },
-  profileActionButtonLabel: {
-    color: '#FFF',
-    fontSize: s(14),
-    fontFamily: 'SSTMedium',
-  },
-  profileTabsBar: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
-    marginBottom: s(20),
-    paddingHorizontal: s(8),
-  },
-  profileTabItem: {
-    paddingVertical: s(12),
-    paddingHorizontal: s(22),
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  profileTabItemActive: {
-    borderBottomColor: '#FFFFFF',
-  },
-  profileTabText: {
-    color: 'rgba(255, 255, 255, 0.5)',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-  },
-  profileTabTextActive: {
-    color: '#FFF',
-    fontFamily: 'SSTMedium',
-  },
-  profilePageContent: {
-    paddingBottom: s(48),
-  },
-  overviewContainer: {
-    gap: s(32),
-  },
-
-  // ── Barra de estadísticas ──
-  statsBar: {
-    flexDirection: 'row',
-    gap: s(12),
-  },
-  statCell: {
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderRadius: s(12),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-    overflow: 'hidden',
-  },
-  statCellBody: {
-    minHeight: s(96),
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: s(12),
-    paddingHorizontal: s(16),
-    paddingVertical: s(14),
-  },
-  statCellBodyTopGame: {
-    justifyContent: 'flex-start',
-  },
-  statCellFooter: {
-    paddingVertical: s(10),
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  statNumber: {
-    color: '#FFF',
-    fontSize: s(30),
-    fontFamily: 'SSTBold',
-  },
-  statLabel: {
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontSize: s(14),
-    fontFamily: 'SSTLight',
-  },
-  topGameThumb: {
-    width: s(64),
-    height: s(64),
-  },
-  topGameInfo: {
-    flex: 1,
-  },
-  topGameTitle: {
-    color: '#FFF',
-    fontSize: s(15),
-    fontFamily: 'SSTMedium',
-  },
-  topGamePlaytime: {
-    color: 'rgba(255, 255, 255, 0.55)',
-    fontSize: s(13),
-    fontFamily: 'SSTLight',
-    marginTop: s(2),
-  },
-
-  // ── Secciones (título + contenido) ──
-  profileSection: {
-    gap: s(14),
-  },
-  profileSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-  },
-  profileSectionTitle: {
-    color: '#FFF',
-    fontSize: s(22),
-    fontFamily: 'SSTBold',
-  },
-  profileSectionCount: {
-    color: 'rgba(255, 255, 255, 0.5)',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-  },
-  // Foco compartido por filas, tarjeta "Acerca de" y amigos.
-  profileItemFocused: {
-    borderColor: '#00D4FF',
-    backgroundColor: 'rgba(0, 212, 255, 0.08)',
-  },
-
-  // ── Actividad reciente ──
-  recentList: {
-    gap: s(12),
-  },
-  recentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(20),
-    paddingRight: s(24),
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: s(12),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-    overflow: 'hidden',
-  },
-  recentThumb: {
-    width: s(220),
-    height: s(112),
-  },
-  recentInfo: {
-    flex: 1,
-  },
-  recentTitle: {
-    color: '#FFF',
-    fontSize: s(17),
-    fontFamily: 'SSTMedium',
-  },
-  recentSub: {
-    color: 'rgba(255, 255, 255, 0.55)',
-    fontSize: s(14),
-    fontFamily: 'SSTLight',
-    marginTop: s(4),
-  },
-  recentPlaytime: {
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontSize: s(14),
-    fontFamily: 'SSTLight',
-  },
-
-  // ── Biblioteca ──
-  libraryScrollContent: {
-    gap: s(16),
-    paddingVertical: s(10),
-    paddingHorizontal: s(6),
-  },
-  libraryCard: {
-    width: s(210),
-    gap: s(10),
-  },
-  libraryCardFocused: {
-    transform: [{ scale: 1.03 }],
-  },
-  libraryCardArt: {
-    width: '100%',
-    height: s(280),
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  libraryCardArtFocused: {
-    borderColor: '#00D4FF',
-  },
-  libraryCardText: {
-    paddingHorizontal: s(2),
-  },
-  libraryCardTitle: {
-    color: '#FFF',
-    fontSize: s(15),
-    fontFamily: 'SSTMedium',
-  },
-  libraryCardSub: {
-    color: 'rgba(255, 255, 255, 0.5)',
-    fontSize: s(13),
-    fontFamily: 'SSTLight',
-    marginTop: s(2),
-  },
-  libraryEmpty: {
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderRadius: s(14),
-    padding: s(20),
-    alignItems: 'center',
-  },
-  libraryEmptyText: {
-    color: 'rgba(255, 255, 255, 0.4)',
-    fontSize: s(14),
-    fontFamily: 'SSTLight',
-  },
-
-  // ── Acerca de ──
-  aboutCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderRadius: s(14),
-    padding: s(20),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  aboutCardTitle: {
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontSize: s(15),
-    fontFamily: 'SSTBold',
-    marginBottom: s(8),
-  },
-  aboutCardText: {
-    color: '#FFF',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-  },
-
-  // ── Barra fija superior del perfil ──
-  profileStickyBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: s(52),
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(12),
-    paddingHorizontal: s(14),
-    backgroundColor: '#0D0D12',
-    borderBottomLeftRadius: s(14),
-    borderBottomRightRadius: s(14),
-    zIndex: 10,
-  },
-  profileStickyBack: {
-    width: s(34),
-    height: s(34),
-    borderRadius: s(17),
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileStickyTitle: {
-    color: '#FFF',
-    fontSize: s(16),
-    fontFamily: 'SSTMedium',
-  },
-
-  gamesGridList: {
-    gap: s(12),
-  },
-  gameListItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: s(12),
-    padding: s(12),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  gameListThumb: {
-    width: s(60),
-    height: s(60),
-    borderRadius: s(8),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gameListInfo: {
-    flex: 1,
-    marginLeft: s(16),
-  },
-  gameListTitle: {
-    color: '#FFF',
-    fontSize: s(16),
-    fontFamily: 'SSTMedium',
-    marginBottom: s(4),
-  },
-  gameListSub: {
-    color: 'rgba(255, 255, 255, 0.5)',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-  },
-  friendsListContainer: {
-    gap: s(12),
-  },
-  friendCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: s(12),
-    padding: s(14),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  friendAvatar: {
-    width: s(44),
-    height: s(44),
-    borderRadius: s(22),
-  },
-  friendName: {
-    color: '#FFF',
-    fontSize: s(16),
-    fontFamily: 'SSTMedium',
-  },
-  friendStatus: {
-    color: '#4CD964',
-    fontSize: s(12),
-    fontFamily: 'SSTLight',
-    marginTop: s(2),
-  },
-  sharedContainer: {
-    minHeight: s(180),
-  },
-  emptyShared: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: s(50),
-  },
-  emptySharedText: {
-    color: 'rgba(255, 255, 255, 0.4)',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-    marginTop: s(12),
-  },
-  mediaGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: s(14),
-  },
-  mediaCard: {
-    width: s(180),
-    borderRadius: s(0),
-    overflow: 'visible',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-  },
-  // Tarjetas grandes de Splash Videos: toda la tarjeta es el elemento
-  // enfocable/pulsable (abre el modal de preview), sin botones debajo.
-  mediaCardLarge: {
-    borderRadius: s(0),
-    borderWidth: 2,
-    borderColor: 'transparent',
-    position: 'relative',
-  },
-  mediaCardFocused: {
-    backgroundColor: 'rgba(0, 212, 255, 0.08)',
-  },
-  mediaCardBusyOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: s(180),
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mediaThumb: {
-    width: '100%',
-    height: s(100),
-  },
-  mediaThumbLarge: {
-    width: '100%',
-    height: s(180),
-  },
-  mediaTitle: {
-    color: '#FFF',
-    fontSize: s(15),
-    padding: s(8),
-    fontFamily: 'SSTLight',
-  },
-
-  // Modal de preview de Splash Video
-  splashModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: s(24),
-  },
-  splashModalCard: {
-    width: '100%',
-    maxWidth: s(760),
-    borderRadius: s(16),
-    overflow: 'hidden',
-    backgroundColor: '#141414',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  splashModalVideoWrap: {
-    width: '100%',
-    aspectRatio: 16 / 9,
-    backgroundColor: '#000',
-    position: 'relative',
-  },
-  splashModalCloseBtn: {
-    position: 'absolute',
-    top: s(12),
-    right: s(12),
-    width: s(36),
-    height: s(36),
-    borderRadius: s(18),
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  splashModalInfo: {
-    padding: s(18),
-  },
-  splashModalActions: {
-    flexDirection: 'row',
-    gap: s(10),
-    marginTop: s(12),
-    flexWrap: 'wrap',
-  },
-
-  // Edit Profile Screen
-  editListItem: {
-    marginBottom: s(24),
-    paddingBottom: s(18),
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  editListLabel: {
-    color: '#FFF',
-    fontSize: s(16),
-    fontFamily: 'SSTMedium',
-    //fontWeight: '500',
-    marginBottom: s(12),
-  },
-  editInput: {
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-    color: '#FFF',
-    padding: s(14),
-    borderRadius: s(10),
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  editInputWide: {
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    color: '#FFF',
-    paddingVertical: s(16),
-    paddingHorizontal: s(18),
-    borderRadius: s(10),
-    fontSize: s(16),
-    fontFamily: 'SSTLight',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    width: '100%',
-  },
-  editInputMultiline: {
-    height: s(140),
-    textAlignVertical: 'top',
-  },
-  profileDetailBody: {
-    width: '88%',
-    maxWidth: s(1100),
-  },
-  profileDetailBlock: {
-    width: '100%',
-  },
-  profilePictureRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(16),
-  },
-  coverActionsRow: {
-    flexDirection: 'row',
-    gap: s(12),
-  },
-  coverSearchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: s(12),
-    marginBottom: s(14),
-  },
-  coverSearchResults: {
-    maxHeight: s(380),
-  },
-  coverSearchGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: s(10),
-  },
-  coverSearchItem: {
-    width: '48%',
-    flexGrow: 1,
-    aspectRatio: 3,
-    borderRadius: s(8),
-    overflow: 'hidden',
-    backgroundColor: '#000',
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  coverSearchThumb: {
-    width: '100%',
-    height: '100%',
-  },
-  languagePillsRow: {
-    flexDirection: 'row',
-    gap: s(10),
-    flexWrap: 'wrap',
-  },
-  actionBtnStretch: {
-    flex: 1,
-    alignSelf: 'stretch',
-    justifyContent: 'center',
-  },
-  avatarPickerThumb: {
-    width: s(64),
-    height: s(64),
-    borderRadius: s(32),
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  avatarPickerImg: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarEditOverlay: {
-    position: 'absolute',
-    bottom: s(0),
-    left: s(0),
-    right: s(0),
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    paddingVertical: s(2),
-  },
-  colorPickerRow: {
-    flexDirection: 'row',
-    gap: s(14),
-  },
-  colorCircle: {
-    width: s(38),
-    height: s(38),
-    borderRadius: s(19),
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  colorCircleActive: {
-    borderColor: '#FFF',
-    transform: [{ scale: 1.15 }],
-  },
-
-  // System Screen (Image 3)
-  twoColumnContainer: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: s(50),
-  },
-  systemLeftColumn: {
-    width: s(240),
-  },
-  systemLeftItem: {
-    paddingVertical: s(14),
-    paddingHorizontal: s(16),
-    borderRadius: s(8),
-    marginBottom: s(6),
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  systemLeftItemActive: {
-    //backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  systemLeftItemFocused: {
-    //borderColor: '#ffffff44',
-  },
-  rightItemFocused: {
-    //borderColor: '#FFFFFF',
-    //backgroundColor: 'rgba(255, 255, 255, 0)',
-    //borderWidth: 2,
-    //borderRadius: 8,
-  },
-  systemLeftItemText: {
-    color: 'rgba(255, 255, 255, 0.65)',
-    fontSize: s(16),
-    fontFamily: 'SSTLight',
-  },
-  systemLeftItemTextActive: {
-    color: '#FFF',
-    //fontWeight: '600',
-    fontFamily: 'SSTMedium',
-  },
-  systemRightColumn: {
-    flex: 1,
-    paddingLeft: s(20),
-    borderLeftWidth: 1,
-    borderLeftColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  systemBannerContainer: {
-    width: '100%',
-    height: s(160),
-    borderRadius: s(12),
-    overflow: 'hidden',
-    marginBottom: s(24),
-    position: 'relative',
-  },
-  systemBannerImage: {
-    width: '100%',
-    height: '100%',
-  },
-  systemBannerTitle: {
-    position: 'absolute',
-    left: s(20),
-    bottom: s(16),
-    color: '#FFFFFF',
-    fontFamily: 'SSTBadge',
-    fontSize: s(22),
-    letterSpacing: 1,
-    textShadowColor: 'rgba(0,0,0,0.7)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
-  },
-  rightSectionTitle: {
-    color: '#FFF',
-    fontSize: s(20),
-    fontFamily: 'SSTBold',
-    fontWeight: 'bold',
-    marginBottom: s(20),
-  },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: s(14),
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  infoRowLabel: {
-    color: 'rgba(255, 255, 255, 0.7)',
-    fontSize: s(15),
-    fontFamily: 'SSTLight',
-  },
-  infoRowValue: {
-    color: '#FFF',
-    fontSize: s(15),
-    fontFamily: 'SSTMedium',
-  },
-  languageSelectRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: s(16),
-    backgroundColor: 'rgba(255, 255, 255, 0.01)',
-    borderRadius: s(10),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0)',
-  },
-  languageSelectRowActive: {
-    borderColor: '#00d5ff98',
-    backgroundColor: 'rgba(0, 212, 255, 0.08)',
-  },
-  languageSelectText: {
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: s(16),
-    fontFamily: 'SSTMedium',
-  },
-  languageSelectTextActive: {
-    color: '#FFF',
-    fontFamily: 'SSTBold',
-  },
-
-  // PS Button Styles
-  psButtonLarge: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    paddingVertical: s(5),
-    paddingHorizontal: s(24),
-    borderRadius: s(12),
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  psButtonLargeFocused: {
-    backgroundColor: 'rgba(255, 255, 255, 1)',
-  },
-  psButtonLargeText: {
-    color: '#ffffffff',
-    fontSize: s(16),
-    fontFamily: 'SSTBold',
-  },
-  psButtonLargeTextFocused: {
-    color: '#000000',
-    fontFamily: 'SSTBold',
-  },
-  raInput: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    color: '#FFF',
-    fontSize: 15,
-    fontFamily: 'SSTLight',
-    marginTop: 6,
-  },
-});

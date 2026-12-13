@@ -1,3 +1,5 @@
+import { isEpicGame, isEpicGameInstalled, resolveEpicLaunchPath } from './epicLaunchService';
+
 export function getSteamAppIdFromGameId(id: string): string | null {
   const match = id.toString().match(/^steam_(\d+)$/);
   return match ? match[1] : null;
@@ -42,7 +44,10 @@ export function getSteamLaunchPath(item: { id: string; platform?: string; path?:
   return appId ? buildSteamRunUrl(appId) : null;
 }
 
-export function resolveLaunchPath(item: { id: string; platform?: string; path?: string }): string | undefined {
+export function resolveLaunchPath(item: { id: string; platform?: string; path?: string; isInstalled?: boolean }): string | undefined {
+  if (isEpicGame(item as any)) {
+    return resolveEpicLaunchPath(item as any);
+  }
   const steamPath = getSteamLaunchPath(item);
   if (steamPath && getSteamAppIdFromGameId(item.id)) {
     return steamPath;
@@ -52,9 +57,12 @@ export function resolveLaunchPath(item: { id: string; platform?: string; path?: 
 }
 
 export function resolveSteamLaunchPath(
-  item: { id: string; platform?: string; path?: string },
+  item: { id: string; platform?: string; path?: string; isInstalled?: boolean },
   installedAppIds: Set<string> | readonly string[] | null | undefined
 ): string | undefined {
+  if (isEpicGame(item as any)) {
+    return resolveEpicLaunchPath(item as any);
+  }
   const appId = getSteamAppId(item);
   if (appId && isSteamGame(item) && installedAppIds && !isSteamGameInstalled(item, installedAppIds)) {
     return buildSteamInstallUrl(appId);
@@ -62,10 +70,10 @@ export function resolveSteamLaunchPath(
   return resolveLaunchPath(item);
 }
 
-export type GameActionKind = 'play' | 'playMedia' | 'assignPath' | 'download';
+export type GameActionKind = 'play' | 'playMedia' | 'assignPath' | 'download' | 'notInstalled';
 
 export function getGameActionKind(
-  item: { id?: string; title?: string; type?: string; isLastPlayed?: boolean; platform?: string; path?: string } | null | undefined,
+  item: { id?: string; title?: string; type?: string; isLastPlayed?: boolean; platform?: string; path?: string; isInstalled?: boolean } | null | undefined,
   installedSteamAppIds?: Set<string> | null
 ): GameActionKind {
   if (!item) return 'play';
@@ -77,7 +85,11 @@ export function getGameActionKind(
     return isMedia ? 'playMedia' : 'play';
   }
 
-  if (!resolveLaunchPath(item as { id: string; platform?: string; path?: string })) {
+  if (isEpicGame(item as any) && !isEpicGameInstalled(item as any)) {
+    return 'notInstalled';
+  }
+
+  if (!resolveLaunchPath(item as { id: string; platform?: string; path?: string; isInstalled?: boolean })) {
     return 'assignPath';
   }
 
@@ -89,15 +101,16 @@ export function getGameActionKind(
 }
 
 export function getGameActionLabel(
-  item: { id?: string; title?: string; type?: string; isLastPlayed?: boolean; platform?: string; path?: string } | null | undefined,
+  item: { id?: string; title?: string; type?: string; isLastPlayed?: boolean; platform?: string; path?: string; isInstalled?: boolean } | null | undefined,
   installedSteamAppIds?: Set<string> | null,
   labels?: Record<GameActionKind, string>
 ): string {
   const kind = getGameActionKind(item, installedSteamAppIds);
-  if (labels) return labels[kind];
+  if (labels) return labels[kind] ?? labels.play;
 
   if (kind === 'playMedia') return 'Reproducir';
   if (kind === 'assignPath') return 'Asignar ruta';
   if (kind === 'download') return 'Descargar';
+  if (kind === 'notInstalled') return 'No instalado';
   return 'Jugar';
 }

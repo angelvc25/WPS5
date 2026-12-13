@@ -341,6 +341,7 @@ export const GameInfoPanel = ({
       playMedia: t('action.playMedia'),
       assignPath: t('action.assignPath'),
       download: t('action.download'),
+      notInstalled: t('action.notInstalled'),
     });
 
   // ── Section-level progressive hide animations ─────────────────────────────

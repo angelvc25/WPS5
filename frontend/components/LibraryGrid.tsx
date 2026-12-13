@@ -1,6 +1,6 @@
 import { PLATFORM_ICONS, PLATFORM_IDS, RETRO_SYSTEMS, isRetroPlatform } from '@/constants/platforms';
 import { useTranslation } from '@/contexts/LanguageContext';
-import { isEpicGame } from '@/services/epicLaunchService';
+import { isEpicGame, isEpicGameInstalled } from '@/services/epicLaunchService';
 import { isSteamGame, isSteamGameInstalled } from '@/services/steamLaunchService';
 import { isXboxGame } from '@/services/xboxLaunchService';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -434,6 +434,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
 
   // Determina si un juego del grid ya está instalado/descargado.
   const isGameInstalled = (game: ConsoleItem) => {
+    if (isEpicGame(game)) return isEpicGameInstalled(game);
     if (!isSteamGame(game)) return true;
     return isSteamGameInstalled(game as { id: string }, installedSteamAppIds);
   };
@@ -1154,7 +1155,11 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
           <View style={styles.header}>
             {filteredGames.length > 0 && (
               <Text style={styles.headerTitle}>
-                {activeTab === 'installed' ? t('library.consoleStorage', { count: filteredGames.length }) : t('library.steamGames', { count: filteredGames.length })}
+                {activeTab === 'installed'
+                  ? t('library.consoleStorage', { count: filteredGames.length })
+                  : (games.some(isEpicGame)
+                    ? t('library.collectionGames', { count: filteredGames.length })
+                    : t('library.steamGames', { count: filteredGames.length }))}
               </Text>
             )}
           </View>

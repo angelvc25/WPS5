@@ -6,6 +6,7 @@ import {
     markOnlineLibraryLoaded,
     notifyOnlineLibraryChanged,
 } from '@/services/onlineAutoSync';
+import { isEpicGameInstalled, resolveEpicLaunchPath } from '@/services/epicLaunchService';
 import { getSteamAppId, resolveLaunchPath } from '@/services/steamLaunchService';
 import { toastService } from '@/services/toastService';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -344,6 +345,16 @@ export function useLibrary({
         .map(g => ({ ...g, path: resolveLaunchPath(g) })),
         [steamGames, downloadsByAppId]);
 
+    const playedEpicGames = useMemo(() => epicGames
+        .filter(g => Boolean(g.lastPlayed) && !g.isPinned && !(lastPlayedGameId && g.id === lastPlayedGameId) && isEpicGameInstalled(g))
+        .map(g => ({ ...g, path: resolveEpicLaunchPath(g) || g.path })),
+        [epicGames, lastPlayedGameId]);
+
+    const pinnedEpicGames = useMemo(() => epicGames
+        .filter(g => Boolean(g.isPinned) && isEpicGameInstalled(g))
+        .map(g => ({ ...g, path: resolveEpicLaunchPath(g) || g.path })),
+        [epicGames]);
+
     const currentData: ConsoleItem[] = useMemo(() => {
         const BASE_CARD_IDS = ['5', '1', 'last_played'];
         const baseCardsMap = new Map(nonSteamGames.filter(g => BASE_CARD_IDS.includes(g.id)).map(g => [g.id, g]));
@@ -355,10 +366,10 @@ export function useLibrary({
         const manualWithHistory = unpinnedManual.filter(g => g.lastPlayed);
         const manualWithoutHistory = unpinnedManual.filter(g => !g.lastPlayed);
 
-        const combinedRecent = [...manualWithHistory, ...playedSteamGames]
+        const combinedRecent = [...manualWithHistory, ...playedSteamGames, ...playedEpicGames]
             .sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
 
-        const combinedOtherGames = [...pinnedManual, ...pinnedSteamGames, ...combinedRecent, ...manualWithoutHistory];
+        const combinedOtherGames = [...pinnedManual, ...pinnedSteamGames, ...pinnedEpicGames, ...combinedRecent, ...manualWithoutHistory];
 
         let data: ConsoleItem[] = currentRenderedTab === 'Games'
             ? [...baseCards, ...downloadingSteamGames, ...combinedOtherGames]
@@ -374,7 +385,7 @@ export function useLibrary({
             } as any);
         }
         return data;
-    }, [currentRenderedTab, nonSteamGames, downloadingSteamGames, playedSteamGames, pinnedSteamGames, media, t, gamesLimit]);
+    }, [currentRenderedTab, nonSteamGames, downloadingSteamGames, playedSteamGames, pinnedSteamGames, playedEpicGames, pinnedEpicGames, media, t, gamesLimit]);
 
     const displayedLibraryGames = useMemo(() => {
         // Registros manuales de la DB (ediciones del usuario) que pisan los datos
@@ -398,7 +409,14 @@ export function useLibrary({
                 logo: (override as any).logo || (base as any).logo,
                 // `...override` copia `isFavorite: undefined` (o un valor viejo) encima
                 // del favorito real del juego; priorizamos el de steamGames/epicGames/xboxGames.
+                // Para Epic tambien preservamos el estado vivo de instalacion desde `base`.
                 isFavorite: base.isFavorite ?? override.isFavorite,
+                ...(String(base.id || '').startsWith('epic_') ? {
+                    isInstalled: base.isInstalled,
+                    installDir: base.installDir,
+                    executable: base.executable,
+                    lastSyncedAt: base.lastSyncedAt ?? override.lastSyncedAt,
+                } : {}),
             };
             return { ...merged, path: resolveLaunchPath(merged) };
         };
@@ -436,8 +454,11 @@ export function useLibrary({
             savedGames.forEach(game => { byId.set(game.id, { ...game, path: resolveLaunchPath(game) }); });
             return Array.from(byId.values());
         }
-        // "Tu Colección" (Steam)
-        return steamGames.map(sg => applyDbOverride(sg));
+        // "Tu Colección" (cuentas vinculadas: Steam + Epic, incluyendo no instalados)
+        const collectionById = new Map<string, ConsoleItem>();
+        steamGames.forEach(sg => collectionById.set(sg.id, applyDbOverride(sg)));
+        epicGames.forEach(eg => collectionById.set(eg.id, applyDbOverride(eg)));
+        return Array.from(collectionById.values());
     }, [libraryTab, savedGames, epicGames, xboxGames, steamGames, games]);
 
     const searchableLibraryGames = useMemo(() => {
@@ -524,6 +545,16 @@ export function useLibrary({
                     youtubeId: app.youtubeId,
                     type: app.type,
                     platform: app.platform,
+                    platformId: app.platformId,
+                    source: app.source,
+                    appName: app.appName,
+                    namespace: app.namespace,
+                    catalogItemId: app.catalogItemId,
+                    sandboxType: app.sandboxType,
+                    isInstalled: app.isInstalled,
+                    installDir: app.installDir,
+                    executable: app.executable,
+                    lastSyncedAt: app.lastSyncedAt,
                     retroSystem: app.retroSystem,
                     isPinned: app.isPinned,
                 });
@@ -657,16 +688,24 @@ export function useLibrary({
         });
         setLastPlayedGame(prev => prev && prev.id === gameId ? { ...prev, playtimeMinutes: totalMinutes, playtime_forever: totalMinutes } : prev);
 
+        setEpicGames(prev => {
+            if (!prev.some(item => item.id === gameId)) return prev;
+            const updated = prev.map(item => item.id !== gameId ? item : { ...item, playtimeMinutes: totalMinutes, playtime_forever: totalMinutes });
+            epicGamesRef.current = updated;
+            try { localStorage.setItem('epic_games_cache', JSON.stringify(updated)); } catch { /* noop */ }
+            return updated;
+        });
+
         const strId = String(gameId || '');
-        const isSteamOrEpic = strId.startsWith('steam_') || strId.startsWith('epic_');
-        if (!isSteamOrEpic && (window as any).electronAPI?.updateApp) {
+        const isSteamOnly = strId.startsWith('steam_');
+        if (!isSteamOnly && (window as any).electronAPI?.updateApp) {
             (window as any).electronAPI.updateApp({
                 id: gameId,
                 playtimeMinutes: totalMinutes,
                 playtime_forever: totalMinutes,
             });
         }
-    }, [activeUser?.settings?.steamId, setSteamGames, steamGamesRef]);
+    }, [activeUser?.settings?.steamId, setSteamGames, steamGamesRef, setEpicGames, epicGamesRef]);
 
     // ── Función: marcar un juego como último jugado ───────────────────────────
     const markGameAsLastPlayed = useCallback((item: ConsoleItem) => {
@@ -712,10 +751,10 @@ export function useLibrary({
             setLastPlayedGame({ ...item, lastPlayed: now });
         }
 
-        // Los juegos manuales ya guardan lastPlayed vía main.js al lanzarlos;
-        // para Steam/Epic/Xbox evitamos crear un registro "fantasma" sin título/portada
-        // en games.json y confiamos en el estado en memoria + caché local.
-        if (!isSteamOrEpicOrXbox && Platform.OS === 'web' && (window as any).electronAPI?.updateApp) {
+        // Para Steam/Xbox evitamos crear registros "fantasma" en games.json;
+        // para Epic actualizamos solo si ya existe en games.json (updateApp no crea sin título).
+        const isSteamOrXbox = strId.startsWith('steam_') || strId.startsWith('xbox_');
+        if (!isSteamOrXbox && Platform.OS === 'web' && (window as any).electronAPI?.updateApp) {
             (window as any).electronAPI.updateApp({ id, lastPlayed: now });
         }
     }, [activeUser?.settings?.steamId, setSteamGames, setEpicGames, setXboxGames, steamGamesRef, epicGamesRef, xboxGamesRef]);
@@ -870,6 +909,12 @@ export function useLibrary({
             if (result?.success) {
                 setGames(prev => prev.filter(g => g.id !== target.id));
                 setSteamGames(prev => prev.filter(g => g.id !== target.id));
+                setEpicGames(prev => {
+                    const updated = prev.filter(g => g.id !== target.id);
+                    epicGamesRef.current = updated;
+                    try { localStorage.setItem('epic_games_cache', JSON.stringify(updated)); } catch { /* noop */ }
+                    return updated;
+                });
                 if (selectedItem?.id === target.id) {
                     setDetailVisible(false);
                     setSelectedItem(null);
@@ -879,7 +924,7 @@ export function useLibrary({
                 toastService.show('toast.error');
             }
         }
-    }, [setSteamGames, selectedItem, setDetailVisible, setSelectedItem, loadApps]);
+    }, [setSteamGames, setEpicGames, epicGamesRef, selectedItem, setDetailVisible, setSelectedItem, loadApps]);
 
     // ─────────────────────────────────────────────────────────────────────────
     // Retorno del hook
