@@ -905,6 +905,40 @@ export default function ConsoleHome() {
     }
   }, [activeIndex, currentRenderedTab, activeUser?.settings?.autoPlayVideo]);
 
+  // ── Anclar activeIndex al mismo juego cuando currentData crece/cambia ──────
+  // Steam y Epic se cargan de forma asíncrona: cuando llegan insertan juegos
+  // delante del índice actual y el carrusel "salta" a otro juego. Este efecto
+  // localiza el id del juego activo en la nueva lista y actualiza el índice
+  // sin producir un salto visual perceptible (el carrusel sigue mostrando
+  // el mismo juego). Solo actúa si el índice actual ya no apunta al mismo id.
+  const prevCurrentDataLengthRef = useRef(currentData.length);
+  const anchoredItemIdRef = useRef<string | null>(null);
+
+  // Se actualiza en cada render (sincrónicamente), antes de que el efecto
+  // de abajo corra. Así el efecto siempre lee el id que había ANTES del
+  // cambio de currentData.
+  const lastKnownActiveIdRef = useRef<string | null>(currentData[activeIndex]?.id ?? null);
+  lastKnownActiveIdRef.current = currentData[activeIndex]?.id ?? lastKnownActiveIdRef.current;
+
+  useEffect(() => {
+    const prevLen = prevCurrentDataLengthRef.current;
+    const newLen = currentData.length;
+    prevCurrentDataLengthRef.current = newLen;
+
+    // Sin cambio de longitud: no hay inserción, nada que corregir.
+    if (newLen === prevLen) return;
+
+    // id que queremos preservar: el último conocido antes del cambio.
+    const targetId = lastKnownActiveIdRef.current;
+    if (!targetId) return;
+
+    const newIdx = currentData.findIndex(item => item.id === targetId);
+    if (newIdx !== -1 && newIdx !== activeIndex) {
+      setActiveIndex(newIdx);
+      setFocusIndex(newIdx);
+    }
+  }, [currentData]);
+
   const raf2Ref = useRef<number | null>(null);
   useEffect(() => {
     // Doble rAF: deja que el primer commit se pinte y que Reanimated

@@ -1,12 +1,12 @@
 import type { ConsoleItem, StoreSource } from '@/app/(tabs)/index';
 import { UserProfile } from '@/components/UserSelectScreen';
 import { TranslationKey } from '@/i18n/translations';
+import { isEpicGameInstalled, resolveEpicLaunchPath } from '@/services/epicLaunchService';
 import {
     fingerprintOnlineLibrary,
     markOnlineLibraryLoaded,
     notifyOnlineLibraryChanged,
 } from '@/services/onlineAutoSync';
-import { isEpicGameInstalled, resolveEpicLaunchPath } from '@/services/epicLaunchService';
 import { getSteamAppId, resolveLaunchPath } from '@/services/steamLaunchService';
 import { toastService } from '@/services/toastService';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -371,8 +371,17 @@ export function useLibrary({
 
         const combinedOtherGames = [...pinnedManual, ...pinnedSteamGames, ...pinnedEpicGames, ...combinedRecent, ...manualWithoutHistory];
 
+        // Excluir del carrusel los juegos de Steam/Epic que aún no tienen imagen:
+        // se muestran como huecos negros hasta que el sync completa sus metadatos.
+        // Siguen presentes en la biblioteca; solo se suprimen del carrusel de inicio.
+        const hasCarouselImage = (g: ConsoleItem) => {
+            const id = String(g.id ?? '');
+            if (!id.startsWith('steam_') && !id.startsWith('epic_') && !id.startsWith('xbox_')) return true;
+            return Boolean(g.image);
+        };
+
         let data: ConsoleItem[] = currentRenderedTab === 'Games'
-            ? [...baseCards, ...downloadingSteamGames, ...combinedOtherGames]
+            ? [...baseCards, ...downloadingSteamGames.filter(hasCarouselImage), ...combinedOtherGames.filter(hasCarouselImage)]
             : media;
 
         if (currentRenderedTab === 'Games') {
