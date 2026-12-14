@@ -127,6 +127,8 @@ export interface UseFocusNavigationOptions {
   contextMenuMode?: 'carousel' | 'library';
   /** true si el juego del menú contextual activo es de Epic y está instalado */
   contextMenuIsEpicInstalled?: boolean;
+  /** Recarga la librería (sync Epic + loadApps). Se llama al pulsar Enter sobre el botón de reload. */
+  triggerLibraryReload?: () => void;
   setAddModalVisible: (v: boolean) => void;
   setFavoritesVisible: (v: boolean) => void;
   setRandomSelectorVisible: (v: boolean) => void;
@@ -196,6 +198,8 @@ export interface UseFocusNavigationResult {
   setLibraryFilterFocused: React.Dispatch<React.SetStateAction<boolean>>;
   libraryFilterFromTabs: boolean;
   setLibraryFilterFromTabs: React.Dispatch<React.SetStateAction<boolean>>;
+  libraryReloadFocused: boolean;
+  setLibraryReloadFocused: React.Dispatch<React.SetStateAction<boolean>>;
   isLibraryFilterPanelOpen: boolean;
   setIsLibraryFilterPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
   isWidgetEditOpen: boolean;
@@ -230,6 +234,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
   const [libraryTabsFocused, setLibraryTabsFocused] = useState(false);
   const [libraryFilterFocused, setLibraryFilterFocused] = useState(false);
   const [libraryFilterFromTabs, setLibraryFilterFromTabs] = useState(false);
+  const [libraryReloadFocused, setLibraryReloadFocused] = useState(false);
   const [isLibraryFilterPanelOpen, setIsLibraryFilterPanelOpen] = useState(false);
   const [isWidgetEditOpen, setIsWidgetEditOpen] = useState(false);
   const [widgetEditFocusIndex, setWidgetEditFocusIndex] = useState(0);
@@ -259,6 +264,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
   const libraryTabsFocusedRef = useRef(false);
   const libraryFilterFocusedRef = useRef(false);
   const libraryFilterFromTabsRef = useRef(false);
+  const libraryReloadFocusedRef = useRef(false);
   const isLibraryFilterPanelOpenRef = useRef(false);
   const isWidgetEditOpenRef = useRef(false);
   const widgetEditFocusIndexRef = useRef(0);
@@ -277,6 +283,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
   libraryTabsFocusedRef.current = libraryTabsFocused;
   libraryFilterFocusedRef.current = libraryFilterFocused;
   libraryFilterFromTabsRef.current = libraryFilterFromTabs;
+  libraryReloadFocusedRef.current = libraryReloadFocused;
   isLibraryFilterPanelOpenRef.current = isLibraryFilterPanelOpen;
   isWidgetEditOpenRef.current = isWidgetEditOpen;
   widgetEditFocusIndexRef.current = widgetEditFocusIndex;
@@ -351,6 +358,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
       const ltf = libraryTabsFocusedRef.current;
       const lff = libraryFilterFocusedRef.current;
       const lfft = libraryFilterFromTabsRef.current;
+      const lrf = libraryReloadFocusedRef.current;
       const ilfpo = isLibraryFilterPanelOpenRef.current || !!optionsRef.current.libraryGridRef.current?.isFilterPanelOpen();
       const iweo = isWidgetEditOpenRef.current;
       const wefi = widgetEditFocusIndexRef.current;
@@ -788,6 +796,9 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
           if (lff) {
             setLibraryFilterFocused(false);
             if (lfft) setLibraryTabsFocused(true);
+          } else if (lrf) {
+            // Desde reload → vuelve al grid en la primera columna
+            setLibraryReloadFocused(false);
           } else if (ltf) {
             if (o.libraryTab !== 'collection') {
               const tabCycle = ['installed', 'collection', ...(o.collections ?? []).map((c: { id: string }) => c.id)];
@@ -926,9 +937,12 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
       if (e.key === 'ArrowDown') {
         soundService.playNavigation();
         if (fa === 'library_grid') {
-          if (lff) {
+          if (lrf) {
+            // Reload es el último botón del riel: ArrowDown no hace nada
+          } else if (lff) {
+            // Desde filtro → reload
             setLibraryFilterFocused(false);
-            setLibraryGridFocusIndex(0);
+            setLibraryReloadFocused(true);
           } else if (ltf) {
             setLibraryTabsFocused(false);
             setLibraryGridFocusIndex(0);
@@ -956,6 +970,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
             setFocusArea('library_grid');
             setLibraryTabsFocused(true);
             setLibraryFilterFocused(false);
+            setLibraryReloadFocused(false);
             setLibraryGridFocusIndex(0);
           } else if (activeItem?.id === '1') {
             setFocusArea('welcome_widgets');
@@ -1032,7 +1047,11 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
       if (e.key === 'ArrowUp') {
         soundService.playNavigation();
         if (fa === 'library_grid') {
-          if (lff) {
+          if (lrf) {
+            // Desde reload → filtro
+            setLibraryReloadFocused(false);
+            setLibraryFilterFocused(true);
+          } else if (lff) {
             setFocusArea('main_carousel');
             setLibraryFilterFocused(false);
           } else if (ltf) {
@@ -1143,6 +1162,12 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
           return;
         }
         if (fa === 'library_grid') {
+          if (lrf) {
+            // Activar el botón de recarga
+            o.triggerLibraryReload?.();
+            soundService.playActivation();
+            return;
+          }
           if (lff) {
             // Si el panel ya está abierto, el Enter activa la fila seleccionada
             // (ilfpo puede tardar un tick en actualizarse tras la apertura).
@@ -1245,6 +1270,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
               setFocusArea('library_grid');
               setLibraryTabsFocused(true);
               setLibraryFilterFocused(false);
+              setLibraryReloadFocused(false);
               setLibraryGridFocusIndex(0);
               return;
             }
@@ -1282,6 +1308,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
           setLibraryGridFocusIndex(0);
           setLibraryTabsFocused(false);
           setLibraryFilterFocused(false);
+          setLibraryReloadFocused(false);
           return;
         }
         soundService.playTab();
@@ -1437,6 +1464,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
     libraryTabsFocused, setLibraryTabsFocused,
     libraryFilterFocused, setLibraryFilterFocused,
     libraryFilterFromTabs, setLibraryFilterFromTabs,
+    libraryReloadFocused, setLibraryReloadFocused,
     isLibraryFilterPanelOpen, setIsLibraryFilterPanelOpen,
     isWidgetEditOpen, setIsWidgetEditOpen,
     widgetEditFocusIndex, setWidgetEditFocusIndex,

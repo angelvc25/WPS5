@@ -53,6 +53,8 @@ interface LibraryGridProps {
   onOpenContextMenu?: (index: number, game: ConsoleItem, cardRect?: { left: number; top: number; width: number; height: number }) => void;
   // Callback para recargar la librería (sincronización manual de Epic/Steam/Xbox)
   onReloadLibrary?: () => Promise<void> | void;
+  // true cuando el foco de teclado/mando está sobre el botón de recarga
+  reloadButtonFocused?: boolean;
   // Custom user collections to show as extra tabs
   collections?: Array<{ id: string; name: string }>;
   // Game IDs for the currently active collection tab
@@ -80,6 +82,8 @@ export interface LibraryGridHandle {
   isDetailOpen: () => boolean;
   // Obtiene las coordenadas en ventana de la tarjeta enfocada
   getActiveCardCoords: (callback: (coords: { left: number; top: number; width: number; height: number }) => void) => void;
+  // Activa el botón de recarga de librería (equivalente a pulsar Enter sobre él)
+  activateReloadButton: () => void;
 }
 
 const COLUMNS = 5;
@@ -371,6 +375,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
   collections = [],
   collectionGameIds,
   onReloadLibrary,
+  reloadButtonFocused = false,
 }: LibraryGridProps, ref) {
   const { t } = useTranslation();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
@@ -661,8 +666,10 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
       onDetailVisibilityChange?.(false);
     },
     isDetailOpen: () => selectedGame !== null,
-    getActiveCardCoords: (callback: (coords: { left: number; top: number; width: number; height: number }) => void) => {
-      const node: any = focusedCardRef.current;
+    activateReloadButton: () => {
+      void handleReloadLibrary();
+    },
+    getActiveCardCoords: (callback: (coords: { left: number; top: number; width: number; height: number }) => void) => {      const node: any = focusedCardRef.current;
       // Web: getBoundingClientRect es lo más fiable (coordenadas de ventana)
       const domRect = typeof node?.getBoundingClientRect === 'function' ? node.getBoundingClientRect() : null;
       if (domRect && domRect.width > 0 && domRect.height > 0) {
@@ -889,20 +896,31 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
 
           {/* ─── Botón de recarga de librería ─── */}
           {onReloadLibrary && (
-            <TouchableOpacity
-              onPress={handleReloadLibrary}
-              disabled={isReloading}
-              style={styles.reloadButton}
-              activeOpacity={0.7}
-            >
-              <Animated.View style={reloadAnimatedStyle}>
-                <Ionicons
-                  name="refresh"
-                  size={24}
-                  color={isReloading ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.65)'}
-                />
-              </Animated.View>
-            </TouchableOpacity>
+            <RadarFocusWrapper id="library-reload" isFocused={reloadButtonFocused} size={64} innerSize={48}>
+              <TouchableOpacity
+                onPress={handleReloadLibrary}
+                disabled={isReloading}
+                style={[
+                  styles.reloadButton,
+                  reloadButtonFocused && styles.reloadButtonFocused,
+                ]}
+                activeOpacity={0.7}
+              >
+                <Animated.View style={reloadAnimatedStyle}>
+                  <Ionicons
+                    name="refresh"
+                    size={24}
+                    color={
+                      isReloading
+                        ? 'rgba(255,255,255,0.4)'
+                        : reloadButtonFocused
+                          ? 'rgba(0,0,0,0.85)'
+                          : 'rgba(255,255,255,0.65)'
+                    }
+                  />
+                </Animated.View>
+              </TouchableOpacity>
+            </RadarFocusWrapper>
           )}
 
           <Modal
@@ -1700,6 +1718,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 12,
+  },
+  reloadButtonFocused: {
+    borderColor: 'rgba(255, 255, 255, 0.19)',
+    borderWidth: 2,
+    backgroundColor: 'rgba(255, 255, 255, 1)',
   },
   tabsContainer: {
     flexDirection: 'row',

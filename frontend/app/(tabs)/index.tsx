@@ -739,6 +739,7 @@ export default function ConsoleHome() {
     libraryTabsFocused, setLibraryTabsFocused,
     libraryFilterFocused, setLibraryFilterFocused,
     libraryFilterFromTabs: _libraryFilterFromTabs, setLibraryFilterFromTabs: _setLibraryFilterFromTabs,
+    libraryReloadFocused, setLibraryReloadFocused: _setLibraryReloadFocused,
     isLibraryFilterPanelOpen: _isLibraryFilterPanelOpen, setIsLibraryFilterPanelOpen,
     isWidgetEditOpen, setIsWidgetEditOpen,
     widgetEditFocusIndex, setWidgetEditFocusIndex,
@@ -811,6 +812,7 @@ export default function ConsoleHome() {
     handleTogglePin: () => _handleTogglePinRef.current(),
     handleProfileMenuAction: (idx: number) => _handleProfileMenuActionRef.current(idx),
     handleSystemNavAction: (idx: number) => _handleSystemNavActionRef.current(idx),
+    triggerLibraryReload: () => libraryGridRef.current?.activateReloadButton(),
     setAddModalVisible,
     setFavoritesVisible: (v: boolean) => {
       if (v) openFavorites();
@@ -3262,13 +3264,14 @@ export default function ConsoleHome() {
               ref={libraryGridRef}
               games={displayedLibraryGames}
               activeTab={libraryTab}
-              onTabChange={(tab) => { setLibraryTab(tab); setLibraryGridFocusIndex(0); setLibraryTabsFocused(false); setLibraryFilterFocused(false); }}
+              onTabChange={(tab) => { setLibraryTab(tab); setLibraryGridFocusIndex(0); setLibraryTabsFocused(false); setLibraryFilterFocused(false); _setLibraryReloadFocused(false); }}
               isLoading={loadingSteam}
               isFocused={focusArea === 'library_grid'}
-              gridActive={focusArea === 'library_grid' && !libraryTabsFocused && !libraryFilterFocused}
+              gridActive={focusArea === 'library_grid' && !libraryTabsFocused && !libraryFilterFocused && !libraryReloadFocused}
               tabsFocused={focusArea === 'library_grid' && libraryTabsFocused}
               filterButtonFocused={focusArea === 'library_grid' && libraryFilterFocused}
               onFilterPanelVisibilityChange={setIsLibraryFilterPanelOpen}
+              reloadButtonFocused={focusArea === 'library_grid' && libraryReloadFocused}
               focusedIndex={libraryGridFocusIndex}
               onItemPress={(index, game) => {
                 if (game.id === 'media_gallery') {
