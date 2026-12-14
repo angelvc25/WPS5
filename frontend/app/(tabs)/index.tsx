@@ -601,6 +601,7 @@ export default function ConsoleHome() {
     getEffectiveSteamGames,
     epicInstalls,
     downloadsByAppName,
+    scheduleEpicSyncOnResume,
   } = useSteamSync({
     activeUser,
     games: _gamesForSteam,
@@ -1480,10 +1481,12 @@ export default function ConsoleHome() {
       // el estado instalado y el juego dejará de aparecer en "Instalados".
       const uninstallUrl = resolveEpicUninstallPath(item);
       if (uninstallUrl && Platform.OS === 'web' && (window as any).electronAPI?.openUrl) {
+        scheduleEpicSyncOnResume();
         (window as any).electronAPI.openUrl(uninstallUrl);
       } else if (uninstallUrl) {
         // Fallback para plataformas no-Electron (abre la URL del sistema)
         if (typeof window !== 'undefined') {
+          scheduleEpicSyncOnResume();
           window.open(uninstallUrl, '_blank');
         }
       }
@@ -1824,6 +1827,7 @@ export default function ConsoleHome() {
         return;
       }
       soundService.playActivation();
+      scheduleEpicSyncOnResume();
       if (Platform.OS === 'web' && (window as any).electronAPI?.openExternalUrl) {
         void (window as any).electronAPI.openExternalUrl(installUrl);
       } else {
@@ -3293,6 +3297,21 @@ export default function ConsoleHome() {
                   ? (collections.find(c => c.id === libraryTab)?.gameIds ?? [])
                   : undefined
               }
+              onReloadLibrary={async () => {
+                const userId = activeUser?.id || 'default';
+                const { syncEpicLibrary } = await import('@/services/epicLibraryService');
+                try {
+                  const syncRes = await syncEpicLibrary(userId);
+                  if (Array.isArray(syncRes?.games) && syncRes.games.length > 0) {
+                    setEpicGames((prev) => {
+                      // Preserva el merge con los datos ya cacheados
+                      const existing = new Map(prev.map(g => [g.id, g]));
+                      return syncRes.games.map((g: any) => existing.get(g.id ?? `epic_${g.appName}`) ?? g);
+                    });
+                  }
+                } catch { /* no-op */ }
+                loadApps();
+              }}
             />
           )}
 

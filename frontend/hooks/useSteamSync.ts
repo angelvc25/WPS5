@@ -56,6 +56,11 @@ interface UseSteamSyncResult {
   getEffectiveSteamGames: (steamId?: string) => ConsoleItem[];
   epicInstalls: EpicInstallItem[];
   downloadsByAppName: Map<string, EpicInstallItem>;
+  /**
+   * Marca que se debe hacer un sync de Epic la próxima vez que el launcher
+   * vuelva a tener foco (tras abrir Epic para instalar o desinstalar un juego).
+   */
+  scheduleEpicSyncOnResume: () => void;
 }
 
 // ── Utilidades puras (exportadas para que useLibrary pueda usarlas) ──────────
@@ -324,6 +329,10 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
   const epicAutoSyncInFlightRef = useRef(false);
   const onEpicSyncedRef = useRef(onEpicSynced);
   onEpicSyncedRef.current = onEpicSynced;
+
+  // Flag que indica que se debe hacer sync al retomar el foco (tras
+  // abrir Epic para instalar o desinstalar un juego).
+  const pendingEpicSyncOnResumeRef = useRef(false);
   const activeUserRef = useRef(activeUser);
   activeUserRef.current = activeUser;
 
@@ -528,8 +537,37 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
       })
       : null;
 
+    // Sync al recuperar el foco tras abrir Epic para instalar/desinstalar.
+    // scheduleEpicSyncOnResume() activa el flag; este handler lo consume.
+    const handleEpicResumeFocus = async () => {
+      if (cancelled || !pendingEpicSyncOnResumeRef.current) return;
+      pendingEpicSyncOnResumeRef.current = false;
+      // Breve pausa para que Epic termine de registrar el cambio antes de leer.
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      if (cancelled) return;
+      try {
+        const userId = activeUserRef.current?.id || 'default';
+        const syncRes = await syncEpicLibrary(userId);
+        if (!cancelled && Array.isArray(syncRes?.games)) {
+          await applyEpicGamesAndEnrichMissing(syncRes.games, false, () => cancelled);
+          onEpicSyncedRef.current?.();
+        }
+      } catch (err) {
+        console.warn('[Epic] Error en sincronización post-acción:', (err as any)?.message || err);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void handleEpicResumeFocus();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (removeEpicUpdatedListener) removeEpicUpdatedListener();
       if (removeInstallCompletedListener) removeInstallCompletedListener();
     };
@@ -879,5 +917,6 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
     getEffectiveSteamGames,
     epicInstalls,
     downloadsByAppName,
+    scheduleEpicSyncOnResume: () => { pendingEpicSyncOnResumeRef.current = true; },
   };
 }

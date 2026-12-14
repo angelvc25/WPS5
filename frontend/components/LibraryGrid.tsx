@@ -51,6 +51,8 @@ interface LibraryGridProps {
   // Callback para abrir el menú contextual en un juego de la biblioteca.
   // cardRect: bounding rect de la tarjeta (para posicionar el menú al lado).
   onOpenContextMenu?: (index: number, game: ConsoleItem, cardRect?: { left: number; top: number; width: number; height: number }) => void;
+  // Callback para recargar la librería (sincronización manual de Epic/Steam/Xbox)
+  onReloadLibrary?: () => Promise<void> | void;
   // Custom user collections to show as extra tabs
   collections?: Array<{ id: string; name: string }>;
   // Game IDs for the currently active collection tab
@@ -368,10 +370,13 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
   onOpenContextMenu,
   collections = [],
   collectionGameIds,
+  onReloadLibrary,
 }: LibraryGridProps, ref) {
   const { t } = useTranslation();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [selectedGame, setSelectedGame] = useState<ConsoleItem | null>(null);
+  const [isReloading, setIsReloading] = useState(false);
+  const reloadRotation = useSharedValue(0);
 
   // Ref de la tarjeta actualmente enfocada para medir su posición en pantalla
   const focusedCardRef = useRef<any>(null);
@@ -834,6 +839,23 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFilterPanelOpen, filterButtonFocused]);
 
+  const handleReloadLibrary = async () => {
+    if (isReloading || !onReloadLibrary) return;
+    setIsReloading(true);
+    // Animación de rotación continua mientras recarga
+    reloadRotation.value = withTiming(360 * 3, { duration: 1500 });
+    try {
+      await onReloadLibrary();
+    } finally {
+      setIsReloading(false);
+      reloadRotation.value = 0;
+    }
+  };
+
+  const reloadAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${reloadRotation.value}deg` }],
+  }));
+
   return (
     <Animated.View entering={FadeInDown.duration(500)} style={styles.container}>
       <View style={styles.contentRow}>
@@ -864,6 +886,24 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
               )}
             </TouchableOpacity>
           </RadarFocusWrapper>
+
+          {/* ─── Botón de recarga de librería ─── */}
+          {onReloadLibrary && (
+            <TouchableOpacity
+              onPress={handleReloadLibrary}
+              disabled={isReloading}
+              style={styles.reloadButton}
+              activeOpacity={0.7}
+            >
+              <Animated.View style={reloadAnimatedStyle}>
+                <Ionicons
+                  name="refresh"
+                  size={24}
+                  color={isReloading ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.65)'}
+                />
+              </Animated.View>
+            </TouchableOpacity>
+          )}
 
           <Modal
             visible={isFilterPanelOpen}
@@ -1651,6 +1691,15 @@ const styles = StyleSheet.create({
   filterButtonFocused: {
     borderColor: 'rgba(255, 255, 255, 0.19)',
     backgroundColor: 'rgba(255, 255, 255, 1)',
+  },
+  reloadButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 12,
   },
   tabsContainer: {
     flexDirection: 'row',
