@@ -39,14 +39,14 @@ const POWER_OPTIONS: PowerOptionItem[] = [
     icon: 'power-outline',
     titleKey: 'power.shutdownPc',
     descKey: 'power.shutdownPcDesc',
-    accentColor: '#FF6B6B',
+    accentColor: '#FFFFFF',
   },
   {
     action: 'restart',
     icon: 'refresh-outline',
     titleKey: 'power.restartPc',
     descKey: 'power.restartPcDesc',
-    accentColor: '#66C0F4',
+    accentColor: '#FFFFFF',
   },
   {
     action: 'close',
