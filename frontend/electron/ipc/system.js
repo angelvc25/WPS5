@@ -283,6 +283,64 @@ function registerSystemIpc(ctx) {
     return executePowerAction(action, { app, platform: process.platform, execFile });
   });
 
+  // ── Dispositivos de salida de audio en Windows ────────────────────────
+  const resolveAudioDeviceExe = () => {
+    const candidates = app.isPackaged
+      ? [
+        path.join(process.resourcesPath || '', 'bin', 'audio-device.exe'),
+        path.join(process.resourcesPath || '', 'app.asar.unpacked', 'electron', 'bin', 'audio-device.exe'),
+      ]
+      : [
+        path.join(__dirname, '..', 'bin', 'audio-device.exe'),
+      ];
+    for (const candidate of candidates) {
+      const isTrappedInAsar = candidate.includes(`.asar${path.sep}`) && !candidate.includes('.asar.unpacked');
+      if (isTrappedInAsar) continue;
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return null;
+  };
+
+  const runAudioDeviceHelper = (args) => {
+    return new Promise((resolve) => {
+      if (process.platform !== 'win32') {
+        resolve({ success: false, error: 'unsupported-platform', devices: [] });
+        return;
+      }
+      const exePath = resolveAudioDeviceExe();
+      if (!exePath) {
+        resolve({ success: false, error: 'audio-helper-not-found', devices: [] });
+        return;
+      }
+      execFile(exePath, args, { windowsHide: true, encoding: 'utf8', timeout: 5000 }, (error, stdout) => {
+        const raw = (stdout || '').trim();
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            resolve(parsed);
+            return;
+          } catch (_) { /* fall through */ }
+        }
+        resolve({
+          success: false,
+          error: error ? error.message : 'audio-helper-failed',
+          devices: [],
+        });
+      });
+    });
+  };
+
+  ipcMain.handle('get-audio-output-devices', async () => {
+    return runAudioDeviceHelper(['--list']);
+  });
+
+  ipcMain.handle('set-audio-output-device', async (_event, deviceId) => {
+    if (typeof deviceId !== 'string' || !deviceId.trim() || deviceId.length > 512) {
+      return { success: false, error: 'invalid-device-id', devices: [] };
+    }
+    return runAudioDeviceHelper(['--set', deviceId.trim()]);
+  });
+
   // ── Almacenamiento en Windows ─────────────────────────────────────────
   ipcMain.handle('get-storage-info', async () => {
     return new Promise((resolve) => {

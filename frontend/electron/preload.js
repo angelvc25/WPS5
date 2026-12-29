@@ -202,6 +202,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Batería de mandos PlayStation (DualShock 4 / DualSense) vía HID ─────────
   // Devuelve [{ vendorId, productId, model, battery (0..1 | null), charging, wired }].
   getPsBatteries: () => ipcRenderer.invoke('get-ps-batteries'),
+  // ── Dispositivos de salida de audio en Windows ────────────────────────────
+  getAudioOutputDevices: () => ipcRenderer.invoke('get-audio-output-devices'),
+  setAudioOutputDevice: (deviceId) => ipcRenderer.invoke('set-audio-output-device', deviceId),
 });
 
 // ── Detección de ventana overlay ────────────────────────────────────────────
