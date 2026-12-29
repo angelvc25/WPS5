@@ -9,6 +9,7 @@ import NotificationsExpandedCard from './NotificationsExpandedCard';
 import MusicExpandedCard from './MusicExpandedCard';
 import DownloadsExpandedCard from './DownloadsExpandedCard';
 import SoundExpandedCard from './SoundExpandedCard';
+import PowerExpandedCard, { type PowerAction } from './PowerExpandedCard';
 import RadarFocusWrapper from './RadarFocusWrapper';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { TranslationKey } from '@/i18n/translations';
@@ -56,6 +57,9 @@ interface FloatingSystemNavProps {
   onDownloadsOpenChange?: (open: boolean) => void;
   isSoundOpen?: boolean;
   onSoundOpenChange?: (open: boolean) => void;
+  isPowerOpen?: boolean;
+  onPowerOpenChange?: (open: boolean) => void;
+  onSelectPowerAction?: (action: PowerAction) => void;
 }
 
 export default function FloatingSystemNav({
@@ -80,6 +84,9 @@ export default function FloatingSystemNav({
   onDownloadsOpenChange,
   isSoundOpen: controlledSoundOpen,
   onSoundOpenChange,
+  isPowerOpen: controlledPowerOpen,
+  onPowerOpenChange,
+  onSelectPowerAction,
 }: FloatingSystemNavProps) {
   const { t } = useTranslation();
   const opacity = useSharedValue(0);
@@ -93,6 +100,9 @@ export default function FloatingSystemNav({
 
   const soundBtnRef = useRef<any>(null);
   const [soundAnchor, setSoundAnchor] = useState({ top: 0, left: 0 });
+
+  const powerBtnRef = useRef<any>(null);
+  const [powerAnchor, setPowerAnchor] = useState({ top: 0, left: 0 });
 
   // Game Base – Friends expanded card (controlado por padre si se provee, sino local)
   const [internalFriendsOpen, setInternalFriendsOpen] = useState(false);
@@ -139,6 +149,15 @@ export default function FloatingSystemNav({
     else setInternalSoundOpen(next);
   };
 
+  // Estado de la card de alimentación
+  const [internalPowerOpen, setInternalPowerOpen] = useState(false);
+  const isPowerOpen = controlledPowerOpen !== undefined ? controlledPowerOpen : internalPowerOpen;
+  const setIsPowerOpen = (v: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof v === 'function' ? (v as any)(isPowerOpen) : v;
+    if (onPowerOpenChange) onPowerOpenChange(next);
+    else setInternalPowerOpen(next);
+  };
+
   // cerrar popups si se cierra el nav
   useEffect(() => {
     if (!isFocused) {
@@ -147,6 +166,7 @@ export default function FloatingSystemNav({
       setIsMusicOpen(false);
       setIsDownloadsOpen(false);
       setIsSoundOpen(false);
+      setIsPowerOpen(false);
     }
   }, [isFocused]);
 
@@ -166,12 +186,21 @@ export default function FloatingSystemNav({
     }
   }, [isSoundOpen]);
 
+  useEffect(() => {
+    if (isPowerOpen) {
+      powerBtnRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
+        setPowerAnchor({ top: y, left: x + width / 2 });
+      });
+    }
+  }, [isPowerOpen]);
+
   const handlePressItem = (index: number) => {
     if (index === 2) {
       if (isFriendsOpen) setIsFriendsOpen(false);
       if (isMusicOpen) setIsMusicOpen(false);
       if (isDownloadsOpen) setIsDownloadsOpen(false);
       if (isSoundOpen) setIsSoundOpen(false);
+      if (isPowerOpen) setIsPowerOpen(false);
       if (!isNotificationsOpen) {
         setIsNotificationsOpen(true);
         soundService.playActivation?.();
@@ -185,6 +214,7 @@ export default function FloatingSystemNav({
       if (isMusicOpen) setIsMusicOpen(false);
       if (isDownloadsOpen) setIsDownloadsOpen(false);
       if (isSoundOpen) setIsSoundOpen(false);
+      if (isPowerOpen) setIsPowerOpen(false);
       if (!isFriendsOpen) {
         setIsFriendsOpen(true);
         soundService.playActivation?.();
@@ -198,6 +228,7 @@ export default function FloatingSystemNav({
       if (isFriendsOpen) setIsFriendsOpen(false);
       if (isDownloadsOpen) setIsDownloadsOpen(false);
       if (isSoundOpen) setIsSoundOpen(false);
+      if (isPowerOpen) setIsPowerOpen(false);
       if (!isMusicOpen) {
         setIsMusicOpen(true);
         soundService.playActivation?.();
@@ -211,6 +242,7 @@ export default function FloatingSystemNav({
       if (isFriendsOpen) setIsFriendsOpen(false);
       if (isMusicOpen) setIsMusicOpen(false);
       if (isSoundOpen) setIsSoundOpen(false);
+      if (isPowerOpen) setIsPowerOpen(false);
       if (!isDownloadsOpen) {
         setIsDownloadsOpen(true);
         soundService.playActivation?.();
@@ -224,8 +256,23 @@ export default function FloatingSystemNav({
       if (isFriendsOpen) setIsFriendsOpen(false);
       if (isMusicOpen) setIsMusicOpen(false);
       if (isDownloadsOpen) setIsDownloadsOpen(false);
+      if (isPowerOpen) setIsPowerOpen(false);
       if (!isSoundOpen) {
         setIsSoundOpen(true);
+        soundService.playActivation?.();
+      } else {
+        soundService.playNavigation();
+      }
+      return;
+    }
+    if (index === 10) {
+      if (isNotificationsOpen) setIsNotificationsOpen(false);
+      if (isFriendsOpen) setIsFriendsOpen(false);
+      if (isMusicOpen) setIsMusicOpen(false);
+      if (isDownloadsOpen) setIsDownloadsOpen(false);
+      if (isSoundOpen) setIsSoundOpen(false);
+      if (!isPowerOpen) {
+        setIsPowerOpen(true);
         soundService.playActivation?.();
       } else {
         soundService.playNavigation();
@@ -237,6 +284,7 @@ export default function FloatingSystemNav({
     if (isMusicOpen) setIsMusicOpen(false);
     if (isDownloadsOpen) setIsDownloadsOpen(false);
     if (isSoundOpen) setIsSoundOpen(false);
+    if (isPowerOpen) setIsPowerOpen(false);
     onPressItem(index);
   };
 
@@ -262,6 +310,11 @@ export default function FloatingSystemNav({
 
   const handleCloseSound = () => {
     setIsSoundOpen(false);
+    soundService.playBack?.();
+  };
+
+  const handleClosePower = () => {
+    setIsPowerOpen(false);
     soundService.playBack?.();
   };
 
@@ -310,7 +363,7 @@ export default function FloatingSystemNav({
           (la card tiene su propio backdrop). */}
       <Animated.View
         style={[StyleSheet.absoluteFill, { opacity: 0 }]}
-        pointerEvents={isFocused && !isCardExpanded && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen ? 'auto' : 'none'}
+        pointerEvents={isFocused && !isCardExpanded && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && !isPowerOpen ? 'auto' : 'none'}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
@@ -331,9 +384,19 @@ export default function FloatingSystemNav({
         anchorLeft={soundAnchor.left}
         anchorTop={soundAnchor.top}
       />
+      <PowerExpandedCard
+        isOpen={isPowerOpen}
+        onClose={handleClosePower}
+        onSelectAction={(action) => {
+          if (onSelectPowerAction) onSelectPowerAction(action);
+          else onPressItem(10);
+        }}
+        anchorLeft={powerAnchor.left}
+        anchorTop={powerAnchor.top}
+      />
 
       <Animated.View style={[styles.menuContainer, menuStyle, { zIndex: 2 }]}>
-        {isFocused && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && (
+        {isFocused && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && !isPowerOpen && (
           <ControlCenterCards
             isFocusedLayer={isFocused && navLevel === 1}
             focusedIndex={cardIndex}
@@ -354,11 +417,12 @@ export default function FloatingSystemNav({
             const isMusicActive = isMusicOpen && index === 4;
             const isDownloadsActive = isDownloadsOpen && index === 5;
             const isSoundActive = isSoundOpen && index === 6;
-            const showActiveRing = isActive || isFriendsActive || isNotificationsActive || isMusicActive || isDownloadsActive || isSoundActive;
+            const isPowerActive = isPowerOpen && index === 10;
+            const showActiveRing = isActive || isFriendsActive || isNotificationsActive || isMusicActive || isDownloadsActive || isSoundActive || isPowerActive;
             return (
               <TouchableOpacity
                 key={index}
-                ref={index === 2 ? notificationsBtnRef : index === 6 ? soundBtnRef : undefined}
+                ref={index === 2 ? notificationsBtnRef : index === 6 ? soundBtnRef : index === 10 ? powerBtnRef : undefined}
                 activeOpacity={0.7}
                 onPress={() => handlePressItem(index)}
                 style={styles.iconButton}

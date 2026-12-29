@@ -1143,6 +1143,14 @@ const es = {
   'epic.syncError': 'Error al sincronizar Epic Games: {error}',
   'epic.loginError': 'No se pudo vincular la cuenta de Epic Games: {error}',
   'epic.unlinkSuccess': 'Cuenta de Epic Games desvinculada.',
+  'power.title': 'Alimentación',
+  'power.shutdownPc': 'Apagar el ordenador',
+  'power.shutdownPcDesc': 'Apaga Windows por completo',
+  'power.restartPc': 'Reiniciar el ordenador',
+  'power.restartPcDesc': 'Reinicia Windows',
+  'power.closeAppOnly': 'Cerrar solamente la app',
+  'power.closeAppOnlyDesc': 'Cierra WConsole y vuelve al escritorio',
+  'power.actionError': 'No se pudo ejecutar la acción de energía: {error}',
 
 
 } as const;
@@ -2274,6 +2282,14 @@ const en: Record<TranslationKey, string> = {
   'epic.syncError': 'Failed to sync Epic Games: {error}',
   'epic.loginError': 'Could not link Epic Games account: {error}',
   'epic.unlinkSuccess': 'Epic Games account unlinked.',
+  'power.title': 'Power',
+  'power.shutdownPc': 'Shut down PC',
+  'power.shutdownPcDesc': 'Turn off Windows completely',
+  'power.restartPc': 'Restart PC',
+  'power.restartPcDesc': 'Restart Windows',
+  'power.closeAppOnly': 'Close app only',
+  'power.closeAppOnlyDesc': 'Close WConsole and return to desktop',
+  'power.actionError': 'Could not run power action: {error}',
 
 };
 
@@ -3405,6 +3421,14 @@ const pt: Record<TranslationKey, string> = {
   'epic.syncError': 'Erro ao sincronizar a Epic Games: {error}',
   'epic.loginError': 'Não foi possível vincular a conta da Epic Games: {error}',
   'epic.unlinkSuccess': 'Conta da Epic Games desvinculada.',
+  'power.title': 'Energia',
+  'power.shutdownPc': 'Desligar o computador',
+  'power.shutdownPcDesc': 'Desliga o Windows completamente',
+  'power.restartPc': 'Reiniciar o computador',
+  'power.restartPcDesc': 'Reinicia o Windows',
+  'power.closeAppOnly': 'Fechar apenas o app',
+  'power.closeAppOnlyDesc': 'Fecha o WConsole e volta para a área de trabalho',
+  'power.actionError': 'Não foi possível executar a ação de energia: {error}',
 };
 
 export const translations: Record<Language, Record<TranslationKey, string>> = {

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   selectAudio: () => ipcRenderer.invoke('select-audio'),
   updateApp: (appData) => ipcRenderer.invoke('update-app', appData),
   closeApp: () => ipcRenderer.invoke('close-app'),
+  powerAction: (action) => ipcRenderer.invoke('power-action', action),
   fetchGameData: (title) => ipcRenderer.invoke('fetch-game-data', title),
   fetchIgdbAssets: (title) => ipcRenderer.invoke('fetch-igdb-assets', title),
   fetchSteamGridData: (title) => ipcRenderer.invoke('fetch-steamgrid-data', title),

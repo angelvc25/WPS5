@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { exec } = require('child_process');
+const { exec, execFile } = require('child_process');
 const { startEpicInstallTracker } = require('../services/epic/EpicInstallTracker');
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
@@ -279,6 +279,10 @@ function registerSystemIpc(ctx) {
     app.quit();
   });
 
+  ipcMain.handle('power-action', async (_event, action) => {
+    return executePowerAction(action, { app, platform: process.platform, execFile });
+  });
+
   // ── Almacenamiento en Windows ─────────────────────────────────────────
   ipcMain.handle('get-storage-info', async () => {
     return new Promise((resolve) => {
@@ -535,4 +539,47 @@ function registerSystemIpc(ctx) {
   });
 }
 
-module.exports = { registerSystemIpc };
+const ALLOWED_POWER_ACTIONS = new Set(['close', 'shutdown', 'restart']);
+
+function executePowerAction(action, deps = {}) {
+  if (!ALLOWED_POWER_ACTIONS.has(action)) {
+    return Promise.resolve({ success: false, error: 'invalid-power-action' });
+  }
+
+  const targetApp = deps.app;
+  const platform = deps.platform || process.platform;
+  const runExecFile = deps.execFile || execFile;
+
+  if (action === 'close') {
+    if (targetApp && typeof targetApp.quit === 'function') {
+      targetApp.quit();
+    }
+    return Promise.resolve({ success: true, action: 'close' });
+  }
+
+  if (platform !== 'win32') {
+    return Promise.resolve({ success: false, error: 'unsupported-platform' });
+  }
+
+  const args = action === 'restart' ? ['/r', '/t', '0'] : ['/s', '/t', '0'];
+  return new Promise((resolve) => {
+    try {
+      runExecFile('shutdown.exe', args, { windowsHide: true }, (error) => {
+        if (error) {
+          console.error(`[Power] Error ejecutando ${action}:`, error.message);
+          resolve({ success: false, error: error.message });
+          return;
+        }
+        if (targetApp && typeof targetApp.quit === 'function') {
+          targetApp.quit();
+        }
+        resolve({ success: true, action });
+      });
+    } catch (err) {
+      console.error(`[Power] Excepción ejecutando ${action}:`, err.message);
+      resolve({ success: false, error: err.message });
+    }
+  });
+}
+
+module.exports = { registerSystemIpc, executePowerAction, ALLOWED_POWER_ACTIONS };

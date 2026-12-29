@@ -67,6 +67,7 @@ import WidgetEditPanel, {
     WidgetSizes,
     WidgetVisibility
 } from '@/components/WidgetEditPanel';
+import { type PowerAction } from '@/components/PowerExpandedCard';
 import { LaunchingOverlayModal, ShutdownOverlayModal, UserPowerModal } from '@/components/home/PowerAndLaunchModals';
 import { SlideshowOverlay } from '@/components/home/SlideshowOverlay';
 import { homeStyles as styles } from '@/components/home/homeStyles';
@@ -227,6 +228,7 @@ export default function ConsoleHome() {
   // la aplicaci�n, en vez de matarla de golpe con electronAPI.closeApp().
   const [isShuttingDown, setIsShuttingDown] = useState(false);
   const shutdownFinishedRef = useRef(false);
+  const pendingPowerActionRef = useRef<PowerAction>('close');
   const suspendVideoPath = activeUser?.settings?.suspendVideoPath;
 
   // Debe coincidir con `toLocalFileUri` en electron/main.js y en _layout.tsx.
@@ -242,22 +244,42 @@ export default function ConsoleHome() {
     [suspendCustomActive, suspendVideoPath]
   );
 
+  const executePendingPowerAction = async (action: PowerAction) => {
+    const api = (window as any).electronAPI;
+    if (Platform.OS !== 'web' || !api) return;
+    if (action === 'close' || typeof api.powerAction !== 'function') {
+      api.closeApp?.();
+      return;
+    }
+    try {
+      const res = await api.powerAction(action);
+      if (res && res.success === false) {
+        shutdownFinishedRef.current = false;
+        setIsShuttingDown(false);
+        toastService.show(t('power.actionError', { error: res.error || 'unknown' }));
+      }
+    } catch (err: any) {
+      shutdownFinishedRef.current = false;
+      setIsShuttingDown(false);
+      toastService.show(t('power.actionError', { error: err?.message || 'unknown' }));
+    }
+  };
+
   const finishShutdown = () => {
     if (shutdownFinishedRef.current) return;
     shutdownFinishedRef.current = true;
-    if (Platform.OS === 'web' && (window as any).electronAPI) {
-      (window as any).electronAPI.closeApp();
-    }
+    void executePendingPowerAction(pendingPowerActionRef.current);
   };
 
   // Punto �nico de salida: reemplaza las llamadas directas a
   // electronAPI.closeApp() en los men�s de "Apagar"/"Salir". Si no hay video
   // de suspensi�n configurado, cierra directo (comportamiento anterior).
-  const requestAppShutdown = () => {
+  const requestAppShutdown = (action: PowerAction = 'close') => {
     if (Platform.OS !== 'web' || !(window as any).electronAPI) return;
+    pendingPowerActionRef.current = action;
     if (suspendCustomActive === false && suspendDefaultFailed) {
       // Ni el video personalizado ni el de por defecto est�n disponibles.
-      (window as any).electronAPI.closeApp();
+      void executePendingPowerAction(action);
       return;
     }
     shutdownFinishedRef.current = false;
@@ -704,6 +726,7 @@ export default function ConsoleHome() {
   const [isMusicCardOpen, setIsMusicCardOpen] = useState(false);
   const [isDownloadsCardOpen, setIsDownloadsCardOpen] = useState(false);
   const [isSoundCardOpen, setIsSoundCardOpen] = useState(false);
+  const [isPowerCardOpen, setIsPowerCardOpen] = useState(false);
 
   // Declaraciones anticipadas necesarias por useFocusNavigation antes de su llamada
   const [inputMode, setInputMode] = useState<'keyboard' | 'gamepad'>('keyboard');
@@ -1557,7 +1580,13 @@ export default function ConsoleHome() {
       changeUser();
     } else if (idx === 10) {
       // Alimentaci�n (Apagar)
-      requestAppShutdown();
+      if (isFriendsCardOpen) setIsFriendsCardOpen(false);
+      if (isNotificationsCardOpen) setIsNotificationsCardOpen(false);
+      if (isMusicCardOpen) setIsMusicCardOpen(false);
+      if (isDownloadsCardOpen) setIsDownloadsCardOpen(false);
+      if (isSoundCardOpen) setIsSoundCardOpen(false);
+      setIsPowerCardOpen((prev) => !prev);
+      soundService.playActivation?.();
     } else {
       // Placeholder para otras opciones
       console.log('Acci�n no implementada a�n para el �ndice:', idx);
@@ -3551,6 +3580,9 @@ export default function ConsoleHome() {
         onDownloadsOpenChange={setIsDownloadsCardOpen}
         isSoundOpen={isSoundCardOpen}
         onSoundOpenChange={setIsSoundCardOpen}
+        isPowerOpen={isPowerCardOpen}
+        onPowerOpenChange={setIsPowerCardOpen}
+        onSelectPowerAction={(action) => requestAppShutdown(action)}
       />
 
       <FavoritesView
@@ -3871,7 +3903,7 @@ export default function ConsoleHome() {
         setModalSelectedIndex={setModalSelectedIndex}
         onOpenSettings={() => openSettings()}
         onChangeUser={changeUser}
-        onRequestShutdown={requestAppShutdown}
+        onRequestShutdown={() => requestAppShutdown('close')}
         styles={styles}
       />
 

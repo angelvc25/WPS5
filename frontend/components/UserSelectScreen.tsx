@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { soundService } from '../services/soundService';
 import BackgroundVideo from './BackgroundVideo';
+import PowerExpandedCard, { type PowerAction } from './PowerExpandedCard';
 import ProfileContextMenu, { ProfileMenuMode } from './ProfileContextMenu';
 import RadarFocusWrapper from './RadarFocusWrapper';
 
@@ -140,6 +141,7 @@ export default function UserSelectScreen({ onUserSelected, inputEnabled = true }
   const [inputMode, setInputMode] = useState<'keyboard' | 'gamepad'>('keyboard');
   // Menú contextual del perfil (Options / S / X / M o pulsación larga).
   const [menu, setMenu] = useState<ProfileMenuState | null>(null);
+  const [isPowerMenuOpen, setIsPowerMenuOpen] = useState(false);
   // Ref de la tarjeta enfocada: sirve para anclar el menú junto al avatar.
   const focusedCardRef = useRef<any>(null);
 
@@ -387,9 +389,7 @@ export default function UserSelectScreen({ onUserSelected, inputEnabled = true }
       } else if (e.key === 'Enter') {
         soundService.playActivation();
         if (hoveredId === 'power') {
-          if (Platform.OS === 'web' && (window as any).electronAPI) {
-            (window as any).electronAPI.closeApp();
-          }
+          setIsPowerMenuOpen(true);
         } else if (hoveredId === 'add') {
           const newUser: UserProfile = {
             id: Date.now().toString(),
@@ -675,15 +675,32 @@ export default function UserSelectScreen({ onUserSelected, inputEnabled = true }
         <TouchableOpacity
           style={[styles.powerButton, hoveredId === 'power' && styles.powerButtonFocused]}
           activeOpacity={0.7}
-          onPress={() => {
-            if (Platform.OS === 'web' && (window as any).electronAPI) {
-              (window as any).electronAPI.closeApp();
-            }
-          }}
+          onPress={() => setIsPowerMenuOpen(true)}
         >
           <Ionicons name="power" size={35} color={hoveredId === 'power' ? '#000000ff' : '#FFF'} />
         </TouchableOpacity>
       </Animated.View>
+
+      <PowerExpandedCard
+        isOpen={isPowerMenuOpen}
+        onClose={() => setIsPowerMenuOpen(false)}
+        onSelectAction={async (action: PowerAction) => {
+          if (Platform.OS !== 'web' || !(window as any).electronAPI) return;
+          const api = (window as any).electronAPI;
+          if (action === 'close' || typeof api.powerAction !== 'function') {
+            api.closeApp?.();
+            return;
+          }
+          try {
+            const res = await api.powerAction(action);
+            if (!res?.success) {
+              toastService.show(t('power.actionError', { error: res?.error || 'Error' }));
+            }
+          } catch (err: any) {
+            toastService.show(t('power.actionError', { error: err?.message || 'Error' }));
+          }
+        }}
+      />
 
       {/* PROFILE CONTEXT MENU */}
       {menu && (
