@@ -3095,6 +3095,7 @@ export default function SettingsView({
               key={activeUser?.id}
               userId={activeUser?.id}
               steamId={activeUser?.settings?.steamId}
+              onActiveDeleted={() => { if (activeUser) onSwitchUser?.(activeUser); }}
               onSteamLogin={handleSteamLogin}
               onSteamLogout={() => updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any })}
               onSyncCompleted={onGamesImported}

@@ -119,6 +119,12 @@ function removeLegacySession() {
   }
 }
 
+export function forgetProfileSession(profileId: string) {
+  const sessions = readSessionMap();
+  delete sessions[profileId];
+  persistSessionMap();
+}
+
 function emitSession(session: OnlineSession | null) {
   listeners.forEach((fn) => {
     try {

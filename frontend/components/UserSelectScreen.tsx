@@ -16,7 +16,8 @@ import {
 } from 'react-native';
 import { soundService } from '../services/soundService';
 import ProfilePinScreen from './ProfilePinScreen';
-import { automaticProfile, hasPin, removePin, setAutomaticProfile } from '@/services/profileLogin';
+import { deleteLocalProfile } from '@/services/localProfiles';
+import { automaticProfile, hasPin, setAutomaticProfile } from '@/services/profileLogin';
 import BackgroundVideo from './BackgroundVideo';
 import PowerExpandedCard, { type PowerAction } from './PowerExpandedCard';
 import ProfileContextMenu, { ProfileMenuMode } from './ProfileContextMenu';
@@ -240,7 +241,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
       if (saved) {
         const parsed = JSON.parse(saved);
         setUsers(parsed);
-        if (parsed.length > 0) setHoveredId(parsed[0].id);
+        setHoveredId(parsed[0]?.id ?? 'add');
       } else {
         localStorage.setItem('console_users', JSON.stringify(DEFAULT_USERS));
         setUsers(DEFAULT_USERS);
@@ -271,23 +272,20 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
     }
   };
 
-  const deleteUser = (userId: string) => {
+  const deleteUser = async (userId: string) => {
     const idx = users.findIndex(u => u.id === userId);
-    if (idx === -1) return;
+    if (idx === -1 || selectedRef.current) return;
     const removed = users[idx];
-    if (automaticProfile() === userId) setAutomaticProfile(null);
-    removePin(userId);
-    const newList = users.filter(u => u.id !== userId);
-
-    setUsers(newList);
-    localStorage.setItem('console_users', JSON.stringify(newList));
-    if (Platform.OS === 'web' && (window as any).electronAPI) {
-      (window as any).electronAPI.saveUsers(newList).catch?.(console.error);
-    }
-    // Si era el último perfil usado, olvidarlo para que el splash de arranque
-    // no intente leer un perfil que ya no existe.
-    if (localStorage.getItem('console_last_user_id') === userId) {
-      localStorage.removeItem('console_last_user_id');
+    selectedRef.current = true;
+    let newList: UserProfile[];
+    try {
+      newList = await deleteLocalProfile(userId);
+      setUsers(newList);
+    } catch {
+      toastService.show(t('users.deleteError'));
+      return;
+    } finally {
+      selectedRef.current = false;
     }
 
     // Enfocar al vecino (el siguiente; si no hay, el anterior; si no, "añadir").

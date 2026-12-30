@@ -1,4 +1,5 @@
 import { useTranslation } from '@/contexts/LanguageContext';
+import { DeleteUsersPanel } from './DeleteUsersPanel';
 import ProfilePinScreen, { type PinAction } from '../ProfilePinScreen';
 import { automaticProfile, hasPin, setAutomaticProfile } from '@/services/profileLogin';
 import { soundService } from '@/services/soundService';
@@ -17,6 +18,7 @@ type Service = typeof services[number];
 interface Props {
   userId?: string;
   steamId?: string;
+  onActiveDeleted: () => void;
   onSteamLogin: () => Promise<void>;
   onSteamLogout: () => void;
   onSyncCompleted?: () => void;
@@ -38,7 +40,7 @@ function Logo({ service, size }: { service: Service; size: number }) {
   );
 }
 
-export function LinkedServicesScreen({ userId, steamId, onSteamLogin, onSteamLogout, onSyncCompleted, onBack, styles, s }: Props) {
+export function LinkedServicesScreen({ userId, steamId, onActiveDeleted, onSteamLogin, onSteamLogout, onSyncCompleted, onBack, styles, s }: Props) {
   const { t } = useTranslation();
   const epic = useEpicAccount(userId, onSyncCompleted);
   const panel = useRef<EpicPlatformSettingsPanelHandle>(null);
@@ -46,7 +48,10 @@ export function LinkedServicesScreen({ userId, steamId, onSteamLogin, onSteamLog
   const offset = useRef(0);
   const [steamBusy, setSteamBusy] = useState(false);
   const [page, setPage] = useState<'section' | 'list' | 'detail'>('section');
-  const [login, setLogin] = useState(false);
+  const sections = [t('settings.linkedServices'), t('login.section'), t('users.deleteSection')];
+  const [section, setSection] = useState(0);
+  const login = section === 1;
+  const deleting = section === 2;
   const [loginRow, setLoginRow] = useState(0);
   const [auto, setAuto] = useState(() => !!userId && automaticProfile() === userId);
   const [pinAction, setPinAction] = useState<PinAction | null>(null);
@@ -114,7 +119,7 @@ export function LinkedServicesScreen({ userId, steamId, onSteamLogin, onSteamLog
   }
 
   useEffect(() => {
-    if (pinAction || typeof window === 'undefined') return;
+    if (pinAction || (deleting && page === 'list') || typeof window === 'undefined') return;
     function keyDown(event: KeyboardEvent) {
       const key = event.key;
       if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Enter', 'Escape', 'b', 'B'].includes(key)) return;
@@ -133,7 +138,7 @@ export function LinkedServicesScreen({ userId, steamId, onSteamLogin, onSteamLog
       if (!detail) {
         if (key === 'ArrowLeft') setPage('section');
         else if (key === 'ArrowRight') setPage('list');
-        else if (page === 'section') setLogin(dy > 0);
+        else if (page === 'section') setSection(i => Math.max(0, Math.min(sections.length - 1, i + dy)));
         else if (login) setLoginRow(i => Math.max(0, Math.min(loginOptions.length - 1, i + dy)));
         else setService(dy > 0 ? 'Epic Games' : 'Steam');
       } else if (!linked) {
@@ -172,13 +177,13 @@ export function LinkedServicesScreen({ userId, steamId, onSteamLogin, onSteamLog
         <Text style={[styles.subScreenHeaderTitle, { fontSize: s(42) }]}>{title}</Text>
       </View>
       {!detail ? (
-        <View style={{ flexDirection: 'row', marginHorizontal: '5%', gap: '5%' }}>
+        <View style={{ flex: 1, minHeight: 0, flexDirection: 'row', marginHorizontal: '5%', gap: '5%' }}>
           <View style={{ width: '25%', gap: s(14) }}>
-            {[t('settings.linkedServices'), t('login.section')].map((label, i) => {
-              const selected = login === (i === 1);
+            {sections.map((label, i) => {
+              const selected = section === i;
               return (
-                <Pressable key={label} onPress={() => { setLogin(i === 1); setPage('list'); }}
-                  onHoverIn={() => { setLogin(i === 1); setPage('section'); }}
+                <Pressable key={label} onPress={() => { setSection(i); setPage('list'); }}
+                  onHoverIn={() => { setSection(i); setPage('section'); }}
                   style={{ padding: s(26), borderRadius: s(6),
                     backgroundColor: selected ? 'rgba(255,255,255,0.045)' : 'transparent' }}>
                   {selected && page === 'section' && <Border size={s(220)} spread={1.5} borderRadius={s(6)} />}
@@ -187,7 +192,11 @@ export function LinkedServicesScreen({ userId, steamId, onSteamLogin, onSteamLog
               );
             })}
           </View>
-          {login ? (
+          {deleting ? (
+            <DeleteUsersPanel s={s} activeId={userId} focused={page === 'list'}
+              onFocus={() => setPage('list')} onBack={() => setPage('section')}
+              onActiveDeleted={onActiveDeleted} />
+          ) : login ? (
             <View style={{ flex: 1 }}>
               {loginOptions.map((label, i) => (
                 <Pressable key={label} onPress={() => selectLogin(i)}
