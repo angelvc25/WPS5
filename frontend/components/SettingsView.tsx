@@ -1,3 +1,4 @@
+import { watchAudioConnections } from '@/services/audioDeviceService';
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { Language } from '@/i18n/translations';
@@ -7,6 +8,7 @@ import { Image } from 'expo-image';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
+  Pressable,
   Platform,
   ScrollView,
   StyleSheet,
@@ -142,6 +144,7 @@ export default function SettingsView({
   const [screenHistory, setScreenHistory] = useState<SettingsScreenType[]>([]);
 
   // Focus navigation state
+  useEffect(watchAudioConnections, []);
   const [mainFocusIndex, setMainFocusIndex] = useState(0);
   const [subFocusIndex, setSubFocusIndex] = useState(0);
   const [subColumnIndex, setSubColumnIndex] = useState(0); // columna dentro de la fila (para filas con 2 botones)
@@ -326,6 +329,8 @@ export default function SettingsView({
       setAccountsSection('services');
       setCurrentScreen(initialScreen);
       setScreenHistory([]);
+      mainOffset.current = 0;
+      setDisplayShortcut(false);
       setMainFocusIndex(0);
       setSubFocusIndex(0);
       setSubColumnIndex(0);
@@ -541,6 +546,40 @@ export default function SettingsView({
       setSubColumnIndex(0);
     }
   };
+
+  const menu = [
+    ['guide', t('settings.userGuide'), 'help-buoy-outline'],
+    ['accessibility', t('settings.accessibility'), 'accessibility'],
+    ['network', t('device.network'), 'globe-outline'],
+    ['users_and_accounts', t('settings.usersAndAccounts'), 'person-circle-outline'],
+    ['system', t('settings.system'), 'cube'],
+    ['storage', t('device.storage'), 'server'],
+    ['sound', t('system.sound'), 'volume-high'],
+    ['display', t('device.video'), 'tv-outline'],
+    ['platforms', t('settings.platforms'), 'layers'],
+    ['emulation', t('emu.title'), 'game-controller'],
+    ['themes', t('settings.themes'), 'color-palette'],
+    ['notifications', t('device.notifications'), 'notifications'],
+    ['captures', t('device.captures'), 'camera-outline'],
+  ] as const;
+  const mainList = useRef<ScrollView>(null);
+  const mainOffset = useRef(0);
+  const mainRows = useRef<any[]>([]);
+  const [displayShortcut, setDisplayShortcut] = useState(false);
+  const selectMain = (i: number) => {
+    const id = menu[i][0];
+    setDisplayShortcut(id === 'display');
+    if (id === 'notifications' || id === 'captures') {
+      navigateToScreen('accessibility');
+      setAccessibilityLeftIndex(id === 'notifications' ? 8 : 1);
+    } else navigateToScreen(id === 'display' ? 'system' : id);
+  };
+  useEffect(() => {
+    if (visible && currentScreen === 'main') mainList.current?.scrollTo({ y: mainOffset.current, animated: false });
+  }, [visible, currentScreen]);
+  useEffect(() => {
+    if (currentScreen === 'main') mainRows.current[mainFocusIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [currentScreen, mainFocusIndex, windowHeight]);
 
   const handleBack = () => {
     soundService.playBack?.();
@@ -883,7 +922,7 @@ export default function SettingsView({
       }
 
       // El perfil, los servicios vinculados y los temas gestionan su propio teclado.
-      if (currentScreen === 'profile' || currentScreen === 'profile_edit' || currentScreen === 'online_auth' || currentScreen === 'users_and_accounts' || currentScreen === 'themes' || currentScreen === 'system') return;
+      if (currentScreen === 'profile' || currentScreen === 'profile_edit' || currentScreen === 'online_auth' || currentScreen === 'users_and_accounts' || currentScreen === 'themes' || ['system', 'network', 'sound', 'storage'].includes(currentScreen)) return;
 
       if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
         if (!isInput) {
@@ -898,7 +937,7 @@ export default function SettingsView({
       if (currentScreen === 'main') {
         if (e.key === 'ArrowDown') {
           e.preventDefault();
-          setMainFocusIndex((prev) => Math.min(prev + 1, 6));
+          setMainFocusIndex((prev) => Math.min(prev + 1, menu.length - 1));
           soundService.playNavigation();
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
@@ -906,13 +945,7 @@ export default function SettingsView({
           soundService.playNavigation();
         } else if (e.key === 'Enter') {
           e.preventDefault();
-          if (mainFocusIndex === 0) navigateToScreen('guide');
-          else if (mainFocusIndex === 1) navigateToScreen('accessibility');
-          else if (mainFocusIndex === 2) navigateToScreen('users_and_accounts');
-          else if (mainFocusIndex === 3) navigateToScreen('platforms');
-          else if (mainFocusIndex === 4) navigateToScreen('emulation');
-          else if (mainFocusIndex === 5) navigateToScreen('themes');
-          else if (mainFocusIndex === 6) navigateToScreen('system');
+          if (!e.repeat) selectMain(mainFocusIndex);
         }
       } else if (currentScreen === 'platforms') {
         if (platformsFocusArea === 'left') {
@@ -1351,97 +1384,40 @@ export default function SettingsView({
   // ==========================================
 
 
-  const renderMainScreen = () => {
-    const mainMenuItems = [
-      {
-        id: 'guide',
-        title: t('settings.userGuideShort'),
-        icon: 'information-circle-outline' as const,
-        onPress: () => navigateToScreen('guide'),
-      },
-      {
-        id: 'accessibility',
-        title: t('settings.accessibility'),
-        icon: 'accessibility' as const,
-        onPress: () => navigateToScreen('accessibility'),
-      },
-      {
-        id: 'users_and_accounts',
-        title: t('settings.usersAndAccounts'),
-        icon: 'person-circle-outline' as const,
-        onPress: () => navigateToScreen('users_and_accounts'),
-      },
-      {
-        id: 'platforms',
-        title: t('settings.platforms'),
-        icon: 'layers-outline' as const,
-        onPress: () => navigateToScreen('platforms'),
-      },
-      {
-        id: 'emulation',
-        title: t('emu.title'),
-        icon: 'game-controller-outline' as const,
-        onPress: () => navigateToScreen('emulation'),
-      },
-      {
-        id: 'themes',
-        title: t('settings.themes'),
-        icon: 'color-palette-outline' as const,
-        onPress: () => navigateToScreen('themes'),
-      },
-      {
-        id: 'system',
-        title: t('settings.system'),
-        icon: 'cube-outline' as const,
-        onPress: () => navigateToScreen('system'),
-      },
-    ];
-
-    return (
-      <View style={styles.contentWrapper}>
-        <Text style={styles.mainHeaderTitle}>{t('settings.title')}</Text>
-
-        <View style={styles.elongatedListWrap}>
-          <View style={styles.psMenuList}>
-            {mainMenuItems.map((item, index) => {
-              const isFocused = mainFocusIndex === index;
-              return (
-                <TouchableOpacity
-                  key={item.id}
-                  style={[styles.psMenuRow, isFocused && styles.psMenuRowFocused]}
-                  activeOpacity={0.8}
-                  {...(Platform.OS === 'web' ? { onMouseEnter: () => setMainFocusIndex(index) } : {}) as any}
-                  onPress={item.onPress}
-                >
-                  {isFocused && (
-                    <SpinningBorderSearch size={s(180)} spread={1} borderRadius={0} />
-                  )}
-                  <View style={styles.psMenuRowLeft}>
-                    {item.id === 'users_and_accounts' && userAvatarUri ? (
-                      <Image
-                        source={resolveImageSource(userAvatarUri)}
-                        style={styles.mainMenuUserAvatar}
-                      />
-                    ) : (
-                      <Ionicons
-                        name={item.icon}
-                        size={s(26)}
-                        color="#FFFFFF"
-                        style={styles.mainMenuItemIcon}
-                      />
-                    )}
-                    <Text style={[styles.psMenuRowText, isFocused && styles.psMenuRowTextFocused]}>
-                      {item.title}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      </View>
-    );
-  };
+  const u = (n: number) => n * Math.min(windowWidth / 1920, windowHeight / 1080);
+  const renderMainScreen = () => (
+    <View style={{ flex: 1, marginTop: -s(56), marginHorizontal: -s(72), marginBottom: -s(60) }}>
+      <TouchableOpacity onPress={handleBack} accessibilityLabel={t('common.back')}
+        style={{ position: 'absolute', top: '6.8%', left: '5%' }}>
+        <Text style={{ fontFamily: 'SSTLight', color: '#dedde0', fontSize: u(44), lineHeight: u(60) }}>
+          {t('device.settings')}
+        </Text>
+      </TouchableOpacity>
+      <ScrollView ref={mainList} style={{ position: 'absolute', top: '16.5%', bottom: '1%', left: '15%', right: '15%' }}
+        contentContainerStyle={{ paddingHorizontal: u(12), paddingVertical: u(7), paddingBottom: u(78) }}
+        scrollEventThrottle={16} onScroll={event => { mainOffset.current = event.nativeEvent.contentOffset.y; }}>
+        {menu.map(([id, title, icon], i) => (
+          <Pressable key={id} ref={node => { mainRows.current[i] = node; }} accessibilityRole="button"
+            accessibilityState={{ selected: i === mainFocusIndex }}
+            onHoverIn={() => setMainFocusIndex(i)}
+            onPress={() => { setMainFocusIndex(i); selectMain(i); }}
+            style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: u(21), minHeight: u(98), gap: u(24) }}>
+            {mainFocusIndex === i && <SpinningBorderSettings size={u(240)} spread={u(2)} borderRadius={u(5)} />}
+            <View style={{ width: u(48), alignItems: 'center' }}>
+              {id === 'users_and_accounts' && userAvatarUri
+                ? <Image source={resolveImageSource(userAvatarUri)} style={{ width: u(48), height: u(48), borderRadius: u(24) }} />
+                : <Ionicons name={icon} size={u(41)} color="#dedde0" />}
+            </View>
+            <View style={{ flex: 1, minHeight: u(98), justifyContent: 'center',
+              borderBottomWidth: i === mainFocusIndex || i + 1 === mainFocusIndex || i === menu.length - 1 ? 0 : u(1.6),
+              borderColor: 'rgba(255,255,255,0.07)' }}>
+              <Text style={{ fontFamily: 'SSTLight', fontSize: u(30), lineHeight: u(40), color: '#dedde0' }}>{title}</Text>
+            </View>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  );
 
   // ==========================================
   // SCREEN: GUIDE (User's guide & Other info)
@@ -2806,8 +2782,10 @@ export default function SettingsView({
   // ── Perfil: ver UserProfileView.tsx ────────────────────────────────────
   // SCREEN: SYSTEM (Image 3 - Two Columns: Software, HDMI, Language, Date)
   // =========================================================================
-  const renderSystemScreen = () => (
+  const renderSystemScreen = (mode: 'system' | 'sound' | 'network' | 'storage') => (
     <SettingsSystemScreen
+      mode={mode}
+      initialSection={mode === 'system' && displayShortcut ? 1 : 0}
       visible={visible}
       updateUser={updateUser}
       persistLauncherBehavior={persistLauncherBehavior}
@@ -3021,7 +2999,7 @@ export default function SettingsView({
               onBack={handleBack}
             />
           )}
-          {currentScreen === 'system' && renderSystemScreen()}
+          {(currentScreen === 'system' || currentScreen === 'network' || currentScreen === 'sound' || currentScreen === 'storage') && renderSystemScreen(currentScreen)}
           {currentScreen === 'themes' && (
             <View style={styles.contentWrapper}>
               {/* ThemeSettingsView dibuja su propio encabezado y gestiona su navegación (menú → lista/preview, acento, audio). */}
@@ -3059,7 +3037,7 @@ export default function SettingsView({
 
 
         {/* Control Prompt Bar at Bottom */}
-        {currentScreen !== 'system' && (
+        {!['main', 'system', 'sound', 'storage', 'network'].includes(currentScreen) && (
           <View style={styles.bottomControlBarContainer}>
             <View style={[styles.bottomControlBar, {}]}>
               <PSIcon

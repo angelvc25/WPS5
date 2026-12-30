@@ -176,3 +176,41 @@ export async function setAudioOutputDevice(deviceId: string): Promise<AudioDevic
     };
   }
 }
+
+const autoKey = 'wps5_auto_audio_output';
+export function autoOutputEnabled() {
+  return typeof localStorage !== 'undefined' && localStorage.getItem(autoKey) === '1';
+}
+export function setAutoOutput(enabled: boolean) {
+  localStorage.setItem(autoKey, enabled ? '1' : '0');
+}
+
+// A change of default output can itself fire devicechange. Only react to
+// newly enumerated physical endpoints, never to default-role changes.
+export function watchAudioConnections() {
+  if (!getElectronAPI()?.setAudioOutputDevice || !navigator.mediaDevices) return;
+  let previous: Set<string> | undefined;
+  let generation = 0;
+  let timer: ReturnType<typeof setTimeout>;
+  async function refresh() {
+    const ticket = ++generation;
+    const result = await getAudioOutputDevices();
+    if (!result.success || ticket !== generation) return;
+    const added = result.devices.filter(device => previous && !previous.has(device.id));
+    previous = new Set(result.devices.map(device => device.id));
+    if (autoOutputEnabled() && added.length === 1 && !added[0].isDefault) {
+      await setAudioOutputDevice(added[0].id);
+    }
+  }
+  const changed = () => {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 500);
+  };
+  refresh();
+  navigator.mediaDevices.addEventListener('devicechange', changed);
+  return () => {
+    generation++;
+    clearTimeout(timer);
+    navigator.mediaDevices.removeEventListener('devicechange', changed);
+  };
+}

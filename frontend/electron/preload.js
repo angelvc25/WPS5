@@ -195,6 +195,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Info de displays / frecuencia de refresco (alto refresco) ───────────
   // Devuelve { displays, primaryRefreshRate, targetRefreshRate,
   // highRefreshMode, highRefreshApplied }.
+  networkStatus: () => ipcRenderer.invoke('wps-network-status'),
+  setInterfaceOnline: enabled => ipcRenderer.invoke('wps-interface-online', enabled),
+  openDeviceSettings: page => ipcRenderer.invoke('wps-device-settings', page),
   openDateTimeSettings: () => ipcRenderer.invoke('open-date-time-settings'),
   getDisplayInfo: () => ipcRenderer.invoke('get-display-info'),
   // Cambia el modo de alto refresco ('auto' | 'on' | 'off'). El switch de

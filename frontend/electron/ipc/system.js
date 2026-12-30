@@ -137,6 +137,48 @@ function registerSystemIpc(ctx) {
   });
 
   // ── Información de displays y frecuencia de refresco ──────────────────
+  ipcMain.handle('wps-device-settings', async (_, page) => {
+    if (process.platform !== 'win32' || !['network-status', 'sound', 'storagesense', 'privacy-microphone'].includes(page)) return false;
+    await shell.openExternal('ms-settings:' + page);
+    return true;
+  });
+
+  // Scope offline mode to requests from the launcher window. Keep local assets
+  // and the development server available so the setting can always be reversed.
+  const offline = new WeakSet();
+  const configured = new WeakSet();
+  ipcMain.handle('wps-interface-online', ({ sender }, enabled) => {
+    const ses = sender.session;
+    if (!configured.has(ses)) {
+      ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (request, done) => {
+        const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(request.url).hostname);
+        done({ cancel: !local && !!request.webContents && offline.has(request.webContents) });
+      });
+      configured.add(ses);
+    }
+    if (enabled) offline.delete(sender);
+    else offline.add(sender);
+    return !offline.has(sender);
+  });
+
+  ipcMain.handle('wps-network-status', async ({ sender }) => {
+    const enabled = !offline.has(sender);
+    if (process.platform !== 'win32') return { enabled };
+    const script = [
+      '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
+      '$p=Get-NetConnectionProfile | Sort-Object IPv4Connectivity -Descending | Select-Object -First 1',
+      'if ($p) { $ip=Get-NetIPConfiguration -InterfaceIndex $p.InterfaceIndex',
+      '[pscustomobject]@{name=$p.Name;adapter=$p.InterfaceAlias;address=$ip.IPv4Address.IPAddress | Select-Object -First 1;gateway=$ip.IPv4DefaultGateway.NextHop | Select-Object -First 1;internet=($p.IPv4Connectivity -eq "Internet" -or $p.IPv6Connectivity -eq "Internet")} | ConvertTo-Json -Compress }'
+    ].join('; ');
+    return new Promise(resolve => {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+        { windowsHide: true, timeout: 8000 }, (err, stdout) => {
+          try { resolve({ enabled, ...JSON.parse(stdout) }); }
+          catch { resolve({ enabled, internet: err ? undefined : false }); }
+        });
+    });
+  });
+
   ipcMain.handle('open-date-time-settings', async () => {
     if (process.platform !== 'win32') return false;
     await require('electron').shell.openExternal('ms-settings:dateandtime');

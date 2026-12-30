@@ -27,6 +27,9 @@ export type SettingsScreenType =
   | 'online_auth'
   | 'emulation'
   | 'themes'
+  | 'sound'
+  | 'storage'
+  | 'network'
   | 'system';
 
 export const OVERLAY_COMBO_OPTIONS = [
