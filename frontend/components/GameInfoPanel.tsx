@@ -467,9 +467,7 @@ export const GameInfoPanel = ({
                         fontWeight: '300',
                         letterSpacing: -0.5,
                         lineHeight: s(62),
-                        textShadowColor: 'rgba(0,0,0,0.7)',
-                        textShadowOffset: { width: 0, height: 2 },
-                        textShadowRadius: 8,
+                        textShadow: '0px 2px 8px rgba(0,0,0,0.7)',
                         maxWidth: s(600),
                       }} numberOfLines={2}>
                         {t('lastPlayed.continueHeading')}
@@ -532,9 +530,7 @@ export const GameInfoPanel = ({
                       letterSpacing: -0.5,
                       maxWidth: s(520),
                       marginBottom: s(55),
-                      textShadowColor: 'rgba(0,0,0,0.8)',
-                      textShadowOffset: { width: 0, height: 1 },
-                      textShadowRadius: 4,
+                      textShadow: '0px 1px 4px rgba(0,0,0,0.8)',
                     }}
                   >
                     {shortDescription}
@@ -1091,10 +1087,10 @@ export const GameInfoPanel = ({
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       <Image
                         source={require('@/assets/images/platino.png')}
+                        contentFit="contain"
                         style={{
                           width: s(28),
                           height: s(28),
-                          resizeMode: 'contain',
                         }}
                       />
                       <Text style={{ color: '#FFF', fontSize: s(14), fontFamily: 'SSTBold', marginTop: s(15) }}>
@@ -1105,10 +1101,10 @@ export const GameInfoPanel = ({
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       <Image
                         source={require('@/assets/images/oro.png')}
+                        contentFit="contain"
                         style={{
                           width: s(28),
                           height: s(28),
-                          resizeMode: 'contain',
                         }}
                       />
                       <Text style={{ color: '#FFF', fontSize: s(14), fontFamily: 'SSTBold', marginTop: s(15) }}>
@@ -1119,10 +1115,10 @@ export const GameInfoPanel = ({
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       <Image
                         source={require('@/assets/images/plata.png')}
+                        contentFit="contain"
                         style={{
                           width: s(28),
                           height: s(28),
-                          resizeMode: 'contain',
                         }}
                       />
                       <Text style={{ color: '#FFF', fontSize: s(14), fontFamily: 'SSTBold', marginTop: s(15) }}>
@@ -1133,10 +1129,10 @@ export const GameInfoPanel = ({
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       <Image
                         source={require('@/assets/images/bronce.png')}
+                        contentFit="contain"
                         style={{
                           width: s(28),
                           height: s(28),
-                          resizeMode: 'contain',
                         }}
                       />
                       <Text style={{ color: '#FFF', fontSize: s(14), fontFamily: 'SSTBold', marginTop: s(15) }}>
@@ -1386,10 +1382,10 @@ export const GameInfoPanel = ({
                   <View style={{ flexDirection: 'row', marginBottom: s(12), zIndex: 2 }}>
                     <Image
                       source={require('@/assets/images/amigos.png')}
+                      contentFit="contain"
                       style={{
                         width: s(35),
                         height: s(35),
-                        resizeMode: 'contain',
                       }}
                     />
                   </View>
@@ -1965,9 +1961,7 @@ const styles = StyleSheet.create({
     fontWeight: '300',
     letterSpacing: -0.5,
     marginBottom: 10,
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 6,
+    textShadow: '0px 2px 6px rgba(0,0,0,0.8)',
   },
   actionButtons: {
     flexDirection: 'row',

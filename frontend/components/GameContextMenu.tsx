@@ -481,13 +481,7 @@ const styles = StyleSheet.create({
     padding: 6,
     marginLeft: 15,
 
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 4,
-      height: 8,
-    },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
+    boxShadow: '4px 8px 12px rgba(0, 0, 0, 0.4)',
 
     width: BASE_MENU_WIDTH,
   },
@@ -518,9 +512,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(120,255,255,0.35)',
 
-    shadowColor: '#7cffff',
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
+    boxShadow: '0px 0px 8px rgba(124, 255, 255, 0.18)',
   },
 
   focusGlow: {

@@ -29,7 +29,9 @@ const INTRO_MAX_MS = 1500;
 const INTRO_STABLE_FRAMES = 8;
 
 const AFTER_PAINT_STABLE = 2;
-const AFTER_PAINT_MAX_MS = 1200;
+// Durante la navegación a 30 Hz nunca se cumplen los 25 ms de FRAME_BUDGET_MS.
+// No retener la transición del fondo más de unos pocos fotogramas.
+const AFTER_PAINT_MAX_MS = 85;
 
 /** Margen tras introReady: stagger (~250+600) + 700 ms de animación de entrada. */
 const INTRO_DONE_AFTER_MS = 1800;

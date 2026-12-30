@@ -1328,10 +1328,7 @@ const createStyles = (s: (px: number) => number) =>
       alignItems: 'center',
       paddingHorizontal: s(24),
       justifyContent: 'space-between',
-      shadowColor: '#38EF7D',
-      shadowOffset: { width: 0, height: -4 },
-      shadowOpacity: 0.2,
-      shadowRadius: 16,
+      boxShadow: '0px -4px 16px rgba(56, 239, 125, 0.2)',
     },
     playerBarLeft: {
       flexDirection: 'row',
@@ -1415,10 +1412,7 @@ const createStyles = (s: (px: number) => number) =>
       paddingHorizontal: s(18),
       paddingVertical: s(10),
       borderRadius: s(12),
-      shadowColor: '#38EF7D',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.1,
-      shadowRadius: 10,
+      boxShadow: '0px 4px 10px rgba(56, 239, 125, 0.1)',
     },
     playerApplyBtnText: {
       color: '#FFF',

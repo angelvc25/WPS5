@@ -1522,7 +1522,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
           if (focusIndex === 0) {
             if (item?.id === 'media_gallery') {
               onOpenMediaGallery?.();
-            } else if (isEpicGame(item as any) && !isEpicGameInstalled(item as any)) {
+            } else if (item && isEpicGame(item as any) && !isEpicGameInstalled(item as any)) {
               const installUrl = resolveEpicInstallPath(item as any);
               if (!installUrl) {
                 toastService.show(t('epic.notInstalledToast'));

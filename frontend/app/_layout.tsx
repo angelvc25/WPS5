@@ -1,3 +1,4 @@
+import { DesktopMotionConfig } from '@/components/DesktopMotionConfig';
 import { markLauncherRevealed, resetLauncherSettled } from '@/hooks/useLauncherSettled';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
@@ -15,8 +16,6 @@ import Animated, {
 } from 'react-native-reanimated';
 
 LogBox.ignoreLogs([
-  '"shadow*" style props are deprecated. Use "boxShadow".',
-  '"textShadow*" style props are deprecated. Use "textShadow".',
   'props.pointerEvents is deprecated. Use style.pointerEvents',
 ]);
 
@@ -24,11 +23,7 @@ if (Platform.OS === 'web' && typeof console !== 'undefined' && console.warn) {
   const _warn = console.warn;
   console.warn = (...args: any[]) => {
     const first = typeof args[0] === 'string' ? args[0] : '';
-    if (
-      first.includes('"shadow*" style props are deprecated') ||
-      first.includes('"textShadow*" style props are deprecated') ||
-      first.includes('props.pointerEvents is deprecated')
-    ) {
+    if (first.includes('props.pointerEvents is deprecated')) {
       return;
     }
     _warn.apply(console, args);
@@ -60,7 +55,6 @@ export const unstable_settings = {
 
 function checkIsOverlay() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
-  console.log('[DEBUG overlay]', (window as any).WPS5_OVERLAY, window.location.pathname, window.location.hash);
   if ((window as any).WPS5_OVERLAY === true) return true;
   const path = window.location.pathname || '';
   const hash = window.location.hash || '';
@@ -159,6 +153,7 @@ export default function RootLayout() {
 
   return (
     <LanguageProvider>
+      {Platform.OS === 'web' && <DesktopMotionConfig />}
       <ErrorBoundary fallbackTitle="Ha ocurrido un error en la interfaz">
         <RootLayoutInner />
       </ErrorBoundary>

@@ -506,10 +506,7 @@ const styles = StyleSheet.create({
   },
   iconWrapperActive: {
     backgroundColor: '#fff',
-    shadowColor: '#fff',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
-    shadowRadius: 10,
+    boxShadow: '0px 0px 10px rgba(255, 255, 255, 0.8)',
     transform: [{ scale: 1.15 }],
   },
   tooltip: {

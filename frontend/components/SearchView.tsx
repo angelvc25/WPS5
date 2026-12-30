@@ -787,7 +787,7 @@ const SearchView: React.FC<SearchViewProps> = ({
       borderColor: 'transparent',
     },
     subTileFocused: { borderColor: '#FFF', backgroundColor: 'rgba(255,255,255,0.1)' },
-    subIcon: { width: s(58), height: s(58), resizeMode: 'contain' },
+    subIcon: { width: s(58), height: s(58) },
     subTitle: { color: '#ffffffb6', fontSize: s(17), fontFamily: 'SSTLight' },
     emptyWrap: { paddingTop: s(40), alignItems: 'center' },
     emptyText: { color: 'rgba(255,255,255,0.4)', fontSize: s(15), fontFamily: 'SSTLight' },
@@ -1076,15 +1076,13 @@ const styles = StyleSheet.create({
     fontFamily: 'SSTLight',
     fontWeight: '200',
     lineHeight: 18,
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowRadius: 6,
+    textShadow: '0px 0px 6px rgba(0,0,0,0.8)',
   },
   resultSubtitle: {
     color: 'rgba(255, 255, 255, 1)',
     fontSize: 12,
     fontFamily: 'SSTMedium',
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowRadius: 4,
+    textShadow: '0px 0px 4px rgba(0,0,0,0.8)',
   },
 });
 

@@ -737,10 +737,7 @@ const styles = StyleSheet.create({
         minWidth: 220,
         borderWidth: 1,
         borderColor: 'rgba(255,255,255,0.12)',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.55,
-        shadowRadius: 22,
+        boxShadow: '0px 8px 22px rgba(0, 0, 0, 0.55)',
         zIndex: 50,
     } as any,
     gameMenuRow: {

@@ -1,6 +1,6 @@
 import React from 'react';
-import { useIntroReady, useLauncherSettled, useSplashDone } from '@/hooks/useLauncherSettled';
-import Animated, { useSharedValue, useAnimatedStyle, withTiming, Easing } from 'react-native-reanimated';
+import { useIntroReady, useSplashDone } from '@/hooks/useLauncherSettled';
+import { View } from 'react-native';
 
 function ensureCardCss() {
   if (typeof document === 'undefined' || document.getElementById('wps5-card-css')) return;
@@ -9,6 +9,13 @@ function ensureCardCss() {
   s.textContent = `@keyframes wps5CardIn {
     from { opacity: 0; transform: translateX(150px) scale(0.7); }
     to   { opacity: 1; transform: translateX(0) scale(1); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .wps5-card-focus {
+      transition-property: transform, margin-left, margin-right;
+      transition-duration: 280ms;
+      transition-timing-function: cubic-bezier(.25,.46,.45,.94);
+    }
   }`;
   document.head.appendChild(s);
 }
@@ -19,6 +26,7 @@ interface AnimatedCardWrapperProps {
   children: React.ReactNode;
   style?: any;
   entryIndex?: number;
+  syncedCard?: boolean;
 }
 
 export const AnimatedCardWrapper = React.memo(({
@@ -26,48 +34,41 @@ export const AnimatedCardWrapper = React.memo(({
   children,
   style,
   entryIndex = 0,
+  syncedCard = false,
 }: AnimatedCardWrapperProps) => {
-  const scale = useSharedValue(isActive ? 1.5 : 1);
-  const translateY = useSharedValue(isActive ? 17 : 0);
-  const marginH = useSharedValue(isActive ? 20 : 6);
-
   const splashDone = useSplashDone();
-  const settled = useLauncherSettled();
   const introReady = useIntroReady();
-  const settledRef = React.useRef(settled);
-  settledRef.current = settled;
+  // Una tarjeta añadida por la sincronización ya ocupa espacio en la fila.
+  // No repetir el retardo escalonado de la entrada en una fila visible.
+  const animateEntry = React.useRef(!syncedCard || !introReady);
   const wasWaitingForSplashRef = React.useRef(!splashDone);
 
-  React.useEffect(() => {
-    const cfg = { duration: 280, easing: Easing.out(Easing.quad) };
-    const to = (v: number) => (settledRef.current ? withTiming(v, cfg) : v);
-    scale.value = to(isActive ? 1.5 : 1);
-    translateY.value = to(isActive ? 17 : 0);
-    marginH.value = to(isActive ? 20 : 6);
-  }, [isActive]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }, { translateY: translateY.value }],
-    marginLeft: marginH.value,
-    marginRight: marginH.value,
+  // Chromium interpola el foco sin tres actualizaciones JS por fotograma.
+  const animStyle: React.CSSProperties = {
+    display: 'flex',
+    flexDirection: 'column',
+    transform: isActive ? 'scale(1.5) translateY(17px)' : 'scale(1) translateY(0px)',
+    marginLeft: isActive ? 20 : 6,
+    marginRight: isActive ? 20 : 6,
     overflow: isActive ? 'visible' : 'hidden',
     borderRadius: 20,
-  }));
+  };
 
   const delay = (wasWaitingForSplashRef.current ? 250 : 80) + Math.min(entryIndex, 10) * 60;
   const entryStyle: React.CSSProperties = {
     display: 'flex',
     flexDirection: 'column',
     opacity: introReady ? undefined : 0,
-    animation: introReady ? `wps5CardIn 700ms cubic-bezier(0.16,1,0.3,1) ${delay}ms both` : undefined,
+    animation: introReady && animateEntry.current
+      ? `wps5CardIn 700ms cubic-bezier(0.16,1,0.3,1) ${delay}ms both` : undefined,
   };
 
   return (
-    <Animated.View style={style}>
+    <View style={style}>
       <div style={entryStyle}>
-        <Animated.View style={animStyle}>{children}</Animated.View>
+        <div className="wps5-card-focus" style={animStyle}>{children}</div>
       </div>
-    </Animated.View>
+    </View>
   );
 });
 

@@ -121,8 +121,6 @@ export default function ConsoleNotification({
         };
     }, [autoDismiss, index, opacity, translateX, type, notification.data?.rarity]);
 
-    if (dismissed) return null;
-
     const animatedStyle = useAnimatedStyle(() => ({
         opacity: opacity.value,
         transform: [{ translateX: translateX.value }],
@@ -132,6 +130,8 @@ export default function ConsoleNotification({
         if (notification.onPress) notification.onPress();
         dismiss();
     }, [notification, dismiss]);
+
+    if (dismissed) return null;
 
     const hasImage = !!notification.icon;
 
@@ -222,10 +222,7 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         minHeight: 64,
         // Sombra tipo consola
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.45,
-        shadowRadius: 16,
+        boxShadow: '0px 8px 16px rgba(0, 0, 0, 0.45)',
         elevation: 8,
     },
     accentBar: {

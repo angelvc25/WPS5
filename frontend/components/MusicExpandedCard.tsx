@@ -351,10 +351,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: 'rgba(31, 32, 36, 1)',
     borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.6,
-    shadowRadius: 28,
+    boxShadow: '0px 16px 28px rgba(0, 0, 0, 0.6)',
     elevation: 20,
     overflow: 'hidden',
     flexDirection: 'column',

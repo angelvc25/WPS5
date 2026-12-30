@@ -1186,9 +1186,7 @@ export const createSettingsStyles = (s: ScaleFn) => StyleSheet.create({
     fontFamily: 'SSTBadge',
     fontSize: s(22),
     letterSpacing: 1,
-    textShadowColor: 'rgba(0,0,0,0.7)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
+    textShadow: '0px 1px 6px rgba(0,0,0,0.7)',
   },
   rightSectionTitle: {
     color: '#FFF',

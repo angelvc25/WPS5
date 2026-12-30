@@ -452,10 +452,7 @@ const panelStyles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'hidden',
     zIndex: 9999,
-    shadowColor: '#000',
-    shadowOffset: { width: 8, height: 8 },
-    shadowOpacity: 0.55,
-    shadowRadius: 24,
+    boxShadow: '8px 8px 24px rgba(0, 0, 0, 0.55)',
     elevation: 20,
   } as any,
   header: {

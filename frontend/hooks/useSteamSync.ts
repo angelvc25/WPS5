@@ -94,16 +94,37 @@ const isIgnoredSteamGame = (g: any): boolean =>
 
 const migrateCachedSteamGames = (parsed: any): ConsoleItem[] =>
   (Array.isArray(parsed) ? parsed : [])
-    .filter((g: any) => !isIgnoredSteamGame(g))
+    .filter((g: any) => g?.id && !isIgnoredSteamGame(g))
     .map((g: any) => ({
       ...g,
       image: migrateSteamArtUrl(g?.image),
     }));
 
+function readSteamCache(steamId?: string): ConsoleItem[] {
+  if (!steamId) return [];
+  try {
+    const raw = localStorage.getItem(`steam_games_${steamId}`);
+    return raw ? migrateCachedSteamGames(JSON.parse(raw)) : [];
+  } catch { return []; }
+}
+
+function readEpicCachedMap(): Map<string, ConsoleItem> {
+  const map = new Map<string, ConsoleItem>();
+  try {
+    const raw = localStorage.getItem('epic_games_cache');
+    const list = raw && JSON.parse(raw);
+    if (Array.isArray(list)) list.forEach(g => { if (g?.id) map.set(g.id, g); });
+  } catch { /* La base local puede recuperar una caché dañada. */ }
+  return map;
+}
+
 export function useSteamSync({ activeUser, games, t, language: _language, libraryTab, onEpicSynced }: UseSteamSyncParams): UseSteamSyncResult {
   // ── Steam ─────────────────────────────────────────────────────────────────
   const settled = useIntroDone();
-  const [steamGames, setSteamGames] = useState<ConsoleItem[]>([]);
+  // La primera fila debe existir antes de la entrada, incluso sin conexión.
+  const steamProfile = activeUser?.settings?.steamId;
+  const loadedProfile = useRef(steamProfile);
+  const [steamGames, setSteamGames] = useState(() => readSteamCache(steamProfile));
   const steamGamesRef = useRef<ConsoleItem[]>([]);
   steamGamesRef.current = steamGames;
 
@@ -111,7 +132,7 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
   const [loadingSteam, setLoadingSteam] = useState(false);
 
   // ── Epic ──────────────────────────────────────────────────────────────────
-  const [epicGames, setEpicGames] = useState<ConsoleItem[]>([]);
+  const [epicGames, setEpicGames] = useState(() => Array.from(readEpicCachedMap().values()));
   const epicGamesRef = useRef<ConsoleItem[]>([]);
   epicGamesRef.current = epicGames;
   const [loadingEpic, setLoadingEpic] = useState(false);
@@ -152,40 +173,17 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
 
   // ── Función pura: obtiene los juegos Steam efectivos (memoria o caché) ────
   const getEffectiveSteamGames = useCallback((steamId?: string): ConsoleItem[] => {
-    if (steamGamesRef.current.length > 0) return steamGamesRef.current;
     const sid = steamId ?? activeUser?.settings?.steamId;
-    if (sid) {
-      try {
-        const raw = localStorage.getItem(`steam_games_${sid}`);
-        if (raw) {
-          const parsed = migrateCachedSteamGames(JSON.parse(raw));
-          if (parsed.length > 0) return parsed;
-        }
-      } catch (e) { /* noop */ }
-    }
-    return [];
+    return sid === loadedProfile.current ? steamGamesRef.current : readSteamCache(sid);
   }, [activeUser?.settings?.steamId]);
 
   // ── Effect: cargar caché de Steam al montar o cambiar de usuario ──────────
   useEffect(() => {
-    if (!settled) return;
-    const steamId = activeUser?.settings?.steamId;
-    if (steamId) {
-      const cachedRaw = localStorage.getItem(`steam_games_${steamId}`);
-      if (cachedRaw) {
-        try {
-          const parsed = migrateCachedSteamGames(JSON.parse(cachedRaw));
-          if (parsed.length > 0) {
-            setSteamGames(parsed);
-          }
-        } catch (e) {
-          console.error('Error loading cached steam games:', e);
-        }
-      }
-    } else {
-      setSteamGames([]);
-    }
-  }, [settled, activeUser?.settings?.steamId]);
+    if (loadedProfile.current === steamProfile) return;
+    loadedProfile.current = steamProfile;
+    steamGamesRef.current = readSteamCache(steamProfile);
+    setSteamGames(steamGamesRef.current);
+  }, [steamProfile]);
 
   // ── Effect: refresco silencioso de playtimes en segundo plano ─────────────
   useEffect(() => {
@@ -227,7 +225,7 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
     }, 2500);
 
     return () => clearTimeout(refreshTimeout);
-  }, [activeUser?.settings?.steamId, steamGames.length]);
+  }, [settled, activeUser?.settings?.steamId, steamGames.length]);
 
   // ── Effect: carga inicial de installedSteamAppIds ─────────────────────────
   useEffect(() => {
@@ -346,18 +344,6 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
       return { uri: `local-file:///${trimmed.replace(/\\/g, '/')}` };
     }
     return val;
-  }, []);
-
-  const readEpicCachedMap = useCallback((): Map<string, ConsoleItem> => {
-    const map = new Map<string, ConsoleItem>();
-    try {
-      const cachedRaw = localStorage.getItem('epic_games_cache');
-      if (cachedRaw) {
-        const list: ConsoleItem[] = JSON.parse(cachedRaw);
-        if (Array.isArray(list)) list.forEach((g) => map.set(g.id, g));
-      }
-    } catch { /* noop */ }
-    return map;
   }, []);
 
   const formatEpicList = useCallback((gamesList: any[], cachedMap: Map<string, ConsoleItem>): ConsoleItem[] =>
@@ -486,19 +472,12 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
         return next;
       });
     }
-  }, [formatEpicList, readEpicCachedMap, t]);
+  }, [formatEpicList, t]);
 
   // Fase 1: carga instantánea desde caché/database.json + escucha de eventos de sincronización
   useEffect(() => {
-    if (!settled) return;
     if (Platform.OS !== 'web' || !(window as any).electronAPI?.getEpicInstalledGames) return;
     let cancelled = false;
-
-    const initialCached = Array.from(readEpicCachedMap().values());
-    if (initialCached.length > 0 && epicGamesRef.current.length === 0) {
-      setEpicGames(initialCached);
-      epicGamesRef.current = initialCached;
-    }
 
     fetchStoredEpicGames().then((stored) => {
       if (cancelled || stored.length === 0) return;
@@ -571,7 +550,7 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
       if (removeEpicUpdatedListener) removeEpicUpdatedListener();
       if (removeInstallCompletedListener) removeInstallCompletedListener();
     };
-  }, [settled, applyEpicGamesAndEnrichMissing, formatEpicList, readEpicCachedMap]);
+  }, [applyEpicGamesAndEnrichMissing, formatEpicList]);
 
   // Fase 2: auto-sincronización al iniciar DESPUÉS de que Steam termine para no saturar el launcher
   useEffect(() => {
@@ -792,7 +771,7 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
       } catch (e) { /* noop */ }
       setLoadingSteam(false);
     }).catch(() => setLoadingSteam(false));
-  }, [libraryTab, activeUser, steamGames.length, loadingSteam, games]);
+  }, [settled, libraryTab, activeUser, steamGames.length, loadingSteam, games]);
 
   // ── Effect: orphan installs (juegos instalados fuera de GetOwnedGames) ─────
   useEffect(() => {

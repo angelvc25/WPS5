@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
   promptLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: '600', marginLeft: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
   
   // PS Button Styles
-  psBtn: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 2 },
+  psBtn: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', boxShadow: '0px 2px 2px rgba(0, 0, 0, 0.3)' },
   psBtnText: { color: '#FFF', fontSize: 14, fontWeight: '900' },
   psShoulder: { backgroundColor: '#333', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4, borderWidth: 1, borderColor: '#555' },
   psShoulderText: { color: '#FFF', fontSize: 11, fontWeight: 'bold' },

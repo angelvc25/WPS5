@@ -1105,9 +1105,7 @@ const createStyles = (s: (px: number) => number) =>
       fontSize: s(14),
     },
     profileTextShadow: {
-      textShadowColor: 'rgba(0, 0, 0, 0.7)',
-      textShadowOffset: { width: 0, height: 1 },
-      textShadowRadius: 5,
+      textShadow: '0px 1px 5px rgba(0, 0, 0, 0.7)',
     },
 
     // ── Pestañas + acciones ──

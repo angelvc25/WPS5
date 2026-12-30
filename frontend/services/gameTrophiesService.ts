@@ -46,6 +46,7 @@ export interface GameTrophiesResult {
 /** Datos mínimos del juego necesarios para resolver sus trofeos. */
 export interface TrophyGameRef {
   id: string;
+  lastPlayed?: number;
   title?: string;
   platform?: string;
   path?: string | null;

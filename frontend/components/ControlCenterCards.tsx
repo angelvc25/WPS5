@@ -2081,10 +2081,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'visible',
     backgroundColor: '#0d1015',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 15,
+    boxShadow: '0px 10px 15px rgba(0, 0, 0, 0.5)',
     elevation: 10,
   },
   cardClip: {

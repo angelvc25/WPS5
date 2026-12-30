@@ -26,7 +26,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import Animated, { cancelAnimation, Easing, Extrapolation, FadeIn, FadeInDown, FadeOut, interpolate, measure, runOnJS, useAnimatedRef, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, Extrapolation, FadeIn, FadeOut, interpolate, measure, runOnJS, useAnimatedRef, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 
 // WPS5 UI Expansion Components
 import DeleteConfirmView from '@/components/DeleteConfirmView';
@@ -202,6 +202,21 @@ const HomeLightboxImage = React.memo(({
   );
 });
 HomeLightboxImage.displayName = 'HomeLightboxImage';
+
+// Animar el panel ya montado conserva el estado y los efectos de sus widgets.
+function WelcomePanel({ layout, children }: React.PropsWithChildren<{ layout: React.ComponentProps<typeof Animated.View>['style'] }>) {
+  const ready = useAnimClockReady();
+  const progress = useSharedValue(0);
+  useEffect(() => {
+    progress.value = ready ? withDelay(150, withTiming(1, { duration: 500 })) : 0;
+    return () => cancelAnimation(progress);
+  }, [ready, progress]);
+  const entry = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateY: 25 * (1 - progress.value) }],
+  }));
+  return <Animated.View style={[styles.welcomePanel, layout, entry]}>{children}</Animated.View>;
+}
 
 export default function ConsoleHome() {
   const { activeUser, changeUser, updateUser } = useUser();
@@ -732,6 +747,12 @@ export default function ConsoleHome() {
   const [inputMode, setInputMode] = useState<'keyboard' | 'gamepad'>('keyboard');
   const mountTimeRef = useRef(Date.now());
 
+  // Logros también puede abrirse antes de terminar la sincronización de las tiendas.
+  // TrophiesView elimina duplicados por id y conserva la primera ficha válida.
+  const trophyGames = useMemo(() => isTrophiesVisible
+    ? [...searchableLibraryGames, ...games]
+    : [], [isTrophiesVisible, searchableLibraryGames, games]);
+
   // --- Datos derivados de storeOffers que necesita useFocusNavigation -------
   const storeDeals = useMemo(() => storeOffers.filter(o => o.type === 'offer'), [storeOffers]);
   const storeUpcoming = useMemo(() => storeOffers.filter(o => o.type === 'release'), [storeOffers]);
@@ -1222,7 +1243,7 @@ export default function ConsoleHome() {
     transform: [{ translateY: interpolate(presentationAnim.value, [0, 1], [0, 100]) }],
   }));
   const presentationToolbarStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(presentationAnim.value, [0, 1], [topBarMiniStyle.opacity, 0]),
+    opacity: Math.max(gamePanelFocusAnim.value, welcomeWidgetsFocusAnim.value) * (1 - presentationAnim.value),
     transform: [{ translateY: interpolate(presentationAnim.value, [0, 1], [0, -40]) }],
   }));
 
@@ -2090,9 +2111,7 @@ export default function ConsoleHome() {
         if (startedAt) {
           const elapsedMinutes = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
 
-          // El item pudo haber sido excluido de "games" por loadApps() al
-          // convertirse en el �ltimo jugado (ver l�gica de gamesWithoutLastPlayed),
-          // por eso tambi�n buscamos en steamGames y en lastPlayedGame.
+          // Las tiendas pueden tener juegos sin registro local en games.json.
           const trackedItem =
             games.find(item => item.id === id) ||
             steamGames.find(item => item.id === id) ||
@@ -2576,7 +2595,6 @@ export default function ConsoleHome() {
   // launcher se asiente, los cambios de fondo se aplican sin animar.
   // Estado compartido con el carrusel y las tarjetas (hooks/useLauncherSettled).
   const launcherSettled = useLauncherSettled();
-  const animClockReady = useAnimClockReady();
   const introReady = useIntroReady();
   const bgAnimReadyRef = useRef(introReady);
   bgAnimReadyRef.current = introReady;
@@ -3081,17 +3099,17 @@ export default function ConsoleHome() {
           {focusArea === 'library_grid' ? (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Image source={require('@/assets/images/Libreria.jpeg')} style={{ width: 60, height: 60, borderRadius: 8, marginRight: 12, opacity: 0 }} />
-              <Text style={{ color: '#FFF', fontSize: 25, fontWeight: '200', textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 4 }}>{t('library.title')}</Text>
+              <Text style={{ color: '#FFF', fontSize: 25, fontWeight: '200', textShadow: '0px 0px 4px rgba(0,0,0,0.5)' }}>{t('library.title')}</Text>
             </View>
           ) : (focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar') ? (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Image source={currentData[activeIndex]?.image} style={{ width: 60, height: 60, borderRadius: 8, marginRight: 12, opacity: 0 }} contentFit="cover" />
-              <Text style={{ color: '#FFF', fontSize: 25, fontWeight: '200', textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 4 }}>{t('home.welcome')}</Text>
+              <Text style={{ color: '#FFF', fontSize: 25, fontWeight: '200', textShadow: '0px 0px 4px rgba(0,0,0,0.5)' }}>{t('home.welcome')}</Text>
             </View>
           ) : (canPlay && activeItem && (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Image source={activeItem.isLastPlayed ? (lastPlayedGame?.image ?? activeItem.image) : activeItem.image} style={{ width: 60, height: 60, borderRadius: 8, marginRight: 12, opacity: 0 }} />
-              <Text style={{ color: '#FFF', fontSize: 25, fontWeight: '200', textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 4 }}>{displayTitle}</Text>
+              <Text style={{ color: '#FFF', fontSize: 25, fontWeight: '200', textShadow: '0px 0px 4px rgba(0,0,0,0.5)' }}>{displayTitle}</Text>
             </View>
           ))}
         </Animated.View>
@@ -3139,7 +3157,7 @@ export default function ConsoleHome() {
                     ) : (
                       <Image
                         source={item.icon}
-                        style={{ width: 30, height: 30, resizeMode: 'contain' }}
+                        contentFit="contain" style={{ width: 30, height: 30 }}
                         tintColor={focusArea === 'welcome_toolbar' && toolbarFocusIndex === idx ? '#000' : '#FFF'}
                       />
                     )}
@@ -3195,10 +3213,10 @@ export default function ConsoleHome() {
                 {/* <Ionicons name="search" size={22} color="rgba(255,255,255,0.85)" /> */}
                 <Image
                   source={require('@/assets/images/PS5_SearchIcon.png')}
+                  contentFit="contain"
                   style={{
                     width: 24,
                     height: 24,
-                    resizeMode: 'contain',
                   }}
                   tintColor={
                     focusArea === 'header_avatar' && focusIndex === 0
@@ -3219,10 +3237,10 @@ export default function ConsoleHome() {
                 {/* <Ionicons name="settings-sharp" size={30} color="#fff" /> */}
                 <Image
                   source={require('@/assets/images/settings.png')}
+                  contentFit="contain"
                   style={{
                     width: 24,
                     height: 24,
-                    resizeMode: 'contain',
                   }}
                   tintColor={
                     focusArea === 'header_avatar' && focusIndex === 1
@@ -3257,10 +3275,10 @@ export default function ConsoleHome() {
                       {/* <Ionicons name="person" size={18} color="#FFF" /> */}
                       <Image
                         source={require('@/assets/images/ProfilePicture.png')}
+                        contentFit="contain"
                         style={{
                           width: 35,
                           height: 35,
-                          resizeMode: 'contain',
                         }}
                       />
                     </View>
@@ -3385,11 +3403,7 @@ export default function ConsoleHome() {
           {!isLibraryFocused && uiReady && (
             activeItem?.id === '1' ? (
               !launcherSettled ? null : (
-                <Animated.View
-                  key={animClockReady ? 'welcome-intro' : 'welcome-pre'}
-                  style={[styles.welcomePanel, welcomePanelLayout, !animClockReady && { opacity: 0 }]}
-                  entering={animClockReady ? FadeInDown.duration(500).delay(150) : undefined}
-                >
+                <WelcomePanel layout={welcomePanelLayout}>
                   <Animated.View style={[gameInfoPanelStyle, presentationWidgetsStyle]}>
                     <Animated.View style={widgetContainerStyle}>
                       <WelcomeWidgets
@@ -3423,7 +3437,7 @@ export default function ConsoleHome() {
                       />
                     </Animated.View>
                   </Animated.View>
-                </Animated.View>
+                </WelcomePanel>
               )
             ) : activeItem?.id === '5' ? (
               <StoreFrontPanel
@@ -3602,7 +3616,7 @@ export default function ConsoleHome() {
         inputMode={inputMode}
         gamepadConnected={gamepadInfo.connected}
         initialItem={trophiesItem}
-        libraryGames={games}
+        libraryGames={trophyGames}
       />
 
       <RandomSelectorView

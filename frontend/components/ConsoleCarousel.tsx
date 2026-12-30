@@ -39,23 +39,18 @@ interface ConsoleCarouselProps {
   isLaunching?: boolean;
 }
 
-// Las portadas de Steam son URLs remotas (steamcdn / steamgriddb) mientras que
-// el resto de tarjetas usan require() locales. Sin cachePolicy ni recyclingKey,
-// expo-image re-resuelve la imagen remota en cada render y aplica su fundido
-// por defecto, lo que se percibe como un tirón justo durante la animación de
-// scale. Con caché en memoria/disco + recycling por id + sin transición, la
-// textura ya está lista cuando arranca el scale. Se memoiza para que los
-// re-renders del padre (p. ej. polls de descarga) no toquen la imagen si su
-// source no cambió: todas las props son primitivas para que React.memo sea
-// efectivo.
+// Conservar la imagen montada durante los cambios de foco. Las portadas de
+// tienda aparecen con un fundido sobre el título cuando termina la descarga.
 const CarouselCardImage = React.memo(function CarouselCardImage({
   source,
   itemId,
+  storeTitle,
   size,
   isActive,
 }: {
   source: any;
   itemId: string;
+  storeTitle?: string;
   size: number;
   isActive: boolean;
 }) {
@@ -67,6 +62,25 @@ const CarouselCardImage = React.memo(function CarouselCardImage({
     () => [styles.card, isActive && styles.cardActive, { width: size, height: size }],
     [isActive, size]
   );
+  if (storeTitle) {
+    // El título ocupa el mismo espacio que la portada, incluso sin conexión.
+    return (
+      <View style={[style, styles.storeCover]}>
+        <Text style={styles.storeCoverTitle} numberOfLines={3}>{storeTitle}</Text>
+        {normalizedSource && (
+          <Image
+            source={normalizedSource}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={itemId}
+            transition={180}
+            priority="high"
+          />
+        )}
+      </View>
+    );
+  }
   return (
     <Image
       source={normalizedSource}
@@ -252,7 +266,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
             width: '100%',
             height: '100%',
           }}
-          resizeMode="cover"
+          contentFit="cover"
         />
       </BlurView>
     );
@@ -349,7 +363,9 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
       </AnimatedCardWrapper>
     );
   } else {
-    const imgSource = item.isLastPlayed ? (lastPlayedGame?.image ?? item.image) : item.image;
+    const game = item.isLastPlayed && lastPlayedGame ? lastPlayedGame : item;
+    const storeGame = /^(steam|epic)_/.test(game.id);
+    const imgSource = game.image ?? (storeGame ? null : item.image);
     const itemAppId = getSteamAppId(item as any);
     const download = itemAppId ? downloadsByAppId?.get(itemAppId) : undefined;
     const showMiniProgress = !!download && !isActive;
@@ -358,7 +374,8 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
       <View>
         <CarouselCardImage
           source={imgSource}
-          itemId={String(item.id)}
+          itemId={String(game.id)}
+          storeTitle={storeGame ? (game.title || game.id) : undefined}
           size={CARD_SIZE}
           isActive={isActive}
         />
@@ -371,7 +388,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     );
 
     cardContent = (
-      <AnimatedCardWrapper key={`${item.id}-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index}>
+      <AnimatedCardWrapper key={`${item.id}-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index} syncedCard={storeGame && carouselKey === 0}>
         <TouchableOpacity onPress={() => handleAppPress(index, item)} activeOpacity={0.9}>
           <Animated.View style={isActive ? activeImageStyle : inactiveImageStyle}>
             {cardImage}
@@ -729,13 +746,21 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: 'rgba(255, 255, 255, 0)',
   },
+  storeCover: {
+    overflow: 'hidden',
+    backgroundColor: '#172438',
+    justifyContent: 'center',
+  },
+  storeCoverTitle: {
+    color: '#e0e8f4',
+    fontSize: 14,
+    textAlign: 'center',
+    paddingHorizontal: 8,
+  },
   cardActive: {
     borderWidth: 3.5,
     borderColor: 'rgba(255, 255, 255, 0)',
-    shadowColor: 'rgba(255, 255, 255, 0)',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
+    boxShadow: '0px 0px 12px rgba(255, 255, 255, 0)',
     marginLeft: 12,
     marginRight: 12,
   } as any,
@@ -853,8 +878,7 @@ const styles = StyleSheet.create({
     fontFamily: 'SSTLight',
     fontSize: 30,
     fontWeight: '300',
-    textShadowColor: 'rgba(0,0,0,0.5)',
-    textShadowRadius: 2,
+    textShadow: '0px 0px 2px rgba(0,0,0,0.5)',
     whiteSpace: 'nowrap',
   } as any,
   mediaEmptyContainer: {

@@ -80,10 +80,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     maxWidth: 520,
     width: '100%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.5,
-    shadowRadius: 24,
+    boxShadow: '0px 12px 24px rgba(0, 0, 0, 0.5)',
   },
   iconCircle: {
     width: 80,

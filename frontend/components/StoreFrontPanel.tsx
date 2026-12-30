@@ -599,9 +599,7 @@ const styles = StyleSheet.create({
     //borderColor: '#cececeff',
     //transform: [{ scale: 1.02 }],
     //shadowColor: '#FFFFFF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
+    boxShadow: '0px 4px 10px rgba(0, 0, 0, 0.35)',
     //elevation: 5,
   } as any,
   cardImage: {
@@ -673,9 +671,7 @@ const styles = StyleSheet.create({
     fontFamily: 'SSTBold',
     fontWeight: '700',
     letterSpacing: 0.5,
-    textShadowColor: 'rgba(0,0,0,0.85)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
+    textShadow: '0px 2px 8px rgba(0,0,0,0.85)',
   },
 });
 

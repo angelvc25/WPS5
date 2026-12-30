@@ -2012,9 +2012,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontFamily: 'SSTLight',
     //paddingHorizontal: 16,
-    textShadowColor: 'rgba(0,0,0,0.85)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
+    textShadow: '0px 2px 8px rgba(0,0,0,0.85)',
 
     // importante para que el texto pueda deslizarse
     minWidth: '140%',
@@ -2030,9 +2028,7 @@ const styles = StyleSheet.create({
     fontFamily: 'SSTLight',
     paddingHorizontal: 10,
 
-    textShadowColor: 'rgba(0,0,0,0.85)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
+    textShadow: '0px 2px 8px rgba(0,0,0,0.85)',
   },
   gameTitleCentered: {
     color: '#FFF',
@@ -2041,9 +2037,7 @@ const styles = StyleSheet.create({
     //paddingHorizontal: 16,
     textAlign: 'left',
 
-    textShadowColor: 'rgba(0,0,0,0.85)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
+    textShadow: '0px 2px 8px rgba(0,0,0,0.85)',
   },
   gameInfoContainer: {
     width: '100%',

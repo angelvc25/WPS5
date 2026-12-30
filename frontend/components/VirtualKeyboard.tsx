@@ -254,13 +254,13 @@ const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
           toValue: 0,
           duration: 280,
           easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
         }),
         RNAnimated.timing(opacityAnim, {
           toValue: 1,
           duration: 240,
           easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
         }),
       ]).start();
     } else {
@@ -269,13 +269,13 @@ const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
           toValue: 400,
           duration: 220,
           easing: Easing.in(Easing.cubic),
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
         }),
         RNAnimated.timing(opacityAnim, {
           toValue: 0,
           duration: 180,
           easing: Easing.in(Easing.quad),
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
         }),
       ]).start();
     }
@@ -667,8 +667,8 @@ const BlinkingCursor: React.FC<{ height: number }> = ({ height }) => {
   useEffect(() => {
     const anim = RNAnimated.loop(
       RNAnimated.sequence([
-        RNAnimated.timing(opacity, { toValue: 0, duration: 500, useNativeDriver: true }),
-        RNAnimated.timing(opacity, { toValue: 1, duration: 500, useNativeDriver: true }),
+        RNAnimated.timing(opacity, { toValue: 0, duration: 500, useNativeDriver: Platform.OS !== 'web' }),
+        RNAnimated.timing(opacity, { toValue: 1, duration: 500, useNativeDriver: Platform.OS !== 'web' }),
       ])
     );
     anim.start();
@@ -707,10 +707,7 @@ const styles = StyleSheet.create({
         boxShadow: '0 -20px 80px rgba(0,0,0,0.85)',
       } as any)
       : {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -10 },
-        shadowOpacity: 0.8,
-        shadowRadius: 32,
+        boxShadow: '0px -10px 32px rgba(0, 0, 0, 0.8)',
       }),
   },
 

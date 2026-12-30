@@ -12,7 +12,6 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
     position: 'absolute',
     width: '100%',
     height: '100%',
-    resizeMode: 'cover',
     opacity: 0.6
   },
   detailOverlay: {
@@ -189,19 +188,14 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
   detailLogo: {
     width: s(450),
     height: s(220),
-    resizeMode: 'contain'
   },
   detailCover: {
     width: s(320),
     height: s(190),
     borderRadius: s(18),
-    resizeMode: 'cover',
     borderWidth: 3,
     borderColor: 'rgba(255,255,255,0.2)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 15,
+    boxShadow: '0px 10px 15px rgba(0, 0, 0, 0.5)',
   },
   detailRight: {
     width: '40%', // Fixed width usually better, but let's make it responsive
@@ -267,10 +261,7 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
     paddingVertical: s(15),
     borderRadius: s(14),
     marginRight: s(12),
-    shadowColor: '#00BD10',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
+    boxShadow: '0px 6px 12px rgba(0, 189, 16, 0.3)',
   },
   playButtonText: {
     color: '#FFF',
@@ -309,13 +300,10 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     marginTop: s(10),
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
+    boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.3)',
   },
   videoWrapper: { width: '100%', height: '100%' },
-  detailScreenshot: { width: '100%', height: '100%', resizeMode: 'cover' },
+  detailScreenshot: { width: '100%', height: '100%' },
 
   // Modal styles
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
@@ -336,7 +324,7 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
   syncRow: { flexDirection: 'row', gap: 10, marginBottom: 20 },
   syncBtnCompact: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFD700', paddingVertical: 12, paddingHorizontal: 10, borderRadius: 10 },
   syncBtnTextCompact: { color: '#000', fontFamily: 'SSTBold', marginLeft: 6, fontSize: 12 },
-  syncBtnUnified: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#00FFFF', paddingVertical: 15, paddingHorizontal: 15, borderRadius: 12, shadowColor: '#00FFFF', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.3, shadowRadius: 10 },
+  syncBtnUnified: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#00FFFF', paddingVertical: 15, paddingHorizontal: 15, borderRadius: 12, boxShadow: '0px 0px 10px rgba(0, 255, 255, 0.3)' },
   artGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 },
   artFileBtn: { width: '47%', backgroundColor: 'rgba(255, 255, 255, 0.04)', padding: 16, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
   artFileBtnTitle: { color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 6 },
@@ -392,9 +380,7 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
     marginTop: s(25),
     letterSpacing: 6,
     textTransform: 'uppercase',
-    textShadowColor: 'rgba(0, 255, 255, 0.6)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 20,
+    textShadow: '0px 0px 20px rgba(0, 255, 255, 0.6)',
   },
 
   // === NEW FULL SCREEN EDIT VIEW ===
@@ -449,9 +435,7 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
   },
   editTabFocused: {
     borderColor: '#FFFFFF',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
+    boxShadow: '0px 0px 10px rgba(0, 0, 0, 0.3)',
     borderRadius: s(5),
   },
   editTabText: {
@@ -890,10 +874,7 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
     backgroundColor: '#FFFFFF',
     top: s(-5),
     marginLeft: s(-7),
-    shadowColor: '#FFF',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
+    boxShadow: '0px 0px 6px rgba(255, 255, 255, 0.4)',
   } as any,
 
   // Asset grid
@@ -912,10 +893,7 @@ export const createGameDetailStyles = (s: ScaleFn) => StyleSheet.create({
   } as any,
   assetCardFocused: {
     borderColor: '#FFFFFF',
-    shadowColor: '#FFF',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
+    boxShadow: '0px 0px 12px rgba(255, 255, 255, 0.4)',
   } as any,
   assetCardSelected: {
     borderColor: '#4CD964',

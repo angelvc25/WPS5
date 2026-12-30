@@ -1271,7 +1271,7 @@ function createWindow() {
     } catch (_) { }
     if (mainWindow && !mainWindow.isDestroyed()) {
       try {
-        mainWindow.webContents.session.clearCache().catch(() => { });
+        // Conservar la caché HTTP de portadas al minimizar el launcher.
         mainWindow.webContents.executeJavaScript(`
           if (typeof window.gc === 'function') {
             try { window.gc(); } catch (_) {}
@@ -1281,7 +1281,7 @@ function createWindow() {
     }
   };
 
-  // Liberar memoria V8 y caché cuando la ventana se oculta (ej. al lanzar un juego) o minimiza
+  // Liberar memoria V8 cuando la ventana se oculta o minimiza.
   mainWindow.on('hide', () => {
     purgeLauncherMemory();
   });
@@ -2006,12 +2006,11 @@ function suspendLauncherForGame(sourceLabel = 'Steam') {
   // 3. Pausar timers y polling de fondo (MediaSessions, progreso de descargas)
   pauseBackgroundTasksForGame();
 
-  // 4. Liberar memoria heap de Node / V8 y purgar cachés del renderer
+  // 4. Liberar memoria heap sin borrar la caché HTTP de portadas.
   try {
     if (typeof global.gc === 'function') global.gc();
   } catch (_) { }
   try {
-    mainWindow.webContents.session.clearCache().catch(() => { });
     mainWindow.webContents.executeJavaScript(`
       if (typeof window.gc === 'function') {
         try { window.gc(); } catch (_) {}

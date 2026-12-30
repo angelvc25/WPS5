@@ -34,9 +34,7 @@ const FavoriteItem: React.FC<{
         transform: [{ scale: scale.value }],
         borderColor: isActive ? '#FF2D55' : 'rgba(255,255,255,0.1)',
         borderWidth: isActive ? 4 : 2,
-        shadowOpacity: isActive ? 0.8 : 0.4,
-        shadowRadius: isActive ? 25 : 10,
-        shadowColor: isActive ? '#FF2D55' : '#000',
+        boxShadow: isActive ? '0px 0px 25px rgba(255,45,85,0.8)' : '0px 0px 10px rgba(0,0,0,0.4)',
     }));
 
     return (
@@ -278,10 +276,7 @@ const styles = StyleSheet.create({
   heroWrapper: { 
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 15,
+    boxShadow: '0px 10px 15px rgba(0, 0, 0, 0.5)',
   },
   heroCard: { 
     width: '100%', 
@@ -325,9 +320,7 @@ const styles = StyleSheet.create({
     marginTop: 20,
     letterSpacing: 4,
     textTransform: 'uppercase',
-    textShadowColor: 'rgba(0, 255, 255, 0.5)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 10,
+    textShadow: '0px 0px 10px rgba(0, 255, 255, 0.5)',
   },
 });
 

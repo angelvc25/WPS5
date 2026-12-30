@@ -1,4 +1,5 @@
 import { useTranslation } from '@/contexts/LanguageContext';
+import { useIntroDone } from '@/hooks/useLauncherSettled';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -172,9 +173,7 @@ const moveArrowStyles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '900',
-    textShadowColor: 'rgba(0,0,0,0.9)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
+    textShadow: '0px 1px 4px rgba(0,0,0,0.9)',
   },
 });
 
@@ -247,6 +246,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
     }
   }, [focusIndex, focusedColumn, focusArea, windowWidth, windowHeight]);
 
+  const introDone = useIntroDone();
   const [realNews, setRealNews] = useState<SteamNewsItem[]>([]);
   // Usa las ofertas externas pasadas desde index.tsx (que ya respetan storeSource del usuario).
   // Si no vienen externas (backward compat), carga PS5 Store como fallback.
@@ -290,6 +290,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
   >([]);
 
   useEffect(() => {
+    if (!introDone) return;
     const api = Platform.OS === 'web' ? (window as any)?.electronAPI : null;
     if (!api?.getPsBatteries) return;
     let cancelled = false;
@@ -300,7 +301,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
     load();
     const timer = setInterval(load, 30000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, []);
+  }, [introDone]);
 
   // Si el escaneo no ve nada pero el hook sí, se usa el del hook como mando 1.
   // El mando activo (el que lee el hook, identificado por gamepadInfo.name === g.id) va primero.
@@ -346,29 +347,31 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
 
 
   useEffect(() => {
+    if (!introDone) return;
     fetchSteamNewsByName('Helldivers 2', language).then(data => {
       if (data && data.length > 0) {
         setRealNews(data.slice(0, 3));
       }
     });
-  }, [language]);
+  }, [introDone, language]);
 
   // Solo carga internamente si no vienen ofertas externas (fallback para uso sin index.tsx)
   useEffect(() => {
-    if (externalStoreOffers && externalStoreOffers.length > 0) return;
+    if (!introDone || externalStoreOffers?.length) return;
     const loader = storeSource === 'steam' ? fetchSteamStoreOffers() : fetchStoreOffers();
     loader.then(data => {
       if (data && data.length > 0) {
         setInternalStoreOffers(data);
       }
     });
-  }, [externalStoreOffers, storeSource]);
+  }, [introDone, externalStoreOffers, storeSource]);
 
   // --- Trofeos de la cuenta con sesión iniciada ---
   const [userTrophies, setUserTrophies] = useState<TrophyGameSummary[]>([]);
   const [trophiesLoading, setTrophiesLoading] = useState(false);
 
   useEffect(() => {
+    if (!introDone) return;
     let cancelled = false;
     const loadTrophies = async () => {
       setTrophiesLoading(true);
@@ -401,7 +404,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
       cancelled = true;
       unsubscribe();
     };
-  }, [activeUser?.id]);
+  }, [introDone, activeUser?.id]);
 
   const trophyTotals = useMemo(() => {
     const acc = { total: 0, unlocked: 0, platinum: 0, gold: 0, silver: 0, bronze: 0 };
@@ -430,6 +433,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
   const FRIENDS_REFRESH_MS = 30000; // refresca cada 30s para no saturar memoria/red
 
   useEffect(() => {
+    if (!introDone) return;
     if (!steamId) {
       setFriends([]);
       globalFriendsGameCache.clear();
@@ -493,7 +497,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
       cancelled = true;
       clearInterval(interval);
     };
-  }, [steamId]);
+  }, [introDone, steamId]);
 
   const topFriend = friends[0] || null;
   const onlineFriendsCount = friends.filter(f => f.personastate > 0 || f.gameextrainfo).length;
@@ -747,7 +751,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
       <View key={`trophies-${getSize('trophies')}`} style={[{ flex: 1, zIndex: 10, position: 'relative' }, expandedIn]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <Image source={require('@/assets/images/logo-trophy.png')} style={{ width: 20, height: 20, resizeMode: 'contain' }} />
+            <Image source={require('@/assets/images/logo-trophy.png')} contentFit="contain" style={{ width: 20, height: 20 }} />
             <Text style={styles.widgetTitle}>{t('widgets.trophies')}</Text>
           </View>
           <Text style={styles.widgetBadge}>Total: {trophyTotals.unlocked}</Text>
@@ -757,7 +761,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' }}>
           {items.map((it, i) => (
             <View key={i} style={{ alignItems: 'center', gap: 6 }}>
-              <Image source={it.img} style={{ width: s(46), height: s(46), resizeMode: 'contain' }} />
+              <Image source={it.img} contentFit="contain" style={{ width: s(46), height: s(46) }} />
               <Text style={{ color: '#FFF', fontSize: s(17), fontFamily: 'SSTBold' }}>{it.n}</Text>
             </View>
           ))}
@@ -789,9 +793,9 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
       <View key={`store-${getSize('store')}`} style={[{ flex: 1, justifyContent: 'space-between', zIndex: 10, position: 'relative' }, expandedIn]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           {storeSource === 'steam' ? (
-            <Image source={require('@/assets/images/SteamStore.png')} style={{ width: 18, height: 18, resizeMode: 'contain' }} />
+            <Image source={require('@/assets/images/SteamStore.png')} contentFit="contain" style={{ width: 18, height: 18 }} />
           ) : (
-            <Image source={require('@/assets/images/PlaystationStore_copi.png')} style={{ width: 18, height: 18, resizeMode: 'cover' }} />
+            <Image source={require('@/assets/images/PlaystationStore_copi.png')} contentFit="cover" style={{ width: 18, height: 18 }} />
           )}
           <Text style={styles.widgetTitle}>{storeSource === 'steam' ? 'Steam Store' : t('widgets.store')}</Text>
         </View>
@@ -1047,7 +1051,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
 
     const header = (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-        <Image source={require('@/assets/images/amigos.png')} style={{ width: 30, height: 30, borderRadius: 5, resizeMode: 'contain' }} />
+        <Image source={require('@/assets/images/amigos.png')} contentFit="contain" style={{ width: 30, height: 30, borderRadius: 5 }} />
         <Text style={styles.widgetTitle}>{t('widgets.friends')}</Text>
         {onlineFriendsCount > 0 && (
           <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -1220,7 +1224,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
           {/* Cabecera */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Image source={require('@/assets/images/controller.png')} style={{ width: 16, height: 16, resizeMode: 'contain', tintColor: '#FFF' }} />
+              <Image source={require('@/assets/images/controller.png')} contentFit="contain" style={{ width: 16, height: 16, tintColor: '#FFF' }} />
               <Text style={styles.widgetTitle}>{t('widgets.recentlyPlayed')}</Text>
             </View>
             {ago ? <Text style={styles.widgetBadge}>{ago}</Text> : null}
@@ -1239,7 +1243,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                     formatPlaytime(minutes, t)
                   )}
                   {sessions !== null && stat(
-                    <Image source={require('@/assets/images/controller.png')} style={{ width: s(22), height: s(22), resizeMode: 'contain', tintColor: '#FFF' }} />,
+                    <Image source={require('@/assets/images/controller.png')} contentFit="contain" style={{ width: s(22), height: s(22), tintColor: '#FFF' }} />,
                     t('widgetEdit.sessionsPlayed'),
                     String(sessions)
                   )}
@@ -1453,7 +1457,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <Image source={require('@/assets/images/logo-trophy.png')} style={{ width: 20, height: 20, resizeMode: 'contain' }} />
+                      <Image source={require('@/assets/images/logo-trophy.png')} contentFit="contain" style={{ width: 20, height: 20 }} />
                       <Text style={styles.widgetTitle}>{t('widgets.trophies')}</Text>
                     </View>
                     <Text style={styles.widgetBadge}>Total: {trophyTotals.unlocked}</Text>
@@ -1461,25 +1465,25 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     {/* PLATINO */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Image source={require('@/assets/images/platino.png')} style={{ width: 25, height: 25, resizeMode: 'contain' }} />
+                      <Image source={require('@/assets/images/platino.png')} contentFit="contain" style={{ width: 25, height: 25 }} />
                       <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 15 }}>{trophyTotals.platinum}</Text>
                     </View>
 
                     {/* ORO */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Image source={require('@/assets/images/oro.png')} style={{ width: 25, height: 25, resizeMode: 'contain' }} />
+                      <Image source={require('@/assets/images/oro.png')} contentFit="contain" style={{ width: 25, height: 25 }} />
                       <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 15 }}>{trophyTotals.gold}</Text>
                     </View>
 
                     {/* PLATA */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Image source={require('@/assets/images/plata.png')} style={{ width: 25, height: 25, resizeMode: 'contain' }} />
+                      <Image source={require('@/assets/images/plata.png')} contentFit="contain" style={{ width: 25, height: 25 }} />
                       <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 15 }}>{trophyTotals.silver}</Text>
                     </View>
 
                     {/* BRONCE */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Image source={require('@/assets/images/bronce.png')} style={{ width: 25, height: 25, resizeMode: 'contain' }} />
+                      <Image source={require('@/assets/images/bronce.png')} contentFit="contain" style={{ width: 25, height: 25 }} />
                       <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 15 }}>{trophyTotals.bronze}</Text>
                     </View>
                   </View>
@@ -1551,9 +1555,9 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 5 }}>
                     {storeSource === 'steam' ? (
-                    <Image source={require('@/assets/images/SteamStore.png')} style={{ width: 18, height: 18, resizeMode: 'contain' }} />
+                    <Image source={require('@/assets/images/SteamStore.png')} contentFit="contain" style={{ width: 18, height: 18 }} />
                   ) : (
-                    <Image source={require('@/assets/images/PlaystationStore_copi.png')} style={{ width: 18, height: 18, resizeMode: 'cover' }} />
+                    <Image source={require('@/assets/images/PlaystationStore_copi.png')} contentFit="cover" style={{ width: 18, height: 18 }} />
                   )}
                     <View>
                       <Text style={styles.widgetTitle}>{storeSource === 'steam' ? 'Steam Store' : t('widgets.store')}</Text>
@@ -1804,7 +1808,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 <>
                   <View style={{ flexDirection: 'column', alignItems: 'flex-start', gap: vs(5), marginBottom: vs(6), maxWidth: s(180) }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: vs(5) }}>
-                      <Image source={require('@/assets/images/controller.png')} style={{ width: vs(13), height: vs(13), resizeMode: 'contain', tintColor: "#FFF" }} />
+                      <Image source={require('@/assets/images/controller.png')} contentFit="contain" style={{ width: vs(13), height: vs(13), tintColor: "#FFF" }} />
                       <Text style={styles.widgetTitle}>{t('widgets.recentlyPlayed')}</Text>
                     </View>
                     <Text style={{ color: '#FFF', fontSize: s(13), fontFamily: 'SSTMedium', flex: 1 }} numberOfLines={1}>{lastPlayedGame ? lastPlayedGame.title : t('widgets.noRecent')}</Text>
@@ -1891,7 +1895,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
               {getSize('friends') === 0 ? (
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: vs(5), marginBottom: vs(6) }}>
-                    <Image source={require('@/assets/images/amigos.png')} style={{ width: vs(30), height: vs(30), borderRadius: vs(5), resizeMode: 'contain' }} />
+                    <Image source={require('@/assets/images/amigos.png')} contentFit="contain" style={{ width: vs(30), height: vs(30), borderRadius: vs(5) }} />
                     <Text style={[styles.widgetTitle, { marginBottom: vs(9) }]}>{t('widgets.friends')}</Text>
                     {onlineFriendsCount > 0 && (
                       <View
@@ -1945,7 +1949,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                         <Image
                           source={require('@/assets/images/consola.png')}
                           style={{ width: vs(40), height: vs(40), position: 'absolute', bottom: vs(2), right: vs(15), tintColor: '#FFFFFF' }}
-                          resizeMode="contain"
+                          contentFit="contain"
                         />
                       </View>
                     </View>
@@ -2193,7 +2197,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
               )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View style={styles.widgetIconWrap}>
-                  <Image source={require('@/assets/images/cambioFondo.png')} style={{ width: 30, height: 30, resizeMode: 'contain' }} />
+                  <Image source={require('@/assets/images/cambioFondo.png')} contentFit="contain" style={{ width: 30, height: 30 }} />
                 </View>
                 <View style={{ marginLeft: 12, flex: 1 }}>
                   <Text style={styles.widgetTitle}>{t('widgets.changeBg')}</Text>
@@ -2338,7 +2342,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Image source={require('@/assets/images/psplus.png')} style={{ width: 13, height: 13, resizeMode: 'contain' }} />
+                <Image source={require('@/assets/images/psplus.png')} contentFit="contain" style={{ width: 13, height: 13 }} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.widgetTitle2} numberOfLines={1}>
                     {t('widgets.discoverPsPlus')}

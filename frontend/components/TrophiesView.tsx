@@ -247,7 +247,10 @@ const TrophiesView: React.FC<TrophiesViewProps> = ({
         });
       };
       push(initialItem, true);
-      (libraryGames || []).forEach((g) => push(g));
+      // Priorizar los recientes antes de aplicar el límite del barrido local.
+      [...(libraryGames || [])]
+        .sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0))
+        .forEach((g) => push(g));
       return out;
     };
 

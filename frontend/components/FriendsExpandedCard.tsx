@@ -349,7 +349,7 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
               <View style={[styles.sideIconCircle, activeTab === 'friends' && styles.sideIconCircleActive]}>
                 <Image
                   source={require('@/assets/images/amigos.png')}
-                  style={styles.sideIcon}
+                  style={styles.sideIcon} contentFit="contain"
                 />
               </View>
             </TouchableOpacity>
@@ -362,7 +362,7 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
               <View style={[styles.sideIconCircle, activeTab === 'messages' && styles.sideIconCircleActive]}>
                 <Image
                   source={require('@/assets/images/mensajes.png')}
-                  style={styles.sideIcon}
+                  style={styles.sideIcon} contentFit="contain"
                 />
               </View>
             </TouchableOpacity>
@@ -965,6 +965,5 @@ const styles = StyleSheet.create({
     overflow: 'visible',
     alignItems: 'center',
     justifyContent: 'center',
-    resizeMode: 'contain',
   }
 });

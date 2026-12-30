@@ -271,13 +271,7 @@ const styles = StyleSheet.create({
     padding: 6,
 
     // Sombra premium
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 10,
-    },
-    shadowOpacity: 0.5,
-    shadowRadius: 15,
+    boxShadow: '0px 10px 15px rgba(0, 0, 0, 0.5)',
     elevation: 10,
   },
   header: {

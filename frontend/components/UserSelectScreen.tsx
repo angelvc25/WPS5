@@ -808,9 +808,7 @@ const styles = StyleSheet.create({
     width: 180,
     height: 180,
     borderRadius: 90,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 20,
+    boxShadow: '0px 0px 20px rgba(0, 0, 0, 0.4)',
     elevation: 10,
   },
   avatarImg: {
@@ -863,10 +861,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffffff',
     borderColor: '#FFF',
     transform: [{ scale: 1.2 }],
-    shadowColor: '#ffffffff',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.3,
-    shadowRadius: 15,
+    boxShadow: '0px 0px 15px rgba(255, 255, 255, 0.3)',
   },
   menuBackdrop: {
     ...StyleSheet.absoluteFillObject,

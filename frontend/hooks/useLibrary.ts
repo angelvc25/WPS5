@@ -360,7 +360,10 @@ export function useLibrary({
         const baseCardsMap = new Map(nonSteamGames.filter(g => BASE_CARD_IDS.includes(g.id)).map(g => [g.id, g]));
         // Forzar orden explícito: Store → Home → last_played, independiente del orden en BD
         const baseCards = BASE_CARD_IDS.map(id => baseCardsMap.get(id)).filter(Boolean) as typeof nonSteamGames;
-        const otherSavedGames = nonSteamGames.filter(g => !BASE_CARD_IDS.includes(g.id));
+        // Solo Inicio representa el juego reciente mediante la tarjeta last_played.
+        const otherSavedGames = nonSteamGames.filter(g =>
+            !BASE_CARD_IDS.includes(g.id) && (g.isPinned || g.id !== lastPlayedGameId)
+        );
         const pinnedManual = otherSavedGames.filter(g => g.isPinned);
         const unpinnedManual = otherSavedGames.filter(g => !g.isPinned);
         const manualWithHistory = unpinnedManual.filter(g => g.lastPlayed);
@@ -371,12 +374,10 @@ export function useLibrary({
 
         const combinedOtherGames = [...pinnedManual, ...pinnedSteamGames, ...pinnedEpicGames, ...combinedRecent, ...manualWithoutHistory];
 
-        // Excluir del carrusel los juegos de Steam/Epic que aún no tienen imagen:
-        // se muestran como huecos negros hasta que el sync completa sus metadatos.
-        // Siguen presentes en la biblioteca; solo se suprimen del carrusel de inicio.
+        // Steam y Epic ya tienen una tarjeta con título mientras llega la portada.
         const hasCarouselImage = (g: ConsoleItem) => {
             const id = String(g.id ?? '');
-            if (!id.startsWith('steam_') && !id.startsWith('epic_') && !id.startsWith('xbox_')) return true;
+            if (!id.startsWith('xbox_')) return true;
             return Boolean(g.image);
         };
 
@@ -394,9 +395,9 @@ export function useLibrary({
             } as any);
         }
         return data;
-    }, [currentRenderedTab, nonSteamGames, downloadingSteamGames, playedSteamGames, pinnedSteamGames, playedEpicGames, pinnedEpicGames, media, t, gamesLimit]);
+    }, [currentRenderedTab, nonSteamGames, lastPlayedGameId, downloadingSteamGames, playedSteamGames, pinnedSteamGames, playedEpicGames, pinnedEpicGames, media, t, gamesLimit]);
 
-    const displayedLibraryGames = useMemo(() => {
+    const catalog = useMemo(() => {
         // Registros manuales de la DB (ediciones del usuario) que pisan los datos
         // detectados de Steam/Epic/Xbox. Misma lógica que ya existía inline para Steam.
         const dbOverrides = new Map<string, ConsoleItem>();
@@ -420,6 +421,7 @@ export function useLibrary({
                 // del favorito real del juego; priorizamos el de steamGames/epicGames/xboxGames.
                 // Para Epic tambien preservamos el estado vivo de instalacion desde `base`.
                 isFavorite: base.isFavorite ?? override.isFavorite,
+                lastPlayed: Math.max(base.lastPlayed || 0, override.lastPlayed || 0) || undefined,
                 ...(String(base.id || '').startsWith('epic_') ? {
                     isInstalled: base.isInstalled,
                     installDir: base.installDir,
@@ -429,78 +431,33 @@ export function useLibrary({
             };
             return { ...merged, path: resolveLaunchPath(merged) };
         };
-        if (libraryTab === 'installed') {
-            const byId = new Map<string, ConsoleItem>();
-            epicGames.forEach(game => {
-                byId.set(game.id, applyDbOverride(game));
-            });
-            xboxGames.forEach(game => {
-                byId.set(game.id, applyDbOverride(game));
-            });
-            // Incluimos también los juegos de Steam (colección completa). No
-            // filtramos aquí por "instalado": LibraryGrid ya aplica ese filtro
-            // internamente usando `installedSteamAppIds`, igual que hace con
-            // los demás juegos de esta pestaña. Si los excluimos aquí, jamás
-            // llegan a LibraryGrid y no aparecen aunque estén instalados.
-            steamGames.forEach(sg => {
-                byId.set(sg.id, applyDbOverride(sg));
-            });
-            savedGames.forEach(game => {
-                byId.set(game.id, { ...game, path: resolveLaunchPath(game) });
-            });
-            const result = Array.from(byId.values());
-            result.unshift(MEDIA_GALLERY_ITEM);
-            return result;
-        }
-        // Colección personalizada del usuario: necesita todos los juegos
-        // (Steam, Epic, Xbox y locales) para que el filtro por collectionGameIds
-        // en LibraryGrid pueda encontrar cualquier juego independientemente de su origen.
-        if (libraryTab !== 'collection') {
-            const byId = new Map<string, ConsoleItem>();
-            epicGames.forEach(game => { byId.set(game.id, applyDbOverride(game)); });
-            xboxGames.forEach(game => { byId.set(game.id, applyDbOverride(game)); });
-            steamGames.forEach(sg => { byId.set(sg.id, applyDbOverride(sg)); });
-            savedGames.forEach(game => { byId.set(game.id, { ...game, path: resolveLaunchPath(game) }); });
-            return Array.from(byId.values());
-        }
-        // "Tu Colección" (cuentas vinculadas: Steam + Epic, incluyendo no instalados)
-        const collectionById = new Map<string, ConsoleItem>();
-        steamGames.forEach(sg => collectionById.set(sg.id, applyDbOverride(sg)));
-        epicGames.forEach(eg => collectionById.set(eg.id, applyDbOverride(eg)));
-        return Array.from(collectionById.values());
-    }, [libraryTab, savedGames, epicGames, xboxGames, steamGames, games]);
+        // Resolver cada ficha una sola vez para Biblioteca, Búsqueda y Logros.
+        return {
+            manual: savedGames.map(game => ({ ...game, path: resolveLaunchPath(game) })),
+            steam: steamGames.map(applyDbOverride),
+            epic: epicGames.map(applyDbOverride),
+            xbox: xboxGames.map(applyDbOverride),
+        };
+    }, [savedGames, steamGames, epicGames, xboxGames, games]);
+
+    const displayedLibraryGames = useMemo(() => {
+        const { manual, steam, epic, xbox } = catalog;
+        // LibraryGrid filtra los instalados. Las colecciones personalizadas
+        // necesitan todas las fuentes, mientras que "Tu colección" usa las cuentas vinculadas.
+        const sources = libraryTab === 'collection' ? [steam, epic] : [epic, xbox, steam, manual];
+        const byId = new Map<string, ConsoleItem>();
+        sources.forEach(list => list.forEach(game => byId.set(game.id, game)));
+        const result = Array.from(byId.values());
+        if (libraryTab === 'installed') result.unshift(MEDIA_GALLERY_ITEM);
+        return result;
+    }, [libraryTab, catalog]);
 
     const searchableLibraryGames = useMemo(() => {
+        const { manual, steam, epic, xbox } = catalog;
         const byId = new Map<string, ConsoleItem>();
-        savedGames.forEach(g => byId.set(g.id, { ...g, path: resolveLaunchPath(g) }));
-        steamGames.forEach(g => {
-            const existing = byId.get(g.id);
-            byId.set(g.id, existing ? { ...g, ...existing, path: resolveLaunchPath(existing) } : { ...g, path: resolveLaunchPath(g) });
-        });
-        const epicOverrides = new Map<string, ConsoleItem>();
-        games.forEach(g => {
-            const gId = String(g?.id || '');
-            if (gId.startsWith('epic_') && g?.title && g.title !== 'Juego') epicOverrides.set(g.id, g);
-        });
-        epicGames.forEach(g => {
-            const existing = byId.get(g.id);
-            const override = epicOverrides.get(g.id);
-            const base = override ? { ...g, ...override } : g;
-            byId.set(g.id, existing ? { ...base, ...existing } : base);
-        });
-        const xboxOverrides = new Map<string, ConsoleItem>();
-        games.forEach(g => {
-            const gId = String(g?.id || '');
-            if (gId.startsWith('xbox_') && g?.title && g.title !== 'Juego') xboxOverrides.set(g.id, g);
-        });
-        xboxGames.forEach(g => {
-            const existing = byId.get(g.id);
-            const override = xboxOverrides.get(g.id);
-            const base = override ? { ...g, ...override } : g;
-            byId.set(g.id, existing ? { ...base, ...existing } : base);
-        });
+        [manual, steam, epic, xbox].forEach(list => list.forEach(game => byId.set(game.id, game)));
         return Array.from(byId.values());
-    }, [savedGames, steamGames, epicGames, xboxGames, games]);
+    }, [catalog]);
 
     const searchableMedia = useMemo(() => media, [media]);
 
@@ -606,10 +563,7 @@ export function useLibrary({
                     ...currentXboxGames,
                 ];
                 const sortedByLastPlayed = allFormatted
-                    // Un juego fijado no debe convertirse en "Último Jugado": ya tiene
-                    // su propio lugar fijo en Inicio, y si se le excluyera de
-                    // `gamesList` más abajo (para "no duplicar" con esa tarjeta)
-                    // desaparecería por completo de su lugar fijado.
+                    // Los juegos fijados ya tienen su propia tarjeta en Inicio.
                     .filter((i: any) => i.lastPlayed && !i.isPinned && i.id !== '1' && i.id !== '5' && i.id !== 'last_played' && i.id !== 'more_library')
                     .sort((a: any, b: any) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
                 let latestGame = sortedByLastPlayed[0] || null;
@@ -649,16 +603,12 @@ export function useLibrary({
                     }
                 }
 
-                // Exclude last played game from the row to avoid duplication.
-                // Sort remaining games: most recently played first, then unplayed in original order.
-                const gamesWithoutLastPlayed = (latestGame && latestGame.id !== '1' && latestGame.id !== '5')
-                    ? gamesList.filter((g: any) => g.id !== latestGame.id)
-                    : gamesList;
-                const pinnedGames = gamesWithoutLastPlayed.filter((g: any) => g.isPinned);
-                const gamesWithHistory = gamesWithoutLastPlayed
+                // Biblioteca, logros y sincronización necesitan el catálogo completo.
+                const pinnedGames = gamesList.filter((g: any) => g.isPinned);
+                const gamesWithHistory = gamesList
                     .filter((g: any) => g.lastPlayed && !g.isPinned)
                     .sort((a: any, b: any) => b.lastPlayed - a.lastPlayed);
-                const gamesWithoutHistory = gamesWithoutLastPlayed.filter((g: any) => !g.lastPlayed && !g.isPinned);
+                const gamesWithoutHistory = gamesList.filter((g: any) => !g.lastPlayed && !g.isPinned);
                 const sortedGames = [...pinnedGames, ...gamesWithHistory, ...gamesWithoutHistory];
 
                 setGames([...baseItems, ...sortedGames]);
