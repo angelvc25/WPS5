@@ -1327,45 +1327,57 @@ function createWindow() {
 // Restaura y enfoca la ventana principal, sin importar si estaba minimizada
 // u oculta. Se usa tanto al recibir un intento de segunda instancia como al
 // hacer clic en el icono de bandeja.
+const gameFocus = require('./services/gameFocus').createGameFocus({
+  spawn,
+  executable: () => process.platform === 'win32' && resolveHelperPath('game-focus.exe'),
+  onPauseFailed(info) {
+    if (!info || info !== activeGameInfo) return;
+    info.pauseOnOverlay = false;
+    if (isOverlayVisible()) overlayWindow.webContents.send('overlay-pause-failed');
+  },
+});
+
 function restoreMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
-  if (!mainWindow.isVisible()) mainWindow.show();
   mainWindow.show();
-  if (!mainWindow.isFullScreen()) {
-    mainWindow.setFullScreen(true);
-  }
-  mainWindow.focus();
+  if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
+  gameFocus.focus(mainWindow, false, gameBackgrounded ? activeGameInfo : null);
+}
 
-  // ── Forzar el robo de foco real en Windows ──
-  // Windows tiene un "foreground lock" que impide que un proceso en
-  // segundo plano (nuestra ventana minimizada) le robe el foco a otro
-  // proceso (el juego que se acaba de cerrar, o el shell) con solo llamar
-  // a focus()/restore(). Sin foco real del SO, la ventana se ve pero el
-  // Gamepad API de Chromium deja de entregar lecturas actualizadas de
-  // botones/ejes (solo actualiza el documento que tiene foco real), por lo
-  // que el mando queda "congelado" tras volver de un juego. Alternar
-  // alwaysOnTop es el workaround estándar en Electron/Win32 para forzar al
-  // compositor a cederle el foco a esta ventana incluso con el lock activo.
-  if (process.platform === 'win32') {
-    mainWindow.setAlwaysOnTop(true);
-    mainWindow.setAlwaysOnTop(false);
-    mainWindow.focus();
+function returnHome() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!activeGameInfo || gameBackgrounded) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    gameFocus.focus(mainWindow, false);
+    hideOverlayWindow();
+    return;
   }
+  gameBackgrounded = true;
+  hideTrayIcon();
+  mainWindow.webContents.setBackgroundThrottling(false);
+  mainWindow.webContents.send('launcher-suspended', false);
+  resumeBackgroundTasksAfterGame();
+  notifyGameBackgrounded(true);
+  // Activate Home before removing the overlay so the game never gets an
+  // intermediate activation from Windows.
+  restoreMainWindow();
+  hideOverlayWindow();
+}
 
-  // Reintento adicional con un pequeño delay: justo después de que el
-  // juego termina de cerrar su proceso, el foco del SO puede tardar unos
-  // milisegundos en liberarse por completo.
-  setTimeout(() => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (!mainWindow.isFocused()) {
-      if (process.platform === 'win32') {
-        mainWindow.setAlwaysOnTop(true);
-        mainWindow.setAlwaysOnTop(false);
-      }
-      mainWindow.focus();
-    }
-  }, 250);
+function dismissOverlay(resume = false) {
+  if (!isOverlayVisible() && !resume) return;
+  if (!activeGameInfo || (gameBackgrounded && !resume)) return returnHome();
+  if (gameBackgrounded) {
+    gameBackgrounded = false;
+    notifyGameBackgrounded(false);
+    suspendLauncherForGame('reanudar juego');
+  }
+  hideOverlayWindow();
+  if (gameSessionManager.getActiveSession()?.status === 'running') {
+    gameFocus.transition('game', activeGameInfo);
+  }
 }
 
 // ── Icono de bandeja del sistema mientras el launcher está suspendido ──
@@ -1374,8 +1386,7 @@ function restoreMainWindow() {
 // como cualquier icono de bandeja no anclado por el usuario) para que
 // quede claro que WPS5 sigue en ejecución en segundo plano.
 function restoreFromTray() {
-  restoreMainWindow();
-  hideTrayIcon();
+  returnHome();
 }
 
 function showTrayIcon(tooltip) {
@@ -1472,102 +1483,88 @@ function createOverlayWindow() {
 
   loadOverlayContent(overlayWindow); // ← CAMBIO: antes overlayWindow.loadURL(resolveOverlayEntry())
 
-  overlayWindow.on('closed', () => {
+  const created = overlayWindow;
+  let blurTimer;
+  created.on('focus', () => {
+    clearTimeout(blurTimer);
+    syncOverlayPause();
+  });
+  created.on('hide', () => clearTimeout(blurTimer));
+  created.on('blur', () => {
+    gameFocus.release();
+    // After Alt+Tab the transparent, topmost window must not intercept
+    // clicks intended for another application.
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      if (overlayWindow === created && isOverlayVisible() && !created.isFocused()) hideOverlayWindow();
+    }, 600);
+  });
+  created.on('unresponsive', () => {
+    if (overlayWindow === created) dismissOverlay();
+  });
+  created.webContents.on('render-process-gone', () => {
+    if (overlayWindow === created) dismissOverlay();
+    if (!created.isDestroyed()) created.destroy();
+  });
+  created.on('closed', () => {
+    clearTimeout(blurTimer);
+    if (overlayWindow !== created) return;
+    gameFocus.release();
+    showWindowsTaskbar();
     overlayWindow = null;
   });
 
   return overlayWindow;
 }
 
-// ── Ocultar/mostrar la barra de tareas de Windows durante el overlay ────────
-// El overlay cubre toda la pantalla (display.bounds), pero Windows sigue
-// dibujando la taskbar por encima incluso de ventanas con
-// setAlwaysOnTop(true, 'screen-saver'), porque esa banda de z-order es
-// especial en el shell de Windows. La única forma confiable de que el
-// overlay se vea "detrás" de esa franja es ocultar la taskbar por completo
-// mientras el overlay está visible, y restaurarla al ocultarlo.
-// SW_HIDE = 0, SW_SHOW = 5. Se oculta tanto la taskbar primaria
-// (Shell_TrayWnd) como las de monitores secundarios (Shell_SecondaryTrayWnd).
-function setWindowsTaskbarVisible(visible) {
-  if (process.platform !== 'win32') return;
-  const showCmd = visible ? 5 : 0;
-  const psScript = `
-    Add-Type -Name Win32ShowWindow -Namespace Win32Functions -MemberDefinition '
-      [DllImport("user32.dll")] public static extern IntPtr FindWindow(string strClassName, string strWindowName);
-      [DllImport("user32.dll")] public static extern int ShowWindow(IntPtr hwnd, int command);
-    ';
-    $primary = [Win32Functions.Win32ShowWindow]::FindWindow("Shell_TrayWnd", $null);
-    if ($primary -ne [IntPtr]::Zero) { [Win32Functions.Win32ShowWindow]::ShowWindow($primary, ${showCmd}) | Out-Null }
-    $secondary = [Win32Functions.Win32ShowWindow]::FindWindow("Shell_SecondaryTrayWnd", $null);
-    if ($secondary -ne [IntPtr]::Zero) { [Win32Functions.Win32ShowWindow]::ShowWindow($secondary, ${showCmd}) | Out-Null }
-  `.trim();
-
-  // Escribimos el script a un archivo temporal y lo ejecutamos con -File para
-  // evitar problemas de escaping de comillas al usar -Command.
-  const fs = require('fs');
-  const os = require('os');
-  const path = require('path');
-  const tmpFile = path.join(os.tmpdir(), `wps5-taskbar-${showCmd}.ps1`);
-  try {
-    fs.writeFileSync(tmpFile, psScript, 'utf8');
-    exec(`powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${tmpFile}"`, (err) => {
-      if (err) console.warn('[Overlay] No se pudo cambiar visibilidad de la taskbar:', err.message);
-      try { fs.unlinkSync(tmpFile); } catch (_) { }
-    });
-  } catch (err) {
-    console.warn('[Overlay] Error ejecutando PowerShell para la taskbar:', err.message);
-  }
-}
-
+// One pipe serializes taskbar changes. EOF restores the original visibility
+// even if Electron exits before the overlay has closed.
+let taskbarHelper = null;
 function hideWindowsTaskbar() {
-  setWindowsTaskbarVisible(false);
+  if (process.platform !== 'win32') return;
+  if (!taskbarHelper) {
+    const file = resolveHelperPath('game-focus.exe');
+    if (!file) return;
+    const helper = spawn(file, ['taskbar'], { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
+    helper.stdin.on('error', () => {});
+    helper.on('error', err => console.warn('[Overlay]', err.message));
+    helper.on('close', () => { if (taskbarHelper === helper) taskbarHelper = null; });
+    taskbarHelper = helper;
+  }
+  taskbarHelper.stdin.write('hide\n');
 }
 
 function showWindowsTaskbar() {
-  setWindowsTaskbarVisible(true);
+  taskbarHelper?.stdin.write('show\n');
+}
+
+function syncOverlayPause() {
+  if (activeGameInfo?.pauseOnOverlay && !gameBackgrounded && isOverlayVisible() &&
+      overlayWindow.isFocused() && gameSessionManager.getActiveSession()?.status === 'running') {
+    gameFocus.hold(activeGameInfo);
+  } else {
+    gameFocus.release();
+  }
 }
 
 function showOverlay() {
-  console.log('[Overlay] showOverlay() llamado, overlayWindow existente:', !!overlayWindow && !overlayWindow.isDestroyed());
   const win = createOverlayWindow();
-  if (!win) {
-    console.error('[Overlay] showOverlay: createOverlayWindow devolvió null');
-    return;
-  }
   win.setIgnoreMouseEvents(false);
+  win.setAlwaysOnTop(true, 'screen-saver');
   win.show();
   win.moveTop();
-  win.focus();
-
-  if (process.platform === 'win32') {
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.setAlwaysOnTop(false);
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.focus();
-  }
-
+  gameFocus.focus(win, true);
+  syncOverlayPause();
   win.webContents.send('overlay-shown');
   hideWindowsTaskbar();
-
-  // Reintento por si el foco tarda unos ms en liberarse
-  setTimeout(() => {
-    if (!overlayWindow || overlayWindow.isDestroyed()) return;
-    if (!overlayWindow.isFocused()) {
-      overlayWindow.setAlwaysOnTop(true, 'screen-saver');
-      overlayWindow.setAlwaysOnTop(false);
-      overlayWindow.setAlwaysOnTop(true, 'screen-saver');
-      overlayWindow.focus();
-    }
-  }, 250);
 }
 
 function hideOverlayWindow() {
-  if (!overlayWindow || overlayWindow.isDestroyed()) return;
-  // Quitar alwaysOnTop antes de ocultar para que no retenga el foco
-  // del SO y permita que el juego recupere el foco real.
-  try { overlayWindow.setAlwaysOnTop(false); } catch (_) { }
-  overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+  gameFocus.release();
+  if (!isOverlayVisible()) return;
   overlayWindow.hide();
+  overlayWindow.setAlwaysOnTop(false);
+  overlayWindow.setIgnoreMouseEvents(true, { forward: true });
   showWindowsTaskbar();
 }
 
@@ -1575,37 +1572,16 @@ function isOverlayVisible() {
   return !!(overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible());
 }
 
-function toggleOverlay() {
-  console.log('[Overlay] toggle llamado', {
-    overlayEnabled,
-    gameBackgrounded,
-    hasSession: gameSessionManager.hasActiveSession(),
-    visible: isOverlayVisible(),
-    overlayWindow: overlayWindow ? (!!overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) : null,
-  });
-  if (!overlayEnabled) {
-    console.log('[Overlay] toggle bloqueado: overlayEnabled=false');
-    return;
+function toggleOverlay(fromGamepad = false) {
+  if (!overlayEnabled) return;
+  // XInput and navigator.getGamepads can report the same physical press.
+  if (fromGamepad) {
+    const now = Date.now();
+    if (now - lastGamepadToggleTime < 600) return;
+    lastGamepadToggleTime = now;
   }
-  // El overlay se puede abrir tanto desde el Home (juego en segundo plano)
-  // como desde dentro del juego (tipo Game Bar). No bloqueamos por
-  // gameBackgrounded ni por sesión activa.
-  if (isOverlayVisible()) {
-    console.log('[Overlay] toggle -> ocultando overlay');
-    hideOverlayWindow();
-    // Al cerrar el overlay desde dentro del juego, devolvemos el foco al
-    // juego para que sus controles funcionen. Nota: con un mando PS4 nativo
-    // (sin DS4Windows/Steam Input), el launcher pierde el foco y no puede
-    // detectar el combo del mando hasta que hagas clic en el launcher o uses
-    // Alt+Tab. Usa F10/Alt+F12 para abrir el overlay sin depender del foco.
-    gameBackgrounded = false;
-    if (activeGameInfo) {
-      focusGameWindow();
-    }
-  } else {
-    console.log('[Overlay] toggle -> mostrando overlay');
-    showOverlay();
-  }
+  if (isOverlayVisible()) dismissOverlay();
+  else showOverlay();
 }
 
 function enableOverlayHotkey() {
@@ -1659,15 +1635,19 @@ function disableOverlayHotkey() {
 // puede ejecutar con spawn() — falla en silencio. Por eso descartamos
 // explícitamente cualquier candidato "atrapado" en el asar sin unpack.
 function resolveXinputWatcherPath() {
+  return resolveHelperPath('xinput-watcher.exe');
+}
+
+function resolveHelperPath(filename) {
   const candidates = app.isPackaged
     ? [
       // 1) extraResources: build config copia electron/bin -> resources/bin
-      path.join(process.resourcesPath || '', 'bin', 'xinput-watcher.exe'),
+      path.join(process.resourcesPath || '', 'bin', filename),
       // 2) asarUnpack: la carpeta 'electron' quedó sin empaquetar dentro de app.asar.unpacked
-      path.join(process.resourcesPath || '', 'app.asar.unpacked', 'electron', 'bin', 'xinput-watcher.exe'),
+      path.join(process.resourcesPath || '', 'app.asar.unpacked', 'electron', 'bin', filename),
     ]
     : [
-      path.join(__dirname, 'bin', 'xinput-watcher.exe'),
+      path.join(__dirname, 'bin', filename),
     ];
 
   for (const candidate of candidates) {
@@ -1700,12 +1680,7 @@ function startGamepadOverlayListener() {
 
         xinputWatcherChild.stdout.on('data', (data) => {
           if (data && data.toString().includes('OVERLAY_TRIGGER')) {
-            const now = Date.now();
-            if (now - lastGamepadToggleTime > 600) {
-              lastGamepadToggleTime = now;
-              console.log('[GamepadListener] Combo pulsado en mando:', overlayCombo);
-              toggleOverlay();
-            }
+            toggleOverlay(true);
           }
         });
 
@@ -1941,51 +1916,6 @@ function notifyGameBackgrounded(backgrounded) {
   });
 }
 
-// Mejor esfuerzo: trae al frente la ventana del juego (Windows).
-// Para UWP/Xbox puede no encontrar la ventana; en ese caso basta con
-// que el launcher se oculte/minimice y Windows devuelva el foco al juego.
-function focusGameWindow() {
-  if (process.platform !== 'win32' || !activeGameInfo) return;
-  const q = (v) => String(v || '').replace(/'/g, "''");
-  const pid = Number(activeGameInfo.nativePid) || 0;
-  const dir = q(activeGameInfo.installDir);
-
-  const ps = `
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class WPS5Focus {
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-}
-"@
-$pidHint = ${pid}
-$dir = '${dir}'
-$ids = @()
-if ($pidHint -gt 0) { $ids += $pidHint }
-if ($dir) {
-  $ids += (Get-CimInstance Win32_Process | Where-Object {
-    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase)
-  } | ForEach-Object { $_.ProcessId })
-}
-$target = $ids | ForEach-Object { Get-Process -Id $_ } |
-  Where-Object { $_.MainWindowHandle -ne 0 } |
-  Sort-Object WorkingSet64 -Descending | Select-Object -First 1
-if ($target) {
-  $h = $target.MainWindowHandle
-  if ([WPS5Focus]::IsIconic($h)) { [WPS5Focus]::ShowWindow($h, 9) | Out-Null }
-  (New-Object -ComObject WScript.Shell).AppActivate($target.Id) | Out-Null
-  [WPS5Focus]::SetForegroundWindow($h) | Out-Null
-}
-`;
-  const b64 = Buffer.from(ps, 'utf16le').toString('base64');
-  exec(`powershell -NoProfile -NonInteractive -EncodedCommand ${b64}`, { timeout: 10000 }, (err) => {
-    if (err) console.warn('[GameSession] No se pudo enfocar la ventana del juego:', err.message);
-  });
-}
-
 // Aplica el comportamiento configurado por el usuario cuando arranca un juego.
 // Centraliza lo que antes eran dos bloques duplicados (uno en launch-app,
 // otro en startSteamGameWatch) para que 'hide' | 'minimize' | 'background'
@@ -1993,6 +1923,9 @@ if ($target) {
 function suspendLauncherForGame(sourceLabel = 'Steam') {
   if (!mainWindow) return;
 
+  if (gameBackgrounded) return;
+  if (!isOverlayVisible()) gameFocus.transition('launch');
+  else syncOverlayPause();
   // 1. Congelar rendering de background y timers en Chromium mientras se juega
   try {
     mainWindow.webContents.setBackgroundThrottling(true);
@@ -2031,29 +1964,13 @@ function suspendLauncherForGame(sourceLabel = 'Steam') {
   }
 }
 
-// Restaura el foco del launcher al terminar el juego. Si estaba oculto o
-// minimizado, restoreMainWindow() ya se encarga de traerlo de vuelta; si el
-// usuario eligió 'background', la ventana nunca perdió visibilidad pero puede
-// haber quedado detrás de la ventana del juego, así que solo la enfocamos.
-function refocusLauncherAfterGame(sourceLabel = 'Steam', { force = false } = {}) {
-  if (!mainWindow) return;
-  try { mainWindow.webContents.setBackgroundThrottling(false); } catch (_) { }
-  try { mainWindow.webContents.send('launcher-suspended', false); } catch (_) { }
+function refocusLauncherAfterGame() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.setBackgroundThrottling(false);
+  mainWindow.webContents.send('launcher-suspended', false);
   resumeBackgroundTasksAfterGame();
 
-  if (force) {
-    restoreMainWindow();
-    console.log(`Launcher al frente (${sourceLabel})`);
-  } else if (mainWindow.isMinimized() || !mainWindow.isVisible()) {
-    setTimeout(() => {
-      if (mainWindow) {
-        restoreMainWindow();
-        console.log(`Launcher restaurado (${sourceLabel})`);
-      }
-    }, 300);
-  } else if (launcherPlayBehavior === 'background') {
-    mainWindow.focus();
-  }
+  restoreMainWindow();
 }
 
 function stopSteamGameWatch(id) {
@@ -3366,8 +3283,7 @@ function getSteamDownloadProgress() {
 // actual — así, si el launcher estaba minimizado por tener un juego abierto,
 // simplemente se muestra de nuevo en lugar de quedar duplicado.
 app.on('second-instance', () => {
-  restoreMainWindow();
-  hideTrayIcon();
+  returnHome();
 });
 
 app.whenReady().then(async () => {
@@ -3521,7 +3437,9 @@ app.whenReady().then(async () => {
     resumeBackgroundTasksAfterGame,
     notifyGameBackgrounded,
     suspendLauncherForGame,
-    focusGameWindow,
+    returnHome,
+    dismissOverlay,
+    syncOverlayPause,
     toggleOverlay,
     enqueueTrophyNotification,
     startTrophyPoller,
@@ -3587,13 +3505,15 @@ app.on('window-all-closed', function () {
 });
 
 app.on('before-quit', () => {
+  gameFocus.transition('quit');
   stopStoreBackend();
   stopMediaSessionsBridge();
   hideTrayIcon();
   disableOverlayHotkey();
   stopGamepadOverlayListener();
   globalShortcut.unregisterAll();
-  showWindowsTaskbar(); // red de seguridad: nunca dejar la taskbar oculta al salir
+  taskbarHelper?.stdin.end();
+  taskbarHelper = null;
   if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.destroy();
   stopAllTrophyPollers(); // detener todos los pollers de logros activos
   for (const id of Array.from(activeGameWatchers.keys())) {

@@ -36,11 +36,12 @@ interface ActiveGameInfo {
     title: string;
     image?: string | null;
     installDir?: string | null;
+    pauseOnOverlay?: boolean;
     source?: 'steam' | 'epic' | 'native';
 }
 
-type GameMenuAction = 'resume' | 'home' | 'close';
-const POPUP_ACTIONS: GameMenuAction[] = ['resume', 'home', 'close'];
+type GameMenuAction = 'resume' | 'home' | 'pause' | 'close';
+const POPUP_ACTIONS: GameMenuAction[] = ['resume', 'home', 'pause', 'close'];
 
 // ── Nav items that mirror FloatingSystemNav exactly ──────────────────────────
 // Index 0 = Home, Index 1 = Game icon (switcher slot), Index 2..N = rest
@@ -65,6 +66,7 @@ const GAME_ICON_INDEX = 1; // position of the game thumbnail in the nav
 export default function OverlayScreen() {
     const { t } = useTranslation();
     const [activeGame, setActiveGame] = useState<ActiveGameInfo | null>(null);
+    const [pauseFailed, setPauseFailed] = useState(false);
     const [isBusy, setIsBusy] = useState(false);
     const [gameMenuOpen, setGameMenuOpen] = useState(false);
     const [confirmingClose, setConfirmingClose] = useState(false);
@@ -119,9 +121,14 @@ export default function OverlayScreen() {
         setIsDownloadsOpen(false);
         refreshActiveGame();
 
+        const offFailure = Platform.OS === 'web' && (window as any).electronAPI?.onOverlayPauseFailed?.(() => {
+            setPauseFailed(true);
+            refreshActiveGame();
+        });
         let unsubscribe: (() => void) | undefined;
         if (Platform.OS === 'web' && (window as any).electronAPI?.onOverlayShown) {
             unsubscribe = (window as any).electronAPI.onOverlayShown(() => {
+                setPauseFailed(false);
                 opacity.value = 0;
                 translateY.value = 50;
                 opacity.value = withTiming(1, { duration: 250, easing: Easing.out(Easing.ease) });
@@ -136,7 +143,7 @@ export default function OverlayScreen() {
                 refreshActiveGame();
             });
         }
-        return () => unsubscribe?.();
+        return () => { unsubscribe?.(); if (offFailure) offFailure(); };
     }, [refreshActiveGame]);
 
     const menuStyle = useAnimatedStyle(() => ({
@@ -278,7 +285,12 @@ export default function OverlayScreen() {
         if (isBusy) return;
         if (action === 'resume') {
             setGameMenuOpen(false);
-            hideOverlay();
+            if (activeGame) void (window as any).electronAPI?.resumeGame?.();
+            else hideOverlay();
+        } else if (action === 'pause') {
+            setConfirmingClose(false);
+            setPauseFailed(false);
+            void (window as any).electronAPI?.setOverlayPause?.(!activeGame?.pauseOnOverlay).then(refreshActiveGame);
         } else if (action === 'home') {
             void handleReturnHome();
         } else if (confirmingClose) {
@@ -287,13 +299,14 @@ export default function OverlayScreen() {
             soundService.playNavigation();
             setConfirmingClose(true);
         }
-    }, [isBusy, confirmingClose, hideOverlay, handleReturnHome, handleCloseGame]);
+    }, [isBusy, confirmingClose, activeGame, refreshActiveGame, hideOverlay, handleReturnHome, handleCloseGame]);
 
     // ── Keyboard / gamepad navigation ──────────────────────────────────────
     useEffect(() => {
         if (Platform.OS !== 'web') return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (!document.hasFocus() || (e.repeat && ['Enter', ' ', 'Escape'].includes(e.key))) return;
             if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Enter', ' ', 'Escape'].includes(e.key)) {
                 e.preventDefault();
             }
@@ -473,12 +486,23 @@ export default function OverlayScreen() {
                         </TouchableOpacity>
                         <View style={styles.gameMenuDivider} />
 
+                        <TouchableOpacity activeOpacity={0.75} disabled={isBusy || !activeGame}
+                            onPress={() => handleMenuAction('pause')}
+                            style={[styles.gameMenuRow, focusedPopupIndex === 2 && styles.gameMenuRowFocused]}>
+                            <View style={styles.gameMenuIconWrap}><Ionicons name={activeGame?.pauseOnOverlay ? 'checkbox' : 'square-outline'} size={18} color="#FFF" /></View>
+                            <View>
+                                <Text style={styles.gameMenuLabel}>{t('overlay.pauseGame')}</Text>
+                                <Text style={{ color: '#ccc', fontSize: 12 }}>{t(pauseFailed ? 'overlay.pauseFailed' : 'overlay.offlineOnly')}</Text>
+                            </View>
+                        </TouchableOpacity>
+                        <View style={styles.gameMenuDivider} />
+
                         {/* Close game */}
                         <TouchableOpacity
                             activeOpacity={0.75}
                             disabled={isBusy}
                             onPress={() => handleMenuAction('close')}
-                            style={[styles.gameMenuRow, focusedPopupIndex === 2 && styles.gameMenuRowFocused]}
+                            style={[styles.gameMenuRow, focusedPopupIndex === 3 && styles.gameMenuRowFocused]}
                         >
                             <View style={[styles.gameMenuIconWrap, styles.gameMenuIconDanger]}>
                                 <Ionicons name="close-circle-outline" size={18} color="#FFF" />

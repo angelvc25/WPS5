@@ -131,6 +131,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Overlay ─────────────────────────────────────────────────────────────
   getActiveGameInfo: () => ipcRenderer.invoke('get-active-game-info'),
   closeCurrentGame: (installDir) => ipcRenderer.invoke('close-current-game', installDir),
+  setOverlayPause: enabled => ipcRenderer.invoke('set-overlay-pause', enabled),
+  onOverlayPauseFailed: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('overlay-pause-failed', listener);
+    return () => ipcRenderer.removeListener('overlay-pause-failed', listener);
+  },
   hideOverlay: () => ipcRenderer.invoke('hide-overlay'),
   toggleOverlay: () => ipcRenderer.invoke('toggle-overlay'),
   setOverlaySettings: (settings) => ipcRenderer.invoke('set-overlay-settings', settings),

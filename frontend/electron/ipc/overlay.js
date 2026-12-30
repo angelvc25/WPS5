@@ -13,10 +13,9 @@ function registerOverlayIpc(ctx) {
     killProcessesUnderDir,
     hideOverlayWindow,
     hideTrayIcon,
-    resumeBackgroundTasksAfterGame,
-    notifyGameBackgrounded,
-    suspendLauncherForGame,
-    focusGameWindow,
+    returnHome,
+    dismissOverlay,
+    syncOverlayPause,
     toggleOverlay,
     enqueueTrophyNotification,
     startTrophyPoller,
@@ -39,6 +38,7 @@ function registerOverlayIpc(ctx) {
       image: info.image,
       installDir: info.installDir,
       source: info.source,
+      pauseOnOverlay: !!info.pauseOnOverlay,
     };
   });
 
@@ -46,6 +46,7 @@ function registerOverlayIpc(ctx) {
     const info = state.activeGameInfo;
     if (!info) return { success: false, error: 'No hay juego activo' };
     gameSessionManager.markClosing();
+    syncOverlayPause();
     let ok = false;
     if (info.nativePid) {
       ok = await killProcessTree(info.nativePid);
@@ -53,69 +54,40 @@ function registerOverlayIpc(ctx) {
       const dir = installDirArg || info.installDir;
       ok = await killProcessesUnderDir(dir);
     }
+    if (!ok && state.activeGameInfo === info) {
+      gameSessionManager.markRunning();
+      syncOverlayPause();
+    }
     return { success: ok };
   });
 
   ipcMain.handle('return-to-home', async () => {
-    if (!gameSessionManager.hasActiveSession() || !state.activeGameInfo) {
-      return { success: false, error: 'no-active-session' };
-    }
-    hideOverlayWindow();
-    state.gameBackgrounded = true;
-    hideTrayIcon();
-
-    try { state.mainWindow.webContents.setBackgroundThrottling(false); } catch (_) { }
-    try { state.mainWindow.webContents.send('launcher-suspended', false); } catch (_) { }
-    resumeBackgroundTasksAfterGame();
-    notifyGameBackgrounded(true);
-
-    const forceFocusLauncher = () => {
-      const mainWindow = state.mainWindow;
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      if (!mainWindow.isVisible()) mainWindow.show();
-      mainWindow.show();
-      if (process.platform === 'win32') {
-        mainWindow.setAlwaysOnTop(true);
-        mainWindow.setAlwaysOnTop(false);
-      }
-      mainWindow.focus();
-      console.log('[Return-to-Home] Enfoque de launcher forzado');
-    };
-
-    forceFocusLauncher();
-    setTimeout(forceFocusLauncher, 150);
-    setTimeout(forceFocusLauncher, 400);
-    setTimeout(forceFocusLauncher, 800);
-    setTimeout(forceFocusLauncher, 1500);
-    setTimeout(forceFocusLauncher, 2500);
-
+    returnHome();
     return { success: true };
   });
 
   ipcMain.handle('resume-game', async () => {
-    if (!gameSessionManager.hasActiveSession() || !state.activeGameInfo) {
-      state.gameBackgrounded = false;
+    if (!state.activeGameInfo || gameSessionManager.getActiveSession()?.status !== 'running') {
       return { success: false, error: 'no-active-session' };
     }
-    state.gameBackgrounded = false;
-    notifyGameBackgrounded(false);
-    suspendLauncherForGame('reanudar juego');
-    setTimeout(focusGameWindow, 150);
+    dismissOverlay(true);
     return { success: true };
   });
 
+  ipcMain.handle('set-overlay-pause', (event, enabled) => {
+    if (!state.activeGameInfo || event.sender !== state.overlayWindow?.webContents) return false;
+    state.activeGameInfo.pauseOnOverlay = enabled === true;
+    syncOverlayPause();
+    return state.activeGameInfo.pauseOnOverlay;
+  });
+
   ipcMain.handle('hide-overlay', async () => {
-    hideOverlayWindow();
-    state.gameBackgrounded = false;
-    if (state.activeGameInfo) {
-      focusGameWindow();
-    }
+    dismissOverlay();
     return { success: true };
   });
 
   ipcMain.handle('toggle-overlay', async () => {
-    toggleOverlay();
+    toggleOverlay(true);
     return { success: true };
   });
 
@@ -176,7 +148,7 @@ function registerOverlayIpc(ctx) {
       if (typeof settings.enabled === 'boolean') {
         state.overlayEnabled = settings.enabled;
         if (!state.overlayEnabled) {
-          hideOverlayWindow();
+          dismissOverlay();
           if (state.overlayWindow && !state.overlayWindow.isDestroyed()) {
             try { state.overlayWindow.destroy(); } catch (_) { }
             state.overlayWindow = null;

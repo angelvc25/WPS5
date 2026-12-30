@@ -996,6 +996,9 @@ export default function ConsoleHome() {
         setIsLaunching(false);
         setLaunchingItem(null);
         launchFadeToBlack.value = 0;
+        setDetailVisible(false);
+        libraryGridRef.current?.closeDetail();
+        setIsLibraryDetailVisible(false);
         setFocusArea('main_carousel');
       } else {
         // Reanudando: el launcher vuelve a modo "juego en curso"

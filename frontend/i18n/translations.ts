@@ -843,6 +843,9 @@ const es = {
   'settings.storeSourceDesc': 'Selecciona entre PlayStation Store y Steam',
 
   'overlay.resume': 'Reanudar',
+  'overlay.pauseGame': 'Pausar al abrir el overlay',
+  'overlay.offlineOnly': 'Solo sin conexión y sin antitrampas',
+  'overlay.pauseFailed': 'No se pudo pausar este juego',
   'overlay.switch': 'Cambiar juego',
   'overlay.backToHome': 'volver al home',
   'overlay.close': 'Cerrar juego',
@@ -2118,6 +2121,9 @@ const en: Record<TranslationKey, string> = {
   'settings.storeSourceDesc': 'Choose between PlayStation Store and Steam',
 
   'overlay.resume': 'Resume',
+  'overlay.pauseGame': 'Pause while overlay is open',
+  'overlay.offlineOnly': 'Offline only, without anti-cheat',
+  'overlay.pauseFailed': 'Could not pause this game',
   'overlay.switch': 'Switch game',
   'overlay.backToHome': 'back to home',
   'overlay.close': 'Close game',
@@ -3388,6 +3394,9 @@ const pt: Record<TranslationKey, string> = {
   'settings.storeSourceDesc': 'Selecciona la tienda entre PlayStation Store y Steam',
 
   'overlay.resume': 'Retomar',
+  'overlay.pauseGame': 'Pausar ao abrir o overlay',
+  'overlay.offlineOnly': 'Apenas offline e sem anti-cheat',
+  'overlay.pauseFailed': 'Não foi possível pausar este jogo',
   'overlay.switch': 'Trocar jogo',
   'overlay.backToHome': 'voltar à página inicial',
   'overlay.close': 'Fechar jogo',
