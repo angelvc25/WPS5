@@ -72,6 +72,10 @@ export interface UserSettings {
   showGameMetadata?: boolean;
   /** Muestra el contador de frames por segundo en la esquina superior izquierda. */
   showFpsCounter?: boolean;
+  clock24?: boolean;
+  dateFormat?: 'DMY' | 'MDY' | 'YMD';
+  launcherPlayBehavior?: 'hide' | 'minimize' | 'background';
+  systemBackup?: Pick<UserSettings, 'clock24' | 'dateFormat' | 'showFpsCounter' | 'autoPlayVideo'>;
   /** Configuración de emuladores por consola (id de consola → config). */
   emulators?: Record<string, EmulatorConfig>;
   bootVideoPath?: string;

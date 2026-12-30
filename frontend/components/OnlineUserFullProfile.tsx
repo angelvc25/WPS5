@@ -598,7 +598,8 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
                         {(profile.user.displayName || profile.user.username).slice(0, 1).toUpperCase()}
                       </Text>
                     )}
-                    <View style={styles.profileOnlineDot} />
+                    {!!profile.user.lastSeenAt && Date.now() - Date.parse(profile.user.lastSeenAt) < 300000 &&
+                      <View style={styles.profileOnlineDot} />}
                   </View>
 
                   <View style={styles.profileInfoDetails}>
@@ -614,12 +615,16 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
                       <Text style={[styles.profileHandleText, styles.profileTextShadow]}>
                         @{profile.user.username}
                       </Text>
-                      <Text style={styles.profileHandleSep}>|</Text>
-                      <Ionicons name="game-controller" size={s(14)} color="rgba(255,255,255,0.6)" />
+                      {profile.user.profileVisible === false && (
+                        <Ionicons name="lock-closed-outline" size={s(16)} color="#ddd" />
+                      )}
                       {profile.user.lastSeenAt ? (
-                        <Text style={[styles.profileHandleText, styles.profileTextShadow]}>
-                          {formatLastSeen(t, profile.user.lastSeenAt)}
-                        </Text>
+                        <>
+                          <Text style={styles.profileHandleSep}>|</Text>
+                          <Text style={[styles.profileHandleText, styles.profileTextShadow]}>
+                            {formatLastSeen(t, profile.user.lastSeenAt)}
+                          </Text>
+                        </>
                       ) : null}
                     </View>
                   </View>

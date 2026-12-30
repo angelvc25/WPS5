@@ -1,6 +1,6 @@
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
-import { LANGUAGE_OPTIONS, Language } from '@/i18n/translations';
+import { Language } from '@/i18n/translations';
 import { soundService } from '@/services/soundService';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
@@ -52,9 +52,7 @@ import {
   SPLASH_DOWNLOADED_STORAGE_KEY,
   applyOverlaySettingsToElectron,
   type LauncherPlayBehavior,
-  LAUNCHER_BEHAVIOR_OPTIONS,
   applyLauncherBehaviorToElectron,
-  HIGH_REFRESH_OPTIONS,
 } from './settings/settingsConstants';
 import { createSettingsStyles as createStyles, type ScaleFn } from './settings/SettingsView.styles';
 import { LinkedServicesScreen } from './settings/LinkedServicesScreen';
@@ -140,6 +138,7 @@ export default function SettingsView({
   const styles = useMemo(() => createStyles(s), [s]);
 
   const [currentScreen, setCurrentScreen] = useState<SettingsScreenType>(initialScreen);
+  const [accountsSection, setAccountsSection] = useState<'services' | 'account' | 'privacy'>('services');
   const [screenHistory, setScreenHistory] = useState<SettingsScreenType[]>([]);
 
   // Focus navigation state
@@ -152,22 +151,6 @@ export default function SettingsView({
   const [platformsLeftIndex, setPlatformsLeftIndex] = useState(0);
   const [platformsFocusArea, setPlatformsFocusArea] = useState<'left' | 'right'>('left');
   const epicPanelRef = useRef<EpicPlatformSettingsPanelHandle>(null);
-  const [systemLeftIndex, setSystemLeftIndex] = useState(0);
-  const [systemFocusArea, setSystemFocusArea] = useState<'left' | 'right'>('left');
-
-  // HDMI toggles state for System sub-screen
-  const [hdmiDeviceLink, setHdmiDeviceLink] = useState(true);
-  const [hdmiHdcp, setHdmiHdcp] = useState(false);
-
-  // GPU / Hardware Acceleration info
-  const [gpuInfo, setGpuInfo] = useState<any>(null);
-  const [gpuLoading, setGpuLoading] = useState(false);
-
-  // Info de displays / frecuencia de refresco (alto refresco)
-  const [displayInfo, setDisplayInfo] = useState<any>(null);
-  const [displayLoading, setDisplayLoading] = useState(false);
-  const displayInfoRequestedRef = useRef(false);
-
   // Splash Videos (SteamDeckRepo) state
   const [splashQuery, setSplashQuery] = useState('');
   const [splashType, setSplashType] = useState<SplashFilterType>('all');
@@ -340,6 +323,7 @@ export default function SettingsView({
 
   useEffect(() => {
     if (visible) {
+      setAccountsSection('services');
       setCurrentScreen(initialScreen);
       setScreenHistory([]);
       setMainFocusIndex(0);
@@ -347,8 +331,6 @@ export default function SettingsView({
       setSubColumnIndex(0);
       setAccessibilityLeftIndex(0);
       setAccessibilityFocusArea('left');
-      setSystemLeftIndex(0);
-      setSystemFocusArea('left');
     }
   }, [visible, initialScreen]);
 
@@ -548,9 +530,8 @@ export default function SettingsView({
     setScreenHistory((prev) => [...prev, currentScreen]);
     setCurrentScreen(screen);
     setSubFocusIndex(0);
-    if (screen === 'system') {
-      setSystemFocusArea('left');
-      setSystemLeftIndex(0);
+    if (screen === 'users_and_accounts') {
+      setAccountsSection('services');
     } else if (screen === 'accessibility') {
       setAccessibilityFocusArea('left');
       setAccessibilityLeftIndex(0);
@@ -657,24 +638,6 @@ export default function SettingsView({
       } as any,
     });
     applyLauncherBehaviorToElectron(behavior);
-  };
-
-  // ── Alto refresco (elimina el tope de 60 fps de Chromium) ───────────────
-  const persistHighRefreshMode = (mode: 'auto' | 'on' | 'off') => {
-    if (Platform.OS === 'web' && (window as any).electronAPI?.setHighRefreshMode) {
-      (window as any).electronAPI
-        .setHighRefreshMode(mode)
-        .then((result: any) => {
-          if (result?.success) {
-            setDisplayInfo((prev: any) => ({
-              ...(prev || {}),
-              highRefreshMode: result.highRefreshMode,
-              highRefreshApplied: result.highRefreshMode !== 'off',
-            }));
-          }
-        })
-        .catch(() => { });
-    }
   };
 
   const activateAccessibilityRightItem = () => {
@@ -855,42 +818,6 @@ export default function SettingsView({
     }
   };
 
-  // ── System screen: right-column focus helpers ────────────────────────────
-  const getSystemRightMaxIndex = () => {
-    if (systemLeftIndex === 1) return 1; // HDMI toggles
-    if (systemLeftIndex === 2) return Math.max(0, LANGUAGE_OPTIONS.length - 1);
-    if (systemLeftIndex === 4) return LAUNCHER_BEHAVIOR_OPTIONS.length - 1; // Comportamiento del launcher
-    if (systemLeftIndex === 5) return HIGH_REFRESH_OPTIONS.length; // 3 modos + toggle del contador de fps
-    return 0;
-  };
-
-  const activateSystemRightItem = () => {
-    if (systemLeftIndex === 1) {
-      if (subFocusIndex === 0) setHdmiDeviceLink((prev) => !prev);
-      else if (subFocusIndex === 1) setHdmiHdcp((prev) => !prev);
-    } else if (systemLeftIndex === 2) {
-      const opt = LANGUAGE_OPTIONS[subFocusIndex];
-      if (opt) changeLanguage(opt.id);
-    } else if (systemLeftIndex === 4) {
-      const opt = LAUNCHER_BEHAVIOR_OPTIONS[subFocusIndex];
-      if (opt) persistLauncherBehavior(opt.id);
-    } else if (systemLeftIndex === 5) {
-      // Las tres primeras filas son los modos de alto refresco; la cuarta
-      // activa/desactiva el contador de fps.
-      if (subFocusIndex === HIGH_REFRESH_OPTIONS.length) {
-        updateUser({
-          settings: {
-            ...activeUser?.settings,
-            showFpsCounter: !activeUser?.settings?.showFpsCounter,
-          } as any,
-        });
-      } else {
-        const opt = HIGH_REFRESH_OPTIONS[subFocusIndex];
-        if (opt) persistHighRefreshMode(opt.id);
-      }
-    }
-  };
-
   // Cuando el modal de preview de splash está abierto, el elemento DOM
   // enfocado (p.ej. el botón ✕ de cerrar) recibiría Enter en fase de target
   // y dispararía su click nativo ANTES de que el handler de burbuja (abajo)
@@ -956,7 +883,7 @@ export default function SettingsView({
       }
 
       // El perfil, los servicios vinculados y los temas gestionan su propio teclado.
-      if (currentScreen === 'profile' || currentScreen === 'users_and_accounts' || currentScreen === 'themes') return;
+      if (currentScreen === 'profile' || currentScreen === 'profile_edit' || currentScreen === 'online_auth' || currentScreen === 'users_and_accounts' || currentScreen === 'themes' || currentScreen === 'system') return;
 
       if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
         if (!isInput) {
@@ -1310,42 +1237,6 @@ export default function SettingsView({
             soundService.playActivation?.();
           }
         }
-      } else if (currentScreen === 'system') {
-        if (systemFocusArea === 'left') {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setSystemLeftIndex((prev) => Math.min(prev + 1, 5));
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setSystemLeftIndex((prev) => Math.max(prev - 1, 0));
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
-            e.preventDefault();
-            setSystemFocusArea('right');
-            setSubFocusIndex(0);
-            soundService.playNavigation();
-          }
-        } else {
-          if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            setSystemFocusArea('left');
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            const maxIdx = getSystemRightMaxIndex();
-            setSubFocusIndex((prev) => Math.min(prev + 1, maxIdx));
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setSubFocusIndex((prev) => Math.max(prev - 1, 0));
-            soundService.playNavigation();
-          } else if (e.key === 'Enter') {
-            e.preventDefault();
-            activateSystemRightItem();
-            soundService.playActivation?.();
-          }
-        }
       } else {
         // Other sub-screens
         if (e.key === 'ArrowDown') {
@@ -1385,8 +1276,6 @@ export default function SettingsView({
     splashPreviewPost,
     splashModalFocusIndex,
     splashModalActions,
-    systemLeftIndex,
-    systemFocusArea,
     platformsLeftIndex,
     platformsFocusArea,
     allUsers,
@@ -1394,8 +1283,6 @@ export default function SettingsView({
     onGamePress,
     screenHistory,
     activeUser,
-    hdmiDeviceLink,
-    hdmiHdcp,
     updateUser,
     changeLanguage,
     onOpenBgModal,
@@ -2921,30 +2808,15 @@ export default function SettingsView({
   // =========================================================================
   const renderSystemScreen = () => (
     <SettingsSystemScreen
-      styles={styles}
+      visible={visible}
+      updateUser={updateUser}
+      persistLauncherBehavior={persistLauncherBehavior}
+      onThemes={() => navigateToScreen('themes')}
       s={s}
       onBack={handleBack}
       activeUser={activeUser}
       language={language}
       changeLanguage={changeLanguage}
-      systemLeftIndex={systemLeftIndex}
-      setSystemLeftIndex={setSystemLeftIndex}
-      systemFocusArea={systemFocusArea}
-      subFocusIndex={subFocusIndex}
-      hdmiDeviceLink={hdmiDeviceLink}
-      setHdmiDeviceLink={setHdmiDeviceLink}
-      hdmiHdcp={hdmiHdcp}
-      setHdmiHdcp={setHdmiHdcp}
-      persistLauncherBehavior={persistLauncherBehavior}
-      gpuInfo={gpuInfo}
-      setGpuInfo={setGpuInfo}
-      gpuLoading={gpuLoading}
-      setGpuLoading={setGpuLoading}
-      displayInfo={displayInfo}
-      setDisplayInfo={setDisplayInfo}
-      displayLoading={displayLoading}
-      setDisplayLoading={setDisplayLoading}
-      displayInfoRequestedRef={displayInfoRequestedRef}
     />
   );
 
@@ -3095,6 +2967,12 @@ export default function SettingsView({
               key={activeUser?.id}
               userId={activeUser?.id}
               steamId={activeUser?.settings?.steamId}
+              initialSection={accountsSection}
+              onlineUserId={activeUser?.settings?.onlineUserId}
+              avatar={userAvatarUri}
+              onEditProfile={() => { setAccountsSection('account'); navigateToScreen('profile_edit'); }}
+              onSignIn={origin => { setAccountsSection(origin); navigateToScreen('online_auth'); }}
+              onSignedOut={() => updateUser({ settings: { onlineUserId: '', onlineUsername: '' } })}
               onActiveDeleted={() => { if (activeUser) onSwitchUser?.(activeUser); }}
               onSteamLogin={handleSteamLogin}
               onSteamLogout={() => updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any })}
@@ -3104,8 +2982,9 @@ export default function SettingsView({
               s={s}
             />
           )}
-          {currentScreen === 'profile' && (
+          {(currentScreen === 'profile' || currentScreen === 'profile_edit') && (
             <UserProfileView
+              editOnly={currentScreen === 'profile_edit'}
               visible={visible}
               activeUser={activeUser}
               updateUser={updateUser}
@@ -3135,6 +3014,7 @@ export default function SettingsView({
           )}
           {currentScreen === 'online_auth' && (
             <OnlineAuthView
+              onSuccess={screenHistory[screenHistory.length - 1] === 'users_and_accounts' ? handleBack : undefined}
               activeUser={activeUser}
               updateUser={updateUser}
               libraryGames={libraryGames}
@@ -3179,22 +3059,24 @@ export default function SettingsView({
 
 
         {/* Control Prompt Bar at Bottom */}
-        <View style={styles.bottomControlBarContainer}>
-          <View style={[styles.bottomControlBar, {}]}>
-            <PSIcon
-              char={PSIcons.cross}
-              size={s(26)}
-              color={'#fff'}
-            />
-            <Text style={styles.bottomBarText}>{t('common.select')}</Text>
-            <PSIcon
-              char={PSIcons.circle}
-              size={s(26)}
-              color={'#fff'}
-            />
-            <Text style={styles.bottomBarText}>{t('common.back')}</Text>
+        {currentScreen !== 'system' && (
+          <View style={styles.bottomControlBarContainer}>
+            <View style={[styles.bottomControlBar, {}]}>
+              <PSIcon
+                char={PSIcons.cross}
+                size={s(26)}
+                color={'#fff'}
+              />
+              <Text style={styles.bottomBarText}>{t('common.select')}</Text>
+              <PSIcon
+                char={PSIcons.circle}
+                size={s(26)}
+                color={'#fff'}
+              />
+              <Text style={styles.bottomBarText}>{t('common.back')}</Text>
+            </View>
           </View>
-        </View>
+        )}
       </Animated.View>
 
       <VirtualKeyboard

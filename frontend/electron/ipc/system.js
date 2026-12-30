@@ -137,6 +137,12 @@ function registerSystemIpc(ctx) {
   });
 
   // ── Información de displays y frecuencia de refresco ──────────────────
+  ipcMain.handle('open-date-time-settings', async () => {
+    if (process.platform !== 'win32') return false;
+    await require('electron').shell.openExternal('ms-settings:dateandtime');
+    return true;
+  });
+
   ipcMain.handle('get-display-info', async () => {
     try {
       const info = await getDisplayRefreshInfo();

@@ -1,3 +1,4 @@
+import { recordSystemError } from '@/services/systemHistory';
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,6 +25,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    recordSystemError('interface');
     console.error('[ErrorBoundary] Error no controlado atrapado:', error, errorInfo);
   }
 

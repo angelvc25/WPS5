@@ -269,6 +269,14 @@ export default function OnlineAuthView({
         return;
       }
 
+      if (recoveryCode) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          setRecoveryCode(null);
+          onSuccess?.();
+        }
+        return;
+      }
       if (isLinked) return;
 
       const maxFocus = mode === 'register' ? 5 : 4;
@@ -325,7 +333,7 @@ export default function OnlineAuthView({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mode, focusedIndex, isLinked, showHelpModal, username, password, displayName, busy]);
+  }, [mode, focusedIndex, isLinked, showHelpModal, username, password, displayName, busy, recoveryCode, onSuccess, onBack]);
 
   const handleSubmit = async () => {
     if (busy) return;
@@ -550,7 +558,7 @@ export default function OnlineAuthView({
         )}
 
         {/* CASO: USUARIO YA CONECTADO ONLINE */}
-        {isLinked && session && !validating && (
+        {isLinked && session && !validating && !recoveryCode && (
           <View style={[styles.linkedWrapper, { maxWidth: s(900), marginTop: s(20) }]}>
             <View style={[styles.linkedCard, { padding: s(28), borderRadius: s(14) }]}>
               <View style={[styles.linkedRow, { gap: s(18) }]}>
@@ -684,7 +692,7 @@ export default function OnlineAuthView({
         )}
 
         {/* CASO: LOGIN / REGISTRO MANUAL CON EL DISENO PS5 EXACTO */}
-        {!isLinked && !validating && recoveryCode && (
+        {!validating && recoveryCode && (
           <View style={[styles.authMainContainer, { marginTop: s(28), alignItems: 'center' }]}>
             <View style={[styles.modalCard, { width: s(560), padding: s(36), borderRadius: s(16), alignItems: 'center' }]}>
               <Ionicons name="shield-checkmark-outline" size={s(48)} color="#4CAF50" style={{ marginBottom: s(16) }} />

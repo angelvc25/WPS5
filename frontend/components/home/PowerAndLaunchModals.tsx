@@ -109,7 +109,7 @@ export function UserPowerModal({
               <Text style={styles.statusSeparator}>|</Text>
               <View style={styles.statusInfo}>
                 <Ionicons name="time-outline" size={16} color="#A0A0C0" />
-                <ClockText style={styles.statusText} />
+                <ClockText clock24={activeUser?.settings?.clock24} style={styles.statusText} />
               </View>
             </View>
           </View>

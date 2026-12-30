@@ -14,6 +14,8 @@ export function getOnlineApiBase(): string {
 const SESSION_KEY = 'wps5_online_session_v1';
 const REQUEST_TIMEOUT_MS = 15000;
 
+export type Visibility = 'public' | 'friends' | 'private';
+
 export interface OnlineUser {
   id: string;
   username: string;
@@ -23,7 +25,11 @@ export interface OnlineUser {
   bio: string | null;
   /** SteamID64 vinculado (para matchear con amigos de Steam). */
   steamId: string | null;
-  libraryVisibility: string;
+  profileVisible?: boolean;
+  profileVisibility?: Visibility;
+  libraryVisibility?: Visibility;
+  trophiesVisibility?: Visibility;
+  statusVisibility?: Visibility;
   createdAt: string | null;
   lastSeenAt: string | null;
 }
@@ -354,6 +360,8 @@ export async function regenerateRecoveryCode(): Promise<AuthResult> {
 
 export async function logoutOnlineAccount(): Promise<void> {
   const session = readStoredSession();
+  // Clear the current profile before the request can outlive it.
+  writeStoredSession(null);
   if (session) {
     try {
       await request('/auth/logout', { method: 'POST' }, session.token);
@@ -361,7 +369,6 @@ export async function logoutOnlineAccount(): Promise<void> {
       /* aunque falle en red, se cierra local */
     }
   }
-  writeStoredSession(null);
 }
 
 export async function fetchOnlineMe(token?: string): Promise<OnlineUser | null> {
@@ -407,17 +414,23 @@ export interface OnlineProfileUpdate {
   avatarUrl?: string | null;
   coverUrl?: string | null;
   steamId?: string | null;
-  libraryVisibility?: 'public' | 'friends' | 'private';
+  profileVisibility?: Visibility;
+  libraryVisibility?: Visibility;
+  trophiesVisibility?: Visibility;
+  statusVisibility?: Visibility;
 }
 
 /** PATCH /users/me — actualiza el perfil y refresca el usuario en sesión. */
 export async function updateOnlineProfile(input: OnlineProfileUpdate): Promise<OnlineUser> {
+  const token = getOnlineSession()?.token;
   const data = await authedOnlineRequest<{ user: OnlineUser }>('/users/me', {
     method: 'PATCH',
     body: JSON.stringify(input),
   });
   const current = readStoredSession();
-  if (current) writeStoredSession({ ...current, user: data.user });
+  if (current && current.token === token && current.user.id === data.user.id) {
+    writeStoredSession({ ...current, user: data.user });
+  }
   return data.user;
 }
 

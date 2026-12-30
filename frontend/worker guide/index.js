@@ -330,7 +330,7 @@ async function handleLogin(request, env) {
   try {
     const user = await env.DB.prepare(`
       SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, password_hash, password_salt,
-             library_visibility, created_at, last_seen_at
+             library_visibility, profile_visibility, trophies_visibility, status_visibility, created_at, last_seen_at
       FROM users
       WHERE username = ?
       LIMIT 1
@@ -508,6 +508,22 @@ async function handleRegenerateRecoveryCode(request, env) {
   }
 }
 
+// Bind the viewer twice. Avoid one friendship lookup per search result.
+const directoryQuery = `
+  WITH directory AS (
+    SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility,
+           profile_visibility, trophies_visibility, status_visibility, created_at, last_seen_at,
+           EXISTS (
+             SELECT 1 FROM friendships f WHERE f.status = 'accepted' AND
+               ((f.requester_id = ? AND f.addressee_id = users.id)
+                OR (f.addressee_id = ? AND f.requester_id = users.id))
+           ) AS is_friend
+    FROM users
+  )
+  SELECT * FROM directory
+`;
+const visibleProfile = "(profile_visibility = 'public' OR (profile_visibility = 'friends' AND is_friend))";
+
 async function handleUserSearch(request, url, env) {
   if (request.method !== "GET") return methodNotAllowed(["GET", "OPTIONS"]);
   if (!env.DB) return databaseNotConfigured();
@@ -525,18 +541,17 @@ async function handleUserSearch(request, url, env) {
 
   try {
     const result = await env.DB.prepare(`
-      SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility, created_at, last_seen_at
-      FROM users
-      WHERE username LIKE ? OR display_name LIKE ?
+      ${directoryQuery}
+      WHERE username LIKE ? OR (${visibleProfile} AND display_name LIKE ?)
       ORDER BY username ASC
       LIMIT 20
-    `).bind(`%${q}%`, `%${q}%`).all();
+    `).bind(auth.user.id, auth.user.id, `%${q}%`, `%${q}%`).all();
 
     return jsonResponse({
       success: true,
       users: (result.results || [])
         .filter((user) => user.id !== auth.user.id)
-        .map(publicUser),
+        .map(user => viewerUser(user, !!user.is_friend)),
     });
   } catch (error) {
     console.error("User search error:", error);
@@ -558,7 +573,7 @@ async function handleUserProfile(request, username, env) {
 
   try {
     const user = await env.DB.prepare(`
-      SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility, created_at, last_seen_at
+      SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility, profile_visibility, trophies_visibility, status_visibility, created_at, last_seen_at
       FROM users
       WHERE username = ?
       LIMIT 1
@@ -572,7 +587,7 @@ async function handleUserProfile(request, username, env) {
 
     return jsonResponse({
       success: true,
-      user: publicUser(user),
+      user: auth.user.id === user.id ? publicUser(user) : viewerUser(user, friendship?.status === "accepted"),
       friendship: friendship ? friendship.status : "none",
       isSelf: auth.user.id === user.id,
     });
@@ -597,16 +612,16 @@ async function handleUserDiscover(request, url, env) {
 
   try {
     const result = await env.DB.prepare(`
-      SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility, created_at, last_seen_at
-      FROM users
-      WHERE id != ?
-      ORDER BY last_seen_at DESC
+      ${directoryQuery}
+      WHERE id != ? AND ${visibleProfile}
+      ORDER BY CASE WHEN status_visibility = 'public' OR (status_visibility = 'friends' AND is_friend)
+        THEN last_seen_at END DESC, username ASC
       LIMIT ?
-    `).bind(auth.user.id, limit).all();
+    `).bind(auth.user.id, auth.user.id, auth.user.id, limit).all();
 
     return jsonResponse({
       success: true,
-      users: (result.results || []).map(publicUser),
+      users: (result.results || []).map(user => viewerUser(user, !!user.is_friend)),
     });
   } catch (error) {
     console.error("User discover error:", error);
@@ -670,11 +685,17 @@ async function handleUserUpdate(request, env) {
     updates.steam_id = v || null;
   }
 
-  if (data.libraryVisibility !== undefined) {
-    if (!["public", "friends", "private"].includes(data.libraryVisibility)) {
-      return jsonResponse({ success: false, error: "libraryVisibility must be public, friends or private" }, 400);
+  for (const [key, column] of Object.entries({
+    profileVisibility: "profile_visibility",
+    libraryVisibility: "library_visibility",
+    trophiesVisibility: "trophies_visibility",
+    statusVisibility: "status_visibility",
+  })) {
+    if (data[key] === undefined) continue;
+    if (!["public", "friends", "private"].includes(data[key])) {
+      return jsonResponse({ success: false, error: key + " must be public, friends or private" }, 400);
     }
-    updates.library_visibility = data.libraryVisibility;
+    updates[column] = data[key];
   }
 
   if (Object.keys(updates).length === 0) {
@@ -689,7 +710,7 @@ async function handleUserUpdate(request, env) {
     ).bind(...Object.values(updates), now, auth.user.id).run();
 
     const user = await env.DB.prepare(`
-      SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility, created_at, last_seen_at
+      SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility, profile_visibility, trophies_visibility, status_visibility, created_at, last_seen_at
       FROM users WHERE id = ? LIMIT 1
     `).bind(auth.user.id).first();
 
@@ -899,7 +920,7 @@ async function handleFriendsList(request, env) {
         u.cover_url,
         u.bio,
         u.steam_id,
-        u.library_visibility,
+        u.library_visibility, u.profile_visibility, u.trophies_visibility, u.status_visibility,
         u.created_at AS user_created_at,
         u.last_seen_at
       FROM friendships f
@@ -917,18 +938,7 @@ async function handleFriendsList(request, env) {
       success: true,
       friends: (result.results || []).map((row) => ({
         friendshipId: row.id,
-        user: publicUser({
-          id: row.user_id,
-          username: row.username,
-          display_name: row.display_name,
-          avatar_url: row.avatar_url,
-          cover_url: row.cover_url,
-          bio: row.bio,
-          steam_id: row.steam_id,
-          library_visibility: row.library_visibility,
-          created_at: row.user_created_at,
-          last_seen_at: row.last_seen_at,
-        }),
+        user: viewerUser({ ...row, id: row.user_id, created_at: row.user_created_at }, true),
         friendshipCreatedAt: row.created_at,
       })),
     });
@@ -956,7 +966,7 @@ async function handleFriendRequests(request, env) {
         u.cover_url,
         u.bio,
         u.steam_id,
-        u.library_visibility,
+        u.library_visibility, u.profile_visibility, u.trophies_visibility, u.status_visibility,
         u.created_at AS user_created_at,
         u.last_seen_at
       FROM friendships f
@@ -971,18 +981,7 @@ async function handleFriendRequests(request, env) {
       requests: (result.results || []).map((row) => ({
         id: row.id,
         createdAt: row.created_at,
-        user: publicUser({
-          id: row.user_id,
-          username: row.username,
-          display_name: row.display_name,
-          avatar_url: row.avatar_url,
-          cover_url: row.cover_url,
-          bio: row.bio,
-          steam_id: row.steam_id,
-          library_visibility: row.library_visibility,
-          created_at: row.user_created_at,
-          last_seen_at: row.last_seen_at,
-        }),
+        user: viewerUser({ ...row, id: row.user_id, created_at: row.user_created_at }, false),
       })),
     });
   } catch (error) {
@@ -998,7 +997,7 @@ async function handleOwnLibrary(request, env) {
   if (!auth.ok) return auth.response;
 
   if (request.method === "GET") {
-    return getLibraryForUser(env.DB, auth.user, auth.user.id, true);
+    return getLibraryForUser(env.DB, auth.user, auth.user.id);
   }
 
   if (request.method === "POST") {
@@ -1053,32 +1052,12 @@ async function handleUserLibrary(request, userId, env) {
     return jsonResponse({ success: false, error: "User not found" }, 404);
   }
 
-  return getLibraryForUser(env.DB, target, auth.user.id, false);
+  return getLibraryForUser(env.DB, target, auth.user.id);
 }
 
-async function getLibraryForUser(db, targetUser, viewerId, isSelf) {
-  const visibility = targetUser.library_visibility || "friends";
-
-  if (!isSelf && visibility === "private") {
-    return jsonResponse({
-      success: true,
-      visible: false,
-      reason: "private",
-      library: [],
-    });
-  }
-
-  if (!isSelf && visibility === "friends") {
-    const friendship = await getFriendship(db, viewerId, targetUser.id);
-    if (friendship?.status !== "accepted") {
-      return jsonResponse({
-        success: true,
-        visible: false,
-        reason: "friends_only",
-        library: [],
-      });
-    }
-  }
+async function getLibraryForUser(db, targetUser, viewerId) {
+  const reason = await visibilityDenial(db, targetUser.library_visibility, targetUser.id, viewerId);
+  if (reason) return jsonResponse({ success: true, visible: false, reason, library: [] });
 
   try {
     // Un solo documento JSON por usuario (ver user_libraries).
@@ -1251,7 +1230,7 @@ async function addLibraryGame(db, user, data) {
 }
 
 // ── Trofeos: resumen por juego en un documento por usuario ───────────────
-// La visibilidad sigue a la biblioteca (library_visibility).
+// La visibilidad de los trofeos es independiente de la biblioteca.
 //
 // Migración D1 (ejecutar una vez en la consola SQL):
 //   CREATE TABLE IF NOT EXISTS user_trophies (
@@ -1371,23 +1350,15 @@ async function handleUserTrophies(request, userId, env) {
   if (!auth.ok) return auth.response;
 
   const target = await env.DB.prepare(
-    "SELECT id, username, library_visibility FROM users WHERE id = ? LIMIT 1"
+    "SELECT id, username, trophies_visibility FROM users WHERE id = ? LIMIT 1"
   ).bind(userId).first();
 
   if (!target) {
     return jsonResponse({ success: false, error: "User not found" }, 404);
   }
 
-  const visibility = target.library_visibility || "friends";
-  if (target.id !== auth.user.id && visibility === "private") {
-    return jsonResponse({ success: true, visible: false, reason: "private", trophies: [] });
-  }
-  if (target.id !== auth.user.id && visibility === "friends") {
-    const friendship = await getFriendship(env.DB, auth.user.id, target.id);
-    if (friendship?.status !== "accepted") {
-      return jsonResponse({ success: true, visible: false, reason: "friends_only", trophies: [] });
-    }
-  }
+  const reason = await visibilityDenial(env.DB, target.trophies_visibility, target.id, auth.user.id);
+  if (reason) return jsonResponse({ success: true, visible: false, reason, trophies: [] });
 
   try {
     const rows = await readUserTrophiesDoc(env.DB, target.id);
@@ -1414,7 +1385,7 @@ async function handleMutualFriends(request, userId, env) {
   if (!auth.ok) return auth.response;
 
   const target = await env.DB.prepare(
-    "SELECT id FROM users WHERE id = ? LIMIT 1"
+    "SELECT id, profile_visibility FROM users WHERE id = ? LIMIT 1"
   ).bind(userId).first();
 
   if (!target) {
@@ -1434,6 +1405,9 @@ async function handleMutualFriends(request, userId, env) {
       return new Set((res.results || []).map((r) => r.fid));
     };
     const mine = await friendIds(auth.user.id);
+    if (!canView(target.profile_visibility, mine.has(target.id))) {
+      return jsonResponse({ success: true, mutual: [] });
+    }
     const theirs = await friendIds(target.id);
     const mutualIds = [...mine].filter((id) => theirs.has(id)).slice(0, 200);
     if (mutualIds.length === 0) {
@@ -1441,11 +1415,11 @@ async function handleMutualFriends(request, userId, env) {
     }
     const placeholders = mutualIds.map(() => "?").join(",");
     const rows = await env.DB.prepare(`
-      SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility, created_at, last_seen_at
+      SELECT id, username, display_name, avatar_url, cover_url, bio, steam_id, library_visibility, profile_visibility, trophies_visibility, status_visibility, created_at, last_seen_at
       FROM users WHERE id IN (${placeholders})
-      ORDER BY display_name ASC
+      ORDER BY username ASC
     `).bind(...mutualIds).all();
-    return jsonResponse({ success: true, mutual: (rows.results || []).map(publicUser) });
+    return jsonResponse({ success: true, mutual: (rows.results || []).map(user => viewerUser(user, true)) });
   } catch (error) {
     console.error("Mutual friends error:", error);
     return jsonResponse({ success: false, error: "Failed to load mutual friends" }, 500);
@@ -1476,7 +1450,7 @@ async function requireAuth(request, db) {
         u.cover_url,
         u.bio,
         u.steam_id,
-        u.library_visibility,
+        u.library_visibility, u.profile_visibility, u.trophies_visibility, u.status_visibility,
         u.created_at,
         u.last_seen_at
       FROM sessions s
@@ -1568,6 +1542,33 @@ async function touchLastSeen(db, userId) {
 //     code_hash TEXT NOT NULL,
 //     created_at TEXT NOT NULL
 //   );
+async function visibilityDenial(db, visibility, ownerId, viewerId) {
+  if (ownerId === viewerId || visibility === "public") return null;
+  if (visibility !== "friends") return "private";
+  const friendship = await getFriendship(db, viewerId, ownerId);
+  return friendship?.status === "accepted" ? null : "friends_only";
+}
+
+function canView(visibility, friend) {
+  return visibility === "public" || (visibility === "friends" && friend);
+}
+
+// Other accounts always have a handle for friend requests. Profile details
+// and activity are independent, including in search results and friend lists.
+function viewerUser(user, friend) {
+  const result = publicUser(user);
+  const profileVisible = canView(result.profileVisibility, friend);
+  if (!profileVisible) {
+    result.displayName = result.username;
+    result.avatarUrl = result.coverUrl = result.bio = result.steamId = result.createdAt = null;
+  }
+  if (!canView(result.statusVisibility, friend)) result.lastSeenAt = null;
+  // WPS5 uses Steam IDs to attach live game information to friend rows.
+  if (!result.lastSeenAt || !canView(result.libraryVisibility, friend)) result.steamId = null;
+  const { profileVisibility, libraryVisibility, trophiesVisibility, statusVisibility, ...visible } = result;
+  return { ...visible, profileVisible };
+}
+
 function publicUser(user) {
   return {
     id: user.id,
@@ -1578,6 +1579,9 @@ function publicUser(user) {
     bio: user.bio ?? null,
     steamId: user.steam_id ?? user.steamId ?? null,
     libraryVisibility: user.library_visibility ?? "friends",
+    profileVisibility: user.profile_visibility ?? "public",
+    trophiesVisibility: user.trophies_visibility ?? user.library_visibility ?? "friends",
+    statusVisibility: user.status_visibility ?? "public",
     createdAt: user.created_at ?? user.createdAt ?? null,
     lastSeenAt: user.last_seen_at ?? user.lastSeenAt ?? null,
   };

@@ -195,6 +195,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Info de displays / frecuencia de refresco (alto refresco) ───────────
   // Devuelve { displays, primaryRefreshRate, targetRefreshRate,
   // highRefreshMode, highRefreshApplied }.
+  openDateTimeSettings: () => ipcRenderer.invoke('open-date-time-settings'),
   getDisplayInfo: () => ipcRenderer.invoke('get-display-info'),
   // Cambia el modo de alto refresco ('auto' | 'on' | 'off'). El switch de
   // Chromium solo se puede aplicar al arrancar: requiere reiniciar.

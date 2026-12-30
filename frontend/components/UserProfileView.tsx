@@ -412,6 +412,7 @@ function BlurredArt({
 }
 
 export interface UserProfileViewProps {
+  editOnly?: boolean;
   visible: boolean;
   activeUser: UserProfile | null;
   updateUser: (updates: Partial<UserProfile>) => void;
@@ -431,6 +432,7 @@ export interface UserProfileViewProps {
 }
 
 export default function UserProfileView({
+  editOnly = false,
   visible,
   activeUser,
   updateUser,
@@ -463,7 +465,7 @@ export default function UserProfileView({
   };
 
   // Pantalla interna del perfil: vista, lista de campos o detalle de campo.
-  const [profileScreen, setProfileScreen] = useState<'view' | 'edit' | 'detail'>('view');
+  const [profileScreen, setProfileScreen] = useState<'view' | 'edit' | 'detail'>(editOnly ? 'edit' : 'view');
   const [editListIndex, setEditListIndex] = useState(0);
 
   const [profileActiveTab, setProfileActiveTab] = useState<ProfileTab>('overview');
@@ -1058,7 +1060,7 @@ export default function UserProfileView({
         e.stopPropagation();
         soundService.playBack?.();
         if (profileScreen === 'detail') setProfileScreen('edit');
-        else if (profileScreen === 'edit') setProfileScreen('view');
+        else if (profileScreen === 'edit' && !editOnly) setProfileScreen('view');
         else onRequestBack();
         return;
       }
@@ -1393,6 +1395,7 @@ export default function UserProfileView({
   }, [
     visible,
     profileScreen,
+    editOnly,
     profileActiveTab,
     profileFocusArea,
     profileActionIndex,
@@ -1905,7 +1908,7 @@ export default function UserProfileView({
       {profileScreen === 'edit' && (
         <View style={styles.contentWrapper}>
           <View style={styles.subScreenHeader}>
-            <TouchableOpacity style={styles.backButtonInline} onPress={() => setProfileScreen('view')}>
+            <TouchableOpacity style={styles.backButtonInline} onPress={editOnly ? onRequestBack : () => setProfileScreen('view')}>
               <Ionicons name="arrow-back" size={s(24)} color="#FFF" />
             </TouchableOpacity>
             <Text style={styles.subScreenHeaderTitle}>{t('settings.profile')}</Text>

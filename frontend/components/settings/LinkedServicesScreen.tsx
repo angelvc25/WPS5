@@ -1,7 +1,9 @@
 import { useTranslation } from '@/contexts/LanguageContext';
+import { PrivacyPanel } from './PrivacyPanel';
 import { DeleteUsersPanel } from './DeleteUsersPanel';
 import ProfilePinScreen, { type PinAction } from '../ProfilePinScreen';
 import { automaticProfile, hasPin, setAutomaticProfile } from '@/services/profileLogin';
+import { getOnlineSession, logoutOnlineAccount, subscribeOnlineSession } from '@/services/onlineAccountService';
 import { soundService } from '@/services/soundService';
 import { toastService } from '@/services/toastService';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +20,12 @@ type Service = typeof services[number];
 interface Props {
   userId?: string;
   steamId?: string;
+  initialSection: 'services' | 'account' | 'privacy';
+  onlineUserId?: string;
+  avatar?: string | null;
+  onEditProfile: () => void;
+  onSignIn: (origin: 'account' | 'privacy') => void;
+  onSignedOut: () => void;
   onActiveDeleted: () => void;
   onSteamLogin: () => Promise<void>;
   onSteamLogout: () => void;
@@ -40,7 +48,10 @@ function Logo({ service, size }: { service: Service; size: number }) {
   );
 }
 
-export function LinkedServicesScreen({ userId, steamId, onActiveDeleted, onSteamLogin, onSteamLogout, onSyncCompleted, onBack, styles, s }: Props) {
+export function LinkedServicesScreen({
+  userId, steamId, initialSection, onlineUserId, avatar, onEditProfile, onSignIn, onSignedOut,
+  onActiveDeleted, onSteamLogin, onSteamLogout, onSyncCompleted, onBack, styles, s,
+}: Props) {
   const { t } = useTranslation();
   const epic = useEpicAccount(userId, onSyncCompleted);
   const panel = useRef<EpicPlatformSettingsPanelHandle>(null);
@@ -48,10 +59,31 @@ export function LinkedServicesScreen({ userId, steamId, onActiveDeleted, onSteam
   const offset = useRef(0);
   const [steamBusy, setSteamBusy] = useState(false);
   const [page, setPage] = useState<'section' | 'list' | 'detail'>('section');
-  const sections = [t('settings.linkedServices'), t('login.section'), t('users.deleteSection')];
-  const [section, setSection] = useState(0);
-  const login = section === 1;
-  const deleting = section === 2;
+  const sections = [t('settings.account'), t('privacy.title'), t('settings.linkedServices'), t('login.section'), t('users.deleteSection')];
+  const [section, setSection] = useState(initialSection === 'account' ? 0 : initialSection === 'privacy' ? 1 : 2);
+  const account = section === 0;
+  const privacy = section === 1;
+  const login = section === 3;
+  const deleting = section === 4;
+  const [session, setSession] = useState(getOnlineSession);
+  useEffect(() => subscribeOnlineSession(setSession), []);
+  const online = session && session.user.id === onlineUserId ? session.user : null;
+  const [accountRow, setAccountRow] = useState(0);
+  const accountOptions: {
+    label: string;
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+    action: () => void;
+  }[] = [
+    { label: t('profile.editProfile'), icon: 'person-outline', action: onEditProfile },
+    online
+      ? { label: t('account.logout'), icon: 'log-out-outline', action: () => {
+          void logoutOnlineAccount();
+          onSignedOut();
+          setAccountRow(0);
+          soundService.playBack();
+        } }
+      : { label: t('account.login'), icon: 'log-in-outline', action: () => onSignIn('account') },
+  ];
   const [loginRow, setLoginRow] = useState(0);
   const [auto, setAuto] = useState(() => !!userId && automaticProfile() === userId);
   const [pinAction, setPinAction] = useState<PinAction | null>(null);
@@ -119,7 +151,7 @@ export function LinkedServicesScreen({ userId, steamId, onActiveDeleted, onSteam
   }
 
   useEffect(() => {
-    if (pinAction || (deleting && page === 'list') || typeof window === 'undefined') return;
+    if (pinAction || ((deleting || privacy) && page === 'list') || typeof window === 'undefined') return;
     function keyDown(event: KeyboardEvent) {
       const key = event.key;
       if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Enter', 'Escape', 'b', 'B'].includes(key)) return;
@@ -130,6 +162,7 @@ export function LinkedServicesScreen({ userId, steamId, onActiveDeleted, onSteam
       if (key === 'Enter') {
         if (detail) void activate();
         else if (page === 'section') setPage('list');
+        else if (account) accountOptions[accountRow].action();
         else if (login) selectLogin(loginRow);
         else open(service);
         return;
@@ -139,6 +172,7 @@ export function LinkedServicesScreen({ userId, steamId, onActiveDeleted, onSteam
         if (key === 'ArrowLeft') setPage('section');
         else if (key === 'ArrowRight') setPage('list');
         else if (page === 'section') setSection(i => Math.max(0, Math.min(sections.length - 1, i + dy)));
+        else if (account) setAccountRow(dy > 0 ? 1 : 0);
         else if (login) setLoginRow(i => Math.max(0, Math.min(loginOptions.length - 1, i + dy)));
         else setService(dy > 0 ? 'Epic Games' : 'Steam');
       } else if (!linked) {
@@ -192,7 +226,44 @@ export function LinkedServicesScreen({ userId, steamId, onActiveDeleted, onSteam
               );
             })}
           </View>
-          {deleting ? (
+          {account ? (
+            <View style={{ flex: 1 }}>
+              {online ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: s(24), marginBottom: s(44), paddingHorizontal: s(16) }}>
+                  <Image source={{ uri: avatar || online.avatarUrl || undefined }}
+                    style={{ width: s(84), height: s(84), borderRadius: s(42), backgroundColor: '#ffffff18' }} />
+                  <View style={{ flex: 1 }}>
+                    <Text numberOfLines={1} style={body}>{online.displayName || online.username}</Text>
+                    <Text numberOfLines={1} style={[body, { fontSize: s(22), opacity: 0.72 }]}>@{online.username}</Text>
+                  </View>
+                  <View style={{ width: s(12), height: s(12), borderRadius: s(6), backgroundColor: '#68dd99' }} />
+                  <Text style={[body, { fontSize: s(23) }]}>{t('account.online')}</Text>
+                </View>
+              ) : (
+                <Text style={[body, { marginBottom: s(44) }]}>{t('settings.onlineAccountDesc')}</Text>
+              )}
+              {accountOptions.map(({ label, icon, action }, i) => {
+                const selected = page === 'list' && accountRow === i;
+                return (
+                  <Pressable key={icon} onPress={action} accessibilityRole="button"
+                    onHoverIn={() => { setPage('list'); setAccountRow(i); }}
+                    style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: s(16), gap: s(24),
+                      backgroundColor: selected ? '#ffffff10' : 'transparent' }}>
+                    {selected && <Border size={s(240)} spread={1.5} borderRadius={s(5)} />}
+                    <Ionicons name={icon} size={s(34)} color="#eee" />
+                    <View style={{ flex: 1, height: s(98), justifyContent: 'center',
+                      borderBottomWidth: 1, borderBottomColor: '#ffffff19' }}>
+                      <Text style={body}>{label}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : privacy ? (
+            <PrivacyPanel s={s} user={online} focused={page === 'list'}
+              onFocus={() => setPage('list')} onBack={() => setPage('section')}
+              onSignIn={() => onSignIn('privacy')} />
+          ) : deleting ? (
             <DeleteUsersPanel s={s} activeId={userId} focused={page === 'list'}
               onFocus={() => setPage('list')} onBack={() => setPage('section')}
               onActiveDeleted={onActiveDeleted} />

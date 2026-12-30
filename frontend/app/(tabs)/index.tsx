@@ -3292,14 +3292,14 @@ export default function ConsoleHome() {
               ]} />
             </View>
 
-            <ClockText style={styles.timeText2} />
+            <ClockText clock24={activeUser?.settings?.clock24} style={styles.timeText2} />
           </View>
         </Animated.View>
 
         {/* Presentation mode clock � shown when UI is hidden */}
         {isPresentationMode && (
           <Animated.View style={styles.presentationClock} entering={FadeIn.duration(600)}>
-            <ClockText style={styles.timeText2} />
+            <ClockText clock24={activeUser?.settings?.clock24} style={styles.timeText2} />
           </Animated.View>
         )}
 
