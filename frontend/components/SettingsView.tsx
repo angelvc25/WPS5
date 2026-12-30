@@ -57,6 +57,7 @@ import {
   HIGH_REFRESH_OPTIONS,
 } from './settings/settingsConstants';
 import { createSettingsStyles as createStyles, type ScaleFn } from './settings/SettingsView.styles';
+import { LinkedServicesScreen } from './settings/LinkedServicesScreen';
 import { SettingsGuideScreen } from './settings/SettingsGuideScreen';
 import { SettingsSystemScreen } from './settings/SettingsSystemScreen';
 import {
@@ -954,8 +955,8 @@ export default function SettingsView({
         return;
       }
 
-      // El perfil (UserProfileView) y los temas (ThemeSettingsView, incluido el botón Atrás) gestionan su propio teclado.
-      if (currentScreen === 'users_and_accounts' || currentScreen === 'themes') return;
+      // El perfil, los servicios vinculados y los temas gestionan su propio teclado.
+      if (currentScreen === 'profile' || currentScreen === 'users_and_accounts' || currentScreen === 'themes') return;
 
       if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
         if (!isInput) {
@@ -3089,7 +3090,20 @@ export default function SettingsView({
           {currentScreen === 'guide' && renderGuideScreen()}
           {currentScreen === 'accessibility' && renderAccessibilityScreen()}
           {currentScreen === 'platforms' && renderPlatformsScreen()}
-          {currentScreen === 'users_and_accounts' && (
+          {visible && currentScreen === 'users_and_accounts' && (
+            <LinkedServicesScreen
+              key={activeUser?.id}
+              userId={activeUser?.id}
+              steamId={activeUser?.settings?.steamId}
+              onSteamLogin={handleSteamLogin}
+              onSteamLogout={() => updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any })}
+              onSyncCompleted={onGamesImported}
+              onBack={handleBack}
+              styles={styles}
+              s={s}
+            />
+          )}
+          {currentScreen === 'profile' && (
             <UserProfileView
               visible={visible}
               activeUser={activeUser}

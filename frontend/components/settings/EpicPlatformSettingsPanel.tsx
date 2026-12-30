@@ -43,10 +43,8 @@ const DEFAULT_EPIC_SETTINGS: EpicLibrarySettings = {
   lastSyncedAt: null,
 };
 
-export const EpicPlatformSettingsPanel = forwardRef<
-  EpicPlatformSettingsPanelHandle,
-  EpicPlatformSettingsPanelProps
->(({ userId, isRightFocused, subFocusIndex, subColumnIndex, s, styles, onSyncCompleted }, ref) => {
+export function useEpicAccount(userId?: string, onSyncCompleted?: () => void) {
+  const [loading, setLoading] = useState(true);
   const { t } = useTranslation();
   const effectiveUserId = userId || 'default';
 
@@ -82,7 +80,7 @@ export const EpicPlatformSettingsPanel = forwardRef<
   }, [effectiveUserId]);
 
   useEffect(() => {
-    void loadState();
+    void loadState().finally(() => setLoading(false));
   }, [loadState]);
 
   const handleLogin = useCallback(async () => {
@@ -90,7 +88,7 @@ export const EpicPlatformSettingsPanel = forwardRef<
       toastService.show(t('settings.desktopOnly'));
       return;
     }
-    if (authBusy) return;
+    if (authBusy || syncBusy) return;
     setAuthBusy(true);
     setErrorMsg(null);
     try {
@@ -112,21 +110,31 @@ export const EpicPlatformSettingsPanel = forwardRef<
         setErrorMsg(msg);
         toastService.show(t('epic.loginError', { error: msg }));
       }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error');
+      toastService.show(err?.message || 'Error');
     } finally {
       setAuthBusy(false);
       setSyncBusy(false);
     }
-  }, [authBusy, effectiveUserId, loadState, onSyncCompleted, t]);
+  }, [authBusy, effectiveUserId, loadState, onSyncCompleted, syncBusy, t]);
 
   const handleLogout = useCallback(async () => {
     if (authBusy) return;
     setAuthBusy(true);
     setErrorMsg(null);
     try {
-      await logoutEpicAccount(effectiveUserId);
+      const result = await logoutEpicAccount(effectiveUserId);
+      if (!result.success) {
+        setErrorMsg(result.error?.message || 'Error');
+        return;
+      }
       setAccountStatus({ success: true, connected: false, accountId: null, displayName: null });
       toastService.show(t('epic.unlinkSuccess'));
       await loadState();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error');
+      toastService.show(err?.message || 'Error');
     } finally {
       setAuthBusy(false);
     }
@@ -172,6 +180,28 @@ export const EpicPlatformSettingsPanel = forwardRef<
     [effectiveUserId, epicSettings]
   );
 
+  return { loading, accountStatus, epicSettings, syncStatus, authBusy, syncBusy, errorMsg,
+    handleLogin, handleLogout, handleSync, toggleSetting };
+}
+
+export const EpicPlatformSettingsPanel = forwardRef<
+  EpicPlatformSettingsPanelHandle,
+  EpicPlatformSettingsPanelProps
+>((props, ref) => {
+  const account = useEpicAccount(props.userId, props.onSyncCompleted);
+  return <EpicAccountControls {...props} account={account} ref={ref} />;
+});
+
+export const EpicAccountControls = forwardRef<
+  EpicPlatformSettingsPanelHandle,
+  Omit<EpicPlatformSettingsPanelProps, 'userId' | 'onSyncCompleted'> & {
+    account: ReturnType<typeof useEpicAccount>;
+    compactHeader?: boolean;
+  }
+>(({ account, compactHeader, isRightFocused, subFocusIndex, subColumnIndex, s, styles }, ref) => {
+  const { t } = useTranslation();
+  const { accountStatus, epicSettings, syncStatus, authBusy, syncBusy, errorMsg,
+    handleLogin, handleLogout, handleSync, toggleSetting } = account;
   const isConnected = Boolean(accountStatus.connected);
 
   // Filas navegables:
@@ -183,6 +213,7 @@ export const EpicPlatformSettingsPanel = forwardRef<
       getMaxFocusRow: () => 5,
       hasSecondCol: (rowIndex: number) => isConnected && rowIndex === 0,
       activateRow: (rowIndex: number, colIndex: number) => {
+        if (authBusy || syncBusy) return;
         if (rowIndex === 0) {
           if (!isConnected) {
             void handleLogin();
@@ -200,7 +231,7 @@ export const EpicPlatformSettingsPanel = forwardRef<
         else if (rowIndex === 5) void toggleSetting('detectLocalInstalls');
       },
     }),
-    [handleLogin, handleLogout, handleSync, isConnected, toggleSetting]
+    [authBusy, syncBusy, handleLogin, handleLogout, handleSync, isConnected, toggleSetting]
   );
 
   const formattedLastSync = (() => {
@@ -251,17 +282,33 @@ export const EpicPlatformSettingsPanel = forwardRef<
     },
   ];
 
+  const scrollRef = React.useRef<ScrollView>(null);
+  const rows = React.useRef<Record<number, View | null>>({});
+  useEffect(() => {
+    if (!isRightFocused) return;
+    if (subFocusIndex === 0) scrollRef.current?.scrollTo({ y: 0 });
+    else if (Platform.OS === 'web') {
+      const element = rows.current[subFocusIndex] as unknown as HTMLElement | null;
+      element?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [isRightFocused, subFocusIndex]);
+
   const isRowBtnFocused = (row: number, col: number) =>
     isRightFocused && subFocusIndex === row && subColumnIndex === col;
 
   return (
     <ScrollView
+      ref={scrollRef}
       showsVerticalScrollIndicator={false}
       style={styles.borderBleedScroll}
       contentContainerStyle={styles.borderBleedContent}
     >
-      <Text style={styles.rightSectionTitle}>{t('epic.title')}</Text>
-      <Text style={[styles.pathDesc, { marginBottom: 16 }]}>{t('epic.description')}</Text>
+      {!compactHeader && (
+        <>
+          <Text style={styles.rightSectionTitle}>{t('epic.title')}</Text>
+          <Text style={[styles.pathDesc, { marginBottom: 16 }]}>{t('epic.description')}</Text>
+        </>
+      )}
 
       {/* Tarjeta principal de cuenta Epic Games */}
       <View style={styles.cardSection}>
@@ -275,11 +322,11 @@ export const EpicPlatformSettingsPanel = forwardRef<
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: s(14), flex: 1 }}>
-            <Image
+            {!compactHeader && <Image
               source={require('@/assets/images/Epicico.png')}
               style={{ width: s(38), height: s(38), borderRadius: s(6) }}
               contentFit="contain"
-            />
+            />}
             <View style={{ flex: 1 }}>
               <Text style={[styles.toggleRowTitle, { paddingHorizontal: 0 }]}>
                 {isConnected ? accountStatus.displayName || accountStatus.accountId : t('epic.disconnected')}
@@ -303,7 +350,7 @@ export const EpicPlatformSettingsPanel = forwardRef<
                 onPress={() => void handleLogin()}
               >
                 {isRowBtnFocused(0, 0) && (
-                  <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />
+                  <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={compactHeader ? s(28) : 8} />
                 )}
                 {authBusy ? (
                   <ActivityIndicator size="small" color="#FFF" />
@@ -323,7 +370,7 @@ export const EpicPlatformSettingsPanel = forwardRef<
                   onPress={() => void handleSync()}
                 >
                   {isRowBtnFocused(0, 0) && (
-                    <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />
+                    <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={compactHeader ? s(28) : 8} />
                   )}
                   {syncBusy ? (
                     <ActivityIndicator size="small" color="#FFF" />
@@ -345,7 +392,7 @@ export const EpicPlatformSettingsPanel = forwardRef<
                   onPress={() => void handleLogout()}
                 >
                   {isRowBtnFocused(0, 1) && (
-                    <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />
+                    <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={compactHeader ? s(28) : 8} />
                   )}
                   <Ionicons name="unlink-outline" size={s(18)} color="#FFF" />
                   <Text style={styles.actionBtnSecondaryText}>{t('epic.unlinkAccount')}</Text>
@@ -414,6 +461,7 @@ export const EpicPlatformSettingsPanel = forwardRef<
         return (
           <View
             key={opt.key}
+            ref={element => { rows.current[opt.row] = element; }}
             style={[styles.toggleRowSection, focused && styles.rightItemFocused]}
           >
             {focused && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}

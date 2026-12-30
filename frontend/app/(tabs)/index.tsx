@@ -1624,7 +1624,7 @@ export default function ConsoleHome() {
       const isLinked = !!(activeUser?.settings as any)?.onlineUserId;
       if (isLinked) {
         // Perfil (Abre Configuraci�n -> Perfil)
-        setSettingsInitialScreen('users_and_accounts');
+        setSettingsInitialScreen('profile');
       } else {
         // Iniciar sesi�n (Abre pantalla de autenticaci�n online con dise�o manual PS5)
         setSettingsInitialScreen('online_auth');

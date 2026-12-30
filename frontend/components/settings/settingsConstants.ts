@@ -20,6 +20,7 @@ export type SettingsScreenType =
   | 'guide'
   | 'accessibility'
   | 'users_and_accounts'
+  | 'profile'
   | 'platforms'
   | 'profile_edit'
   | 'profile_edit_detail'

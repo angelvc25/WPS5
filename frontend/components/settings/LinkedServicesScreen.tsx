@@ -1,0 +1,230 @@
+import { useTranslation } from '@/contexts/LanguageContext';
+import { soundService } from '@/services/soundService';
+import { toastService } from '@/services/toastService';
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { AnimatedSpinningBorderSettings as Border } from '../AnimatedSpinningBorders';
+import { EpicAccountControls, useEpicAccount, type EpicPlatformSettingsPanelHandle } from './EpicPlatformSettingsPanel';
+import type { createSettingsStyles, ScaleFn } from './SettingsView.styles';
+
+const services = ['Steam', 'Epic Games'] as const;
+type Service = typeof services[number];
+
+interface Props {
+  userId?: string;
+  steamId?: string;
+  onSteamLogin: () => Promise<void>;
+  onSteamLogout: () => void;
+  onSyncCompleted?: () => void;
+  onBack: () => void;
+  styles: ReturnType<typeof createSettingsStyles>;
+  s: ScaleFn;
+}
+
+function Logo({ service, size }: { service: Service; size: number }) {
+  const steam = service === 'Steam';
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: steam ? '#12385d' : '#101013' }}>
+      {steam ? <Ionicons name="logo-steam" color="white" size={size * 0.8} /> : (
+        <Image source={require('@/assets/images/Epicico.png')} contentFit="contain"
+          style={{ width: '70%', height: '70%' }} />
+      )}
+    </View>
+  );
+}
+
+export function LinkedServicesScreen({ userId, steamId, onSteamLogin, onSteamLogout, onSyncCompleted, onBack, styles, s }: Props) {
+  const { t } = useTranslation();
+  const epic = useEpicAccount(userId, onSyncCompleted);
+  const panel = useRef<EpicPlatformSettingsPanelHandle>(null);
+  const info = useRef<ScrollView>(null);
+  const offset = useRef(0);
+  const [steamBusy, setSteamBusy] = useState(false);
+  const [page, setPage] = useState<'section' | 'list' | 'detail'>('section');
+  const [service, setService] = useState<Service>('Steam');
+  const [row, setRow] = useState(0);
+  const [column, setColumn] = useState(0);
+  const steam = service === 'Steam';
+  const linked = steam ? !!steamId : epic.accountStatus.connected;
+  const loading = !steam && epic.loading;
+  const busy = steam ? steamBusy : epic.authBusy || epic.syncBusy;
+  const detail = page === 'detail';
+
+  useEffect(() => {
+    setRow(0);
+    setColumn(0);
+    offset.current = 0;
+  }, [detail, linked]);
+
+  function back() {
+    if (!detail) return onBack();
+    soundService.playBack();
+    setPage('list');
+  }
+
+  function open(item: Service) {
+    setService(item);
+    setPage('detail');
+    soundService.playActivation();
+  }
+
+  async function activate() {
+    if (busy || loading) return;
+    soundService.playActivation();
+    if (!steam) {
+      if (linked) panel.current?.activateRow(row, column);
+      else await epic.handleLogin();
+    } else if (linked) {
+      onSteamLogout();
+    } else {
+      setSteamBusy(true);
+      try {
+        await onSteamLogin();
+      } catch (error) {
+        toastService.show(t('settings.steamLoginError', { error: String(error) }));
+      } finally {
+        setSteamBusy(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    function keyDown(event: KeyboardEvent) {
+      const key = event.key;
+      if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Enter', 'Escape', 'b', 'B'].includes(key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat && !key.startsWith('Arrow')) return;
+      if (['Escape', 'b', 'B'].includes(key)) return back();
+      if (key === 'Enter') {
+        if (detail) void activate();
+        else if (page === 'section') setPage('list');
+        else open(service);
+        return;
+      }
+      const dy = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
+      if (!detail) {
+        if (key === 'ArrowLeft') setPage('section');
+        else if (key === 'ArrowRight') setPage('list');
+        else if (page === 'list') setService(dy > 0 ? 'Epic Games' : 'Steam');
+      } else if (!linked) {
+        if (!dy) return;
+        info.current?.scrollTo({ y: Math.max(0, offset.current + dy * s(115)), animated: false });
+      } else if (!steam) {
+        if (dy) {
+          setRow(Math.max(0, Math.min(row + dy, panel.current?.getMaxFocusRow() ?? 0)));
+          setColumn(0);
+        } else if (panel.current?.hasSecondCol(row)) {
+          setColumn(key === 'ArrowRight' ? 1 : 0);
+        }
+      } else return;
+      soundService.playNavigation();
+    }
+    window.addEventListener('keydown', keyDown, true);
+    return () => window.removeEventListener('keydown', keyDown, true);
+  });
+
+  const body = { fontFamily: 'SSTLight', fontSize: s(28), lineHeight: s(41), color: '#e2e2e4' };
+  const title = !detail ? t('settings.usersAndAccounts') : loading ? service :
+    linked ? t('settings.accountSettings', { service }) : t('settings.linkTo', { service });
+
+  return (
+    <View style={styles.contentWrapper}>
+      <View style={[styles.subScreenHeader, { marginBottom: s(64), marginTop: s(20) }]}>
+        <TouchableOpacity style={styles.backButtonInline} onPress={back} accessibilityLabel={t('common.back')}>
+          <Ionicons name="arrow-back" size={s(24)} color="#FFF" />
+        </TouchableOpacity>
+        {detail && <Logo service={service} size={s(50)} />}
+        <Text style={[styles.subScreenHeaderTitle, { fontSize: s(42) }]}>{title}</Text>
+      </View>
+      {!detail ? (
+        <View style={{ flexDirection: 'row', marginHorizontal: '5%', gap: '5%' }}>
+          <TouchableOpacity style={{ width: '25%', padding: s(26), alignSelf: 'flex-start',
+            backgroundColor: 'rgba(255,255,255,0.045)', borderRadius: s(6) }}
+            onPress={() => setPage('list')}>
+            {page === 'section' && <Border size={s(220)} spread={1.5} borderRadius={s(6)} />}
+            <Text style={body}>{t('settings.linkedServices')}</Text>
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={[body, { marginBottom: s(45) }]}>{t('settings.servicesDescription')}</Text>
+            {services.map(item => {
+              const connected = item === 'Steam' ? !!steamId : epic.accountStatus.connected;
+              const focused = page === 'list' && service === item;
+              return (
+                <Pressable key={item} onHoverIn={() => { setPage('list'); setService(item); }} onPress={() => open(item)}
+                  onFocus={() => { setPage('list'); setService(item); }}
+                  style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: s(16), gap: s(20),
+                    backgroundColor: focused ? 'rgba(255,255,255,0.07)' : 'transparent' }}>
+                  {focused && <Border size={s(240)} spread={1.5} borderRadius={s(5)} />}
+                  <Logo service={item} size={s(56)} />
+                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', height: s(98),
+                    borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.11)' }}>
+                    <Text style={[body, { flex: 1 }]}>{item}</Text>
+                    {item === 'Epic Games' && epic.loading ? <ActivityIndicator color="white" /> :
+                      connected && <Text style={[body, { opacity: 0.75, fontSize: s(23) }]}>{t('settings.linked')}</Text>}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : loading ? <ActivityIndicator color="white" /> : (
+        <>
+          <View style={{ flex: 1, flexDirection: 'row', marginHorizontal: '13%', gap: '7%', minHeight: 0 }}>
+            <View style={{ alignSelf: 'center' }}>
+              <Logo service={service} size={s(212)} />
+            </View>
+            <View style={{ flex: 1, justifyContent: 'center' }}>
+              {linked && !steam ? (
+                <View style={{ flexShrink: 1, backgroundColor: 'rgba(0,0,0,0.48)', padding: s(28) }}>
+                  <EpicAccountControls ref={panel} account={epic} compactHeader isRightFocused
+                    subFocusIndex={row} subColumnIndex={column} s={s}
+                    styles={{
+                      ...styles,
+                      toggleRowTitle: [styles.toggleRowTitle, { fontSize: s(21) }],
+                      toggleRowDesc: [styles.toggleRowDesc, { fontSize: s(17), lineHeight: s(23) }],
+                      actionBtnSecondary: [styles.actionBtnSecondary, { borderRadius: s(28) }],
+                      cardSection: [styles.cardSection, { marginBottom: s(6) }],
+                    }}
+                  />
+                </View>
+              ) : linked ? (
+                <View style={{ padding: s(32), backgroundColor: 'rgba(0,0,0,0.5)', gap: s(18) }}>
+                  <Text style={body}>{t('settings.linked')} · Steam</Text>
+                  <Text selectable style={[body, { opacity: 0.8 }]}>{t('settings.steamConnected', { id: steamId || '' })}</Text>
+                </View>
+              ) : (
+                <ScrollView ref={info} scrollEventThrottle={16}
+                  onScroll={e => { offset.current = e.nativeEvent.contentOffset.y; }}>
+                  <Text style={[body, { marginBottom: s(32) }]}>{t(steam ? 'settings.Steam' : 'epic.description')}</Text>
+                  <View style={{ padding: s(26), backgroundColor: 'rgba(0,0,0,0.58)', gap: s(22) }}>
+                    <Text style={body}>{t('settings.benefits')}</Text>
+                    <Text style={body}>•  {t(steam ? 'settings.steamBenefit' : 'settings.epicBenefit')}</Text>
+                    <Text style={[body, { marginTop: s(14) }]}>{t('settings.permissions')}</Text>
+                    <Text style={body}>•  {t(steam ? 'settings.steamAccess' : 'settings.epicAccess')}</Text>
+                  </View>
+                </ScrollView>
+              )}
+            </View>
+          </View>
+          {(!linked || steam) && (
+            <TouchableOpacity disabled={busy} onPress={activate}
+              style={{ alignSelf: 'center', marginVertical: s(34), width: '29%', height: s(72),
+                backgroundColor: '#efefef', borderRadius: s(40), alignItems: 'center', justifyContent: 'center' }}>
+              <Border size={s(260)} spread={2} borderRadius={s(40)} />
+              {busy ? <ActivityIndicator color="#111" /> : (
+                <Text style={[body, { fontFamily: 'SSTMedium', color: '#111' }]}>
+                  {t(linked ? 'settings.unlink' : 'settings.link')}
+                </Text>
+              )}
+            </TouchableOpacity>
+          )}
+        </>
+      )}
+    </View>
+  );
+}
