@@ -166,6 +166,7 @@ function RootLayoutInner() {
   const { setLanguage, t } = useTranslation();
   const tRef = useRef(t);
   tRef.current = t;
+  const initialLogin = useRef(true);
   const [activeUser, setActiveUser] = useState<UserProfile | null>(null);
   const [showSplash, setShowSplash] = useState(true);
   // Se resuelve de forma síncrona en el primer render (una sola vez) para que
@@ -535,6 +536,7 @@ function RootLayoutInner() {
     // Fijar el ámbito online ANTES de montar la app del perfil para que
     // nunca herede la sesión de otro perfil.
     setCurrentOnlineProfileId(user.id, (user.settings as any)?.onlineUserId ?? null);
+    initialLogin.current = false;
     setActiveUser(user);
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       localStorage.setItem(LAST_USER_STORAGE_KEY, user.id);
@@ -588,7 +590,7 @@ function RootLayoutInner() {
                 exiting={FadeOut.duration(450)}
                 style={[StyleSheet.absoluteFillObject, { backgroundColor: '#000', zIndex: 9000 }]}
               >
-                <UserSelectScreen onUserSelected={handleUserSelected} inputEnabled={!showSplash} />
+                <UserSelectScreen allowAutoLogin={initialLogin.current} onUserSelected={handleUserSelected} inputEnabled={!showSplash} />
               </Animated.View>
             )}
 

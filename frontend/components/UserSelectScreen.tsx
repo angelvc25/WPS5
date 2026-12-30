@@ -15,6 +15,8 @@ import {
     View,
 } from 'react-native';
 import { soundService } from '../services/soundService';
+import ProfilePinScreen from './ProfilePinScreen';
+import { automaticProfile, hasPin, removePin, setAutomaticProfile } from '@/services/profileLogin';
 import BackgroundVideo from './BackgroundVideo';
 import PowerExpandedCard, { type PowerAction } from './PowerExpandedCard';
 import ProfileContextMenu, { ProfileMenuMode } from './ProfileContextMenu';
@@ -92,6 +94,7 @@ interface UserSelectScreenProps {
   onUserSelected: (user: UserProfile) => void;
   /** Mientras el splash de arranque está visible, no se elige perfil. */
   inputEnabled?: boolean;
+  allowAutoLogin?: boolean;
 }
 
 interface ProfileMenuState {
@@ -132,8 +135,10 @@ const DEFAULT_USERS: UserProfile[] = [
 ];
 
 // ─── Component ───────────────────────────────────────────────────────────────
-export default function UserSelectScreen({ onUserSelected, inputEnabled = true }: UserSelectScreenProps) {
+export default function UserSelectScreen({ onUserSelected, allowAutoLogin, inputEnabled = true }: UserSelectScreenProps) {
   const { t } = useTranslation();
+  const autoAttempted = useRef(false);
+  const [challenge, setChallenge] = useState<{ user: UserProfile; action: 'unlock' | 'delete' } | null>(null);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [homeBg, setHomeBg] = useState<string | null>(null);
@@ -166,7 +171,7 @@ export default function UserSelectScreen({ onUserSelected, inputEnabled = true }
   const isFirstPollRef = useRef(true);
   const selectedRef = useRef(false);
   const inputEnabledRef = useRef(inputEnabled);
-  inputEnabledRef.current = inputEnabled;
+  inputEnabledRef.current = inputEnabled && !challenge;
 
   // ── Inject CSS animations once ──────────────────────────────────────────
   // `shimmerMove` NO se define aquí: lo inyecta RadarFocusWrapper de forma
@@ -270,6 +275,8 @@ export default function UserSelectScreen({ onUserSelected, inputEnabled = true }
     const idx = users.findIndex(u => u.id === userId);
     if (idx === -1) return;
     const removed = users[idx];
+    if (automaticProfile() === userId) setAutomaticProfile(null);
+    removePin(userId);
     const newList = users.filter(u => u.id !== userId);
 
     setUsers(newList);
@@ -299,7 +306,9 @@ export default function UserSelectScreen({ onUserSelected, inputEnabled = true }
       setMenu({ ...current, mode: 'confirm', index: 1 });
     } else if (optionIndex === 0) {
       setMenu(null);
-      deleteUser(current.userId);
+      const user = users.find(u => u.id === current.userId);
+      if (user && hasPin(user.id)) setChallenge({ user, action: 'delete' });
+      else deleteUser(current.userId);
     } else {
       setMenu(null);
     }
@@ -503,6 +512,24 @@ export default function UserSelectScreen({ onUserSelected, inputEnabled = true }
   const handleSelect = (user: UserProfile) => {
     if (!inputEnabledRef.current) return;
     if (selectedRef.current) return;
+    if (hasPin(user.id)) {
+      setHoveredId(user.id);
+      setChallenge({ user, action: 'unlock' });
+      return;
+    }
+    finishSelection(user);
+  };
+
+  useEffect(() => {
+    if (!allowAutoLogin || !inputEnabled || !users.length || autoAttempted.current) return;
+    autoAttempted.current = true;
+    const target = automaticProfile();
+    const user = users.find(u => u.id === target);
+    if (user) handleSelect(user);
+    else if (target) setAutomaticProfile(null);
+  }, [allowAutoLogin, inputEnabled, users]);
+
+  const finishSelection = (user: UserProfile) => {
     selectedRef.current = true;
     soundService.playActivation?.();
     setSelectedId(user.id);
@@ -548,6 +575,24 @@ export default function UserSelectScreen({ onUserSelected, inputEnabled = true }
     inputRange: [0, 1],
     outputRange: [0, -(titleH / 2 + 20)],
   });
+
+  if (challenge) {
+    const { user, action } = challenge;
+    return (
+      <View style={styles.container}>
+        <BackgroundVideo source={require('@/assets/video/waves_ajustes.mp4')} style={StyleSheet.absoluteFillObject}
+          resizeMode={ResizeMode.COVER} shouldPlay isLooping muted />
+        <View style={{ ...StyleSheet.absoluteFillObject, paddingHorizontal: '4%', paddingVertical: '3%', backgroundColor: 'rgba(10,10,16,0.34)' }}>
+          <ProfilePinScreen id={user.id} user={user} action={action} onCancel={() => setChallenge(null)}
+            onDone={() => {
+              setChallenge(null);
+              if (action === 'delete') deleteUser(user.id);
+              else finishSelection(user);
+            }} />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container} pointerEvents={inputEnabled ? 'auto' : 'none'}>
