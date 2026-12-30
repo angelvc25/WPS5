@@ -151,15 +151,18 @@ export async function setAudioOutputDevice(deviceId: string): Promise<AudioDevic
 
   // Fallback web (solo aplica setSinkId a elementos multimedia del DOM si el navegador lo permite)
   try {
+    let applied = false;
     if (typeof document !== 'undefined') {
       const mediaEls = document.querySelectorAll('audio, video');
       for (const el of Array.from(mediaEls)) {
         const anyEl = el as any;
         if (typeof anyEl.setSinkId === 'function') {
-          await anyEl.setSinkId(deviceId).catch(() => {});
+          await anyEl.setSinkId(deviceId);
+          applied = true;
         }
       }
     }
+    if (!applied) throw new Error('No compatible media element');
     const list = await listBrowserFallbackDevices();
     return {
       ...list,
@@ -183,6 +186,7 @@ export function autoOutputEnabled() {
 }
 export function setAutoOutput(enabled: boolean) {
   localStorage.setItem(autoKey, enabled ? '1' : '0');
+  window.dispatchEvent(new Event('wps5-audio-policy'));
 }
 
 // A change of default output can itself fire devicechange. Only react to
@@ -194,12 +198,14 @@ export function watchAudioConnections() {
   let timer: ReturnType<typeof setTimeout>;
   async function refresh() {
     const ticket = ++generation;
+    if (!autoOutputEnabled()) { previous = undefined; return; }
     const result = await getAudioOutputDevices();
     if (!result.success || ticket !== generation) return;
     const added = result.devices.filter(device => previous && !previous.has(device.id));
     previous = new Set(result.devices.map(device => device.id));
     if (autoOutputEnabled() && added.length === 1 && !added[0].isDefault) {
-      await setAudioOutputDevice(added[0].id);
+      const changed = await setAudioOutputDevice(added[0].id);
+      if (changed.success) window.dispatchEvent(new Event('wps5-audio-changed'));
     }
   }
   const changed = () => {
@@ -207,9 +213,11 @@ export function watchAudioConnections() {
     timer = setTimeout(refresh, 500);
   };
   refresh();
+  window.addEventListener('wps5-audio-policy', refresh);
   navigator.mediaDevices.addEventListener('devicechange', changed);
   return () => {
     generation++;
+    window.removeEventListener('wps5-audio-policy', refresh);
     clearTimeout(timer);
     navigator.mediaDevices.removeEventListener('devicechange', changed);
   };

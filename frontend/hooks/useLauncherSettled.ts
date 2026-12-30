@@ -28,11 +28,6 @@ const INTRO_MIN_MS = 80;
 const INTRO_MAX_MS = 1500;
 const INTRO_STABLE_FRAMES = 8;
 
-const AFTER_PAINT_STABLE = 2;
-// Durante la navegación a 30 Hz nunca se cumplen los 25 ms de FRAME_BUDGET_MS.
-// No retener la transición del fondo más de unos pocos fotogramas.
-const AFTER_PAINT_MAX_MS = 85;
-
 /** Margen tras introReady: stagger (~250+600) + 700 ms de animación de entrada. */
 const INTRO_DONE_AFTER_MS = 1800;
 
@@ -153,45 +148,6 @@ export function markLauncherRevealed() {
     // en este commit. Esperamos a que el hilo se recupere antes de entering.
     beginAnimClock(gen);
   });
-}
-
-/**
- * Ejecuta `fn` tras 2 frames de pintura estables. Evita que withTiming tome
- * como t0 el momento del commit de React (si el siguiente RAF llega tarde,
- * Reanimated en web salta al final de la animación).
- */
-export function afterPaint(fn: () => void): () => void {
-  if (typeof requestAnimationFrame === 'undefined') {
-    fn();
-    return () => {};
-  }
-  let cancelled = false;
-  let id = 0;
-  let last = 0;
-  let stable = 0;
-  const start = performance.now();
-
-  const tick = (ts: number) => {
-    if (cancelled) return;
-    if (last === 0) {
-      last = ts;
-      id = requestAnimationFrame(tick);
-      return;
-    }
-    const delta = ts - last;
-    last = ts;
-    stable = delta <= FRAME_BUDGET_MS ? stable + 1 : 0;
-    if (stable >= AFTER_PAINT_STABLE || ts - start > AFTER_PAINT_MAX_MS) {
-      fn();
-      return;
-    }
-    id = requestAnimationFrame(tick);
-  };
-  id = requestAnimationFrame(tick);
-  return () => {
-    cancelled = true;
-    cancelAnimationFrame(id);
-  };
 }
 
 function useFlag(get: () => boolean): boolean {

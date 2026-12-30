@@ -105,17 +105,84 @@ test('La tarjeta sincronizada tarde no empieza oculta ni repite el escalonado', 
   assert.match(card(false), /wps5CardIn/);
 });
 
-test('La transición del fondo comienza en tres frames a 30 Hz y a 60 Hz', () => {
-  for (const hz of [30, 60]) {
-    const pending = [];
-    const { afterPaint } = load('../hooks/useLauncherSettled.ts', {}, {
-      performance: { now: () => 0 },
-      requestAnimationFrame: fn => pending.push(fn),
-    });
-    let starts = 0;
-    afterPaint(() => starts++);
-    for (let i = 1; i <= 3; i++) pending.shift()?.(i * 1000 / hz);
-    assert.equal(starts, 1);
-    assert.equal(pending.length, 0);
+test('El foco del centro de control cambia durante la entrada y se desactiva al expandir', () => {
+  const { controlCardMotion, controlRowMotion, controlCenterCss } = load('../components/controlCenterMotion.ts');
+  const idle = controlCardMotion(false, false, 60);
+  const focused = controlCardMotion(true, false, 60);
+  const expanded = controlCardMotion(true, true, 60);
+  assert.equal(idle.card['--wps5-cc-focus'], '0');
+  assert.equal(focused.card['--wps5-cc-focus'], '1');
+  assert.equal(expanded.card['--wps5-cc-focus'], '0');
+  assert.equal(idle.card.animation, focused.card.animation);
+  assert.match(focused.card.transition, /--wps5-cc-focus 250ms/);
+  assert.match(focused.badge.transform, /var\(--wps5-cc-focus\)/);
+  assert.match(controlCenterCss, /prefers-reduced-motion: reduce/);
+  assert.deepEqual(controlRowMotion(-252).transform, [{ translateX: -252 }]);
+});
+
+test('El panel anima el recorrido de ida y vuelta y mantiene las posiciones de las secciones', () => {
+  const { panelStyles } = load('../components/home/panelMotion.ts');
+  const at = (focusArea, panelIndex = 0) => panelStyles({
+    focusArea, panelIndex, height: 1080, cardSize: 120, cardId: 'game', presentation: false,
+  });
+  const home = at('main_carousel');
+  const play = at('game_panel');
+  assert.equal(home.carouselStyle.height, 224);
+  assert.equal(play.carouselStyle.height, 0);
+  assert.equal(home.gameInfoPanelStyle.transform[0].translateY, 0);
+  assert.equal(play.gameInfoPanelStyle.transform[0].translateY, -60);
+  assert.equal(play.spacerStyle.minHeight, 740);
+  assert.equal(at('game_panel', 2).spacerStyle.minHeight, 320);
+  assert.equal(at('game_panel', 4).spacerStyle.minHeight, 270);
+  for (const style of [home, play]) {
+    assert.match(style.carouselStyle.transition, /height .*300ms/);
+    assert.match(style.gameInfoPanelStyle.transition, /transform .*300ms/);
   }
+});
+
+test('El primer barrido espera al fondo decodificado y descarta respuestas atrasadas', async t => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('');
+  global.window = dom.window;
+  global.document = dom.window.document;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement('div');
+  const root = require('react-dom/client').createRoot(container);
+  t.after(async () => {
+    await React.act(() => root.unmount());
+    dom.window.close();
+    delete global.window;
+    delete global.document;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+  const { CarouselBackground } = load('../components/home/CarouselBackground.tsx');
+  async function select(index, inverted = false) {
+    await React.act(() => root.render(React.createElement(CarouselBackground, {
+      index, source: { uri: 'game-' + index }, inverted,
+    })));
+    await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
+    return container.querySelector('img[src="game-' + index + '"]');
+  }
+  const loaded = img => React.act(async () => { img.dispatchEvent(new window.Event('load')); });
+  const first = await select(1);
+  await loaded(first);
+  assert.equal(first.style.visibility, 'visible');
+  const slow = await select(2);
+  let finish;
+  slow.decode = () => new Promise(resolve => { finish = resolve; });
+  await loaded(slow);
+  assert.equal(slow.style.visibility, 'hidden');
+  assert.equal(first.style.visibility, 'visible');
+  const next = await select(3);
+  await loaded(next);
+  await React.act(async () => finish());
+  assert.equal(container.querySelector('.wps5-bg-in'), next);
+  assert.equal(container.querySelector('.wps5-bg-out'), first);
+  assert.equal(next.style.getPropertyValue('--slide'), '44px');
+  assert.equal(container.querySelectorAll('img').length, 2);
+  await React.act(() => { next.dispatchEvent(new window.Event('animationend', { bubbles: true })); });
+  assert.equal(container.querySelectorAll('img').length, 1);
+  const reverse = await select(4, true);
+  await loaded(reverse);
+  assert.equal(reverse.style.getPropertyValue('--slide'), '-44px');
 });

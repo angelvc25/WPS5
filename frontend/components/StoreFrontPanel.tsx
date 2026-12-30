@@ -103,7 +103,7 @@ export const StoreFrontPanel = ({
       style={[styles.container, { paddingLeft: s(150), paddingTop: s(280) }, !animReady && { opacity: 0 }]}
       entering={animReady ? FadeInDown.duration(400) : undefined}
     >
-      <Animated.View style={gameInfoPanelStyle}>
+      <View style={gameInfoPanelStyle}>
       {/* Header con altura fija para Logo o nombre del juego enfocado (elimina saltos de layout) */}
       <View
         style={{
@@ -561,7 +561,7 @@ export const StoreFrontPanel = ({
           </Text>
         </TouchableOpacity>
       </Animated.View>
-      </Animated.View>
+      </View>
     </Animated.View>
   );
 };

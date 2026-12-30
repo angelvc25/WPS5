@@ -21,7 +21,6 @@ export type SettingsScreenType =
   | 'accessibility'
   | 'users_and_accounts'
   | 'profile'
-  | 'platforms'
   | 'profile_edit'
   | 'profile_edit_detail'
   | 'online_auth'
@@ -30,6 +29,8 @@ export type SettingsScreenType =
   | 'sound'
   | 'storage'
   | 'network'
+  | 'notifications'
+  | 'captures'
   | 'system';
 
 export const OVERLAY_COMBO_OPTIONS = [

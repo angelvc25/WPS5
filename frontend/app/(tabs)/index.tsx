@@ -35,7 +35,8 @@ import GameContextMenu from '@/components/GameContextMenu';
 import GameDetailView from '@/components/GameDetailView';
 import LibraryGrid, { LibraryGridHandle } from '@/components/LibraryGrid';
 import ProfileDropdownMenu from '@/components/ProfileDropdownMenu';
-import { Asset } from 'expo-asset';
+import { BG_SLIDE_PX, CarouselBackground } from '@/components/home/CarouselBackground';
+import { panelStyles } from '@/components/home/panelMotion';
 
 // Modular components
 import AddAppModal from '@/components/AddAppModal';
@@ -76,7 +77,7 @@ import { useCollections } from '@/contexts/CollectionsContext';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { useFocusNavigation, type UseFocusNavigationOptions } from '@/hooks/useFocusNavigation';
 import { useGamepadInput } from '@/hooks/useGamepadInput';
-import { afterPaint, useAnimClockReady, useIntroDone, useIntroReady, useLauncherSettled } from '@/hooks/useLauncherSettled';
+import { useAnimClockReady, useIntroDone, useLauncherSettled } from '@/hooks/useLauncherSettled';
 import { useLibrary } from '@/hooks/useLibrary';
 import { usePresentationMode } from '@/hooks/usePresentationMode';
 import { useSteamSync } from '@/hooks/useSteamSync';
@@ -95,13 +96,6 @@ const TABS: { id: string; labelKey: 'tabs.games' | 'tabs.media' }[] = [
   { id: 'Games', labelKey: 'tabs.games' },
   { id: 'Media', labelKey: 'tabs.media' },
 ];
-
-// Transici�n de fondo del carrusel (estilo PS5): larga, suave y con desaceleraci�n.
-const BG_TRANSITION_MS = 750;
-// Deslizamiento (px) de las capas de fondo. Cada capa se extiende este mismo
-// margen por ambos lados para que al desplazarse no deje ver su borde.
-const BG_SLIDE_PX = 44;
-const BG_EASING = Easing.bezier(0.25, 0.8, 0.25, 1);
 
 export interface ConsoleItem {
   id: string;
@@ -918,18 +912,10 @@ export default function ConsoleHome() {
   // Widget con foco en WidgetEditPanel (null si el panel est� cerrado). WelcomeWidgets aten�a el resto.
   const editingWidgetId = isWidgetEditOpen ? (PANEL_WIDGETS[widgetEditFocusIndex]?.id ?? null) : null;
 
-  // Background transition: un solo estado combinado para evitar re-renders en cascada
-  const [bgState, setBgState] = useState<{ bgA: any; bgB: any; activeLayer: 'A' | 'B' }>(
-    { bgA: null, bgB: null, activeLayer: 'A' }
-  );
   const [showTrailer, setShowTrailer] = useState(false);
-  const fade = useSharedValue(0);
   const tabFade = useSharedValue(1);
   const gamePanelFocusAnim = useSharedValue(0);
-  const lowerSectionFocusAnim = useSharedValue(0);
   const welcomeWidgetsFocusAnim = useSharedValue(0);
-  const infoCardsAnim = useSharedValue(1); // 1=visible, 0=hidden
-  const deepSectionFocusAnim = useSharedValue(0); // 1=capturas/noticias, 0=trofeos o arriba
   // Overlay negro que cubre la splash de lanzamiento antes de abrir el juego.
   // 0 = transparente (splash visible), 1 = negro total (juego lanz?ndose).
   const launchFadeToBlack = useSharedValue(0);
@@ -1069,23 +1055,18 @@ export default function ConsoleHome() {
       .finally(() => setStoreLoading(false));
   }, [introDone, activeUser?.settings?.storeSource, language]);
 
-  const isStoreCard = currentData[activeIndex]?.id === '5';
-  const isGamePanelFocused = focusArea === 'game_panel';
-  const isLowerSectionFocused = isGamePanelFocused && !isStoreCard && gamePanelFocusIndex >= 2;
-  const isDeepSectionFocused = isGamePanelFocused && !isStoreCard && gamePanelFocusIndex >= 4;
   const isTopHidden = focusArea === 'game_panel' || focusArea === 'library_grid';
-
-  useEffect(() => {
-    deepSectionFocusAnim.value = withTiming(isDeepSectionFocused ? 1 : 0, { duration: 300 });
-  }, [isDeepSectionFocused]);
+  const {
+    headerStyle, carouselStyle, topBarMiniStyle, gameInfoPanelStyle,
+    spacerStyle, topPanelStyle, infoCardsStyle, darkOverlayStyle,
+  } = panelStyles({
+    focusArea, panelIndex: gamePanelFocusIndex, cardId: currentData[activeIndex]?.id,
+    height: windowHeight, cardSize: CARD_SIZE, presentation: isPresentationMode,
+  });
 
   useEffect(() => {
     gamePanelFocusAnim.value = withTiming(isTopHidden ? 1 : 0, { duration: 300 });
   }, [isTopHidden]);
-
-  useEffect(() => {
-    lowerSectionFocusAnim.value = withTiming(isLowerSectionFocused ? 1 : 0, { duration: 300 });
-  }, [isLowerSectionFocused]);
 
   useEffect(() => {
     welcomeWidgetsFocusAnim.value = withTiming(
@@ -1094,113 +1075,9 @@ export default function ConsoleHome() {
     );
   }, [focusArea]);
 
-  const isScreenshotRowFocused = focusArea === 'game_panel' && gamePanelFocusIndex >= 4;
-
-  useEffect(() => {
-    infoCardsAnim.value = withTiming(isScreenshotRowFocused ? 0 : 1, { duration: 300, easing: Easing.out(Easing.quad) });
-  }, [isScreenshotRowFocused]);
-
-  const infoCardsStyle = useAnimatedStyle(() => ({
-    opacity: infoCardsAnim.value,
-    transform: [{ translateY: interpolate(infoCardsAnim.value, [0, 1], [20, 0]) }],
-    maxHeight: interpolate(infoCardsAnim.value, [0, 1], [0, 200]),
-    overflow: 'hidden',
-    marginBottom: interpolate(infoCardsAnim.value, [0, 1], [0, 0]),
-  }));
-
   const animatedTabContentStyle = useAnimatedStyle(() => ({
     opacity: tabFade.value,
     transform: [{ translateY: interpolate(tabFade.value, [0, 1], [10, 0]) }]
-  }));
-
-  const darkOverlayStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(lowerSectionFocusAnim.value, [0, 1], [0, 0.5]),
-  }));
-
-  const topPanelStyle = useAnimatedStyle(() => {
-    // Collapse both for game lower section AND for welcome widgets focus
-    const collapseAnim = Math.max(lowerSectionFocusAnim.value, welcomeWidgetsFocusAnim.value);
-    return {
-      opacity: 1 - collapseAnim,
-      transform: [{ translateY: interpolate(collapseAnim, [0, 1], [0, -20]) }],
-      maxHeight: interpolate(collapseAnim, [0, 1], [500, 0]),
-      marginTop: interpolate(collapseAnim, [0, 1], [0, -20]),
-      overflow: collapseAnim > 0.01 ? 'hidden' : 'visible',
-    };
-  });
-
-  const spacerStyle = useAnimatedStyle(() => {
-    const isWelcome = currentData[activeIndex]?.id === '1';
-    const trophyHeight = 320;
-    // Al navegar por capturas, trofeos o noticias conservamos la misma
-    // separaci�n vertical que usa GameDetailView, sin a�adir espacio cuando
-    // la ficha principal del juego est� visible.
-    const deepHeight = interpolate(deepSectionFocusAnim.value, [0, 1], [trophyHeight, 270]);
-    const targetMinHeight = interpolate(
-      lowerSectionFocusAnim.value,
-      [0, 1],
-      [
-        interpolate(gamePanelFocusAnim.value, [0, 1], [windowHeight - 388, windowHeight * 0.5 + 200]),
-        deepHeight
-      ]
-    );
-    // When welcome_widgets is focused: keep spacer constant
-    const welcomeHeight = Math.max(30, windowHeight - 623);
-    return {
-      minHeight: isWelcome ? welcomeHeight : Math.max(0, targetMinHeight),
-      justifyContent: 'flex-end',
-      paddingBottom: 20,
-    };
-  });
-
-  const headerStyle = useAnimatedStyle(() => {
-    // Collapse both when game_panel is focused AND when welcome_widgets is focused
-    const collapseAnim = Math.max(gamePanelFocusAnim.value, welcomeWidgetsFocusAnim.value);
-    const heightCollapse = gamePanelFocusAnim.value;
-    return {
-      opacity: 1 - collapseAnim,
-      transform: [{ translateY: interpolate(collapseAnim, [0, 1], [0, -20]) }],
-      maxHeight: interpolate(heightCollapse, [0, 1], [100, 0]),
-      paddingTop: interpolate(heightCollapse, [0, 1], [16, 0]),
-      paddingBottom: interpolate(heightCollapse, [0, 1], [4, 0]),
-      overflow: 'hidden',
-    };
-  });
-
-  const carouselStyle = useAnimatedStyle(() => {
-    const collapseAnim = Math.max(gamePanelFocusAnim.value, welcomeWidgetsFocusAnim.value);
-    const heightCollapse = gamePanelFocusAnim.value;
-    const EXTRA_BUFFER = 24; // ajusta este valor hasta que la card ya no se corte
-    const fullHeight = CARD_SIZE + 80 + EXTRA_BUFFER;
-    return {
-      opacity: 1 - collapseAnim,
-      transform: [{ translateY: interpolate(collapseAnim, [0, 1], [0, -20]) }],
-      height: interpolate(heightCollapse, [0, 1], [fullHeight, 0]),
-      marginBottom: interpolate(heightCollapse, [0, 1], [-EXTRA_BUFFER, 0]),
-      overflow: heightCollapse > 0.01 ? 'hidden' : 'visible',
-    };
-  });
-
-  const topBarMiniStyle = useAnimatedStyle(() => {
-    const collapseAnim = Math.max(gamePanelFocusAnim.value, welcomeWidgetsFocusAnim.value);
-    return {
-      opacity: collapseAnim,
-      transform: [{ translateY: interpolate(collapseAnim, [0, 1], [-20, 0]) }],
-      pointerEvents: (isTopHidden || focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar') ? 'auto' : 'none',
-    };
-  });
-
-  const gameInfoPanelStyle = useAnimatedStyle(() => ({
-    transform: [{
-      translateY: interpolate(
-        lowerSectionFocusAnim.value,
-        [0, 1],
-        [
-          interpolate(gamePanelFocusAnim.value, [0, 1], [0, -60]),
-          0
-        ]
-      )
-    }]
   }));
 
   // Push widgets down when contracted so they appear centered/lower on screen
@@ -1231,22 +1108,10 @@ export default function ConsoleHome() {
   }));
 
   // --- Presentation mode: hide/show animations ---------------
-  const presentationHeaderStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(presentationAnim.value, [0, 1], [1, 0]),
-    transform: [{ translateY: interpolate(presentationAnim.value, [0, 1], [0, -80]) }],
-  }));
-  const presentationCarouselStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(presentationAnim.value, [0, 1], [1, 0]),
-  }));
   const presentationWidgetsStyle = useAnimatedStyle(() => ({
     opacity: interpolate(presentationAnim.value, [0, 1], [1, 0]),
     transform: [{ translateY: interpolate(presentationAnim.value, [0, 1], [0, 100]) }],
   }));
-  const presentationToolbarStyle = useAnimatedStyle(() => ({
-    opacity: Math.max(gamePanelFocusAnim.value, welcomeWidgetsFocusAnim.value) * (1 - presentationAnim.value),
-    transform: [{ translateY: interpolate(presentationAnim.value, [0, 1], [0, -40]) }],
-  }));
-
   useEffect(() => {
     if (Platform.OS === 'web') {
       const savedBg = localStorage.getItem('home_background');
@@ -2468,36 +2333,7 @@ export default function ConsoleHome() {
         ? activeCard?.backgroundVideo
         : null);
 
-  const prevActiveIndexRef = useRef(activeIndex);
-  const wipePrevIndexRef = useRef(activeIndex);
-  const wipeDirection = useSharedValue<1 | -1>(1);
-  // 0 = capa A activa/entrante, 1 = capa B activa/entrante
-  const activeLayerShared = useSharedValue<0 | 1>(0);
-  // El wipe con mask-image se repinta en el hilo principal cada frame. En fr�o
-  // el primer cambio de fondo va solo con opacity; el wipe se activa despu�s.
-  const bgWipeEnabled = useSharedValue(0);
-  const bgAnimatedOnceRef = useRef(false);
-
-  // Ref que se actualiza en CADA render: nunca queda obsoleto en closures
-  const invertTransitionRef = useRef(false);
-  invertTransitionRef.current = activeUser?.settings?.invertTransitionDirection === true;
-
   const slideshowActive = !isThemeActiveForCurrentCard && slideshowImages.length > 0 && (isWelcomeCard || isPresentationMode);
-
-  // Track previous active index for spinning border transition
-  React.useEffect(() => {
-    if (activeIndex !== prevActiveIndexRef.current) {
-      // Calcular la direcci�n del wipe ANTES de actualizar la ref.
-      // Se lee invertTransitionRef.current (siempre fresco) en lugar de la
-      // closure de activeUser para evitar el problema de stale closure.
-      const normalDirection = activeIndex > wipePrevIndexRef.current ? 1 : -1;
-      const invert = invertTransitionRef.current;
-      wipeDirection.value = (invert ? -1 * normalDirection : normalDirection) as (1 | -1);
-      wipePrevIndexRef.current = activeIndex;
-
-      prevActiveIndexRef.current = activeIndex;
-    }
-  }, [activeIndex]);
 
   // "Sobre los widgets" desactivado: en la tarjeta de bienvenida el personaje se recorta a la zona del carrusel.
   const clipForegroundToCarousel = !foregroundOverWidgets && isWelcomeCard;
@@ -2538,67 +2374,7 @@ export default function ConsoleHome() {
     focusArea !== 'welcome_widgets' &&
     focusArea !== 'welcome_toolbar';
 
-  // La direcci�n del wipe se calcula en el useEffect de prevActiveIndexRef (arriba)
-  // para evitar la condici�n de carrera con prevActiveIndexRef.current.
-
-  // Reemplaza el useEffect actual de background transition:
-  // Mantiene referencias para que el navegador no descarte lo ya decodificado (LRU map cache)
-  const decodedCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
-  const bgRequestRef = useRef(0);
-
-  const getBgUri = (bg: any): string | null => {
-    if (!bg) return null;
-    if (typeof bg === 'string') return bg;
-    if (typeof bg === 'number') {
-      try {
-        return Asset.fromModule(bg).uri;
-      } catch {
-        return null;
-      }
-    }
-    if (typeof bg === 'object' && bg.uri) return String(bg.uri);
-    return null;
-  };
-
-  const preloadDecoded = (uri: string, timeoutMs = 600) =>
-    new Promise<void>((resolve) => {
-      if (Platform.OS !== 'web' || typeof window === 'undefined') return resolve();
-      if (decodedCacheRef.current.has(uri)) {
-        return resolve();
-      }
-      const img = new window.Image();
-      let done = false;
-      const finish = () => {
-        if (!done) {
-          done = true;
-          decodedCacheRef.current.set(uri, img);
-          if (decodedCacheRef.current.size > 20) {
-            const firstKey = decodedCacheRef.current.keys().next().value;
-            if (firstKey) decodedCacheRef.current.delete(firstKey);
-          }
-          resolve();
-        }
-      };
-      img.src = uri;
-      (img.decode ? img.decode() : Promise.resolve()).then(finish, finish);
-      setTimeout(finish, timeoutMs); // red de seguridad
-    });
-
-  // Ref actualizado en cada render: permite leer bgState en el efecto
-  // sin a�adirlo como dependencia (evita el loop setBgState ? re-runs).
-  const bgStateRef = useRef(bgState);
-  bgStateRef.current = bgState;
-
-  // Durante el arranque el hilo JS est� saturado (splash, carga de apps, Steam,
-  // fondos remotos): Reanimated en web anima con timestamps, as� que los frames
-  // se saltan y la transici�n parece instant�nea/entrecortada. Hasta que el
-  // launcher se asiente, los cambios de fondo se aplican sin animar.
-  // Estado compartido con el carrusel y las tarjetas (hooks/useLauncherSettled).
   const launcherSettled = useLauncherSettled();
-  const introReady = useIntroReady();
-  const bgAnimReadyRef = useRef(introReady);
-  bgAnimReadyRef.current = introReady;
-
   // Reproduce openHome.mp3 cuando el carrusel se revela y el JS se estabiliza.
   // Cubre tanto el arranque inicial como los cambios de perfil (el componente
   // se remonta al cambiar de usuario, asi que launcherSettled vuelve false->true).
@@ -2606,168 +2382,6 @@ export default function ConsoleHome() {
     if (!launcherSettled) return;
     soundService.playStartHome();
   }, [launcherSettled]);
-
-  useEffect(() => {
-    const { bgA, bgB, activeLayer } = bgStateRef.current;
-    if (!bgA && !bgB) {
-      setBgState(s => ({ ...s, bgA: currentBg }));
-      return;
-    }
-
-    const requestId = ++bgRequestRef.current;
-    let cancelled = false;
-
-    const startCrossfade = () => {
-      if (cancelled || requestId !== bgRequestRef.current) return;
-      cancelAnimation(fade);
-      // Re-leer del ref: el estado puede haber cambiado en los 140ms de debounce
-      const { bgA: a, bgB: b, activeLayer: layer } = bgStateRef.current;
-      // Arranque: reemplazar la imagen de la capa activa sin animaci�n.
-      if (!bgAnimReadyRef.current) {
-        if (layer === 'A') {
-          fade.value = 0;
-          activeLayerShared.value = 0;
-          if (currentBg !== a) setBgState({ bgA: currentBg, bgB: b, activeLayer: 'A' });
-        } else {
-          fade.value = 1;
-          activeLayerShared.value = 1;
-          if (currentBg !== b) setBgState({ bgA: a, bgB: currentBg, activeLayer: 'B' });
-        }
-        return;
-      }
-      const willAnimate = layer === 'A' ? currentBg !== a : currentBg !== b;
-      if (willAnimate) {
-        if (bgAnimatedOnceRef.current) {
-          bgWipeEnabled.value = 1;
-        } else {
-          bgWipeEnabled.value = 0;
-          bgAnimatedOnceRef.current = true;
-        }
-      }
-      if (layer === 'A') {
-        fade.value = 0;
-        if (currentBg !== a) {
-          activeLayerShared.value = 1; // B pasa a ser la capa entrante
-          setBgState({ bgA: a, bgB: currentBg, activeLayer: 'B' });
-          afterPaint(() => {
-            if (cancelled || requestId !== bgRequestRef.current) return;
-            fade.value = withTiming(1, { duration: BG_TRANSITION_MS, easing: BG_EASING });
-          });
-        }
-      } else {
-        fade.value = 1;
-        if (currentBg !== b) {
-          activeLayerShared.value = 0; // A pasa a ser la capa entrante
-          setBgState({ bgA: currentBg, bgB: b, activeLayer: 'A' });
-          afterPaint(() => {
-            if (cancelled || requestId !== bgRequestRef.current) return;
-            fade.value = withTiming(0, { duration: BG_TRANSITION_MS, easing: BG_EASING });
-          });
-        }
-      }
-    };
-
-    // Debounce: al pasar r�pido por varias tarjetas, solo se transiciona al fondo final
-    const timer = setTimeout(async () => {
-      const uri = getBgUri(currentBg);
-      if (uri) await preloadDecoded(uri);
-      startCrossfade();
-    }, 140);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [currentBg]);
-
-  useEffect(() => { if (currentBg && !bgStateRef.current.bgA && !bgStateRef.current.bgB) setBgState(s => ({ ...s, bgA: currentBg })); }, []);
-
-  // Normaliza los sources del fondo: los strings remotos (h�roes de Steam)
-  // pasan a { uri } con identidad estable para que expo-image no los
-  // re-resuelva en cada render, y ambas capas usan cach� persistente sin
-  // fundido propio (el crossfade lo hace el Animated.View padre).
-  const { bgA, bgB } = bgState;
-  const bgASource = useMemo(() => (typeof bgA === 'string' ? { uri: bgA } : bgA), [bgA]);
-  const bgBSource = useMemo(() => (typeof bgB === 'string' ? { uri: bgB } : bgB), [bgB]);
-  const bgAKey = typeof bgA === 'string' ? bgA : (bgA?.uri ? String(bgA.uri) : undefined);
-  const bgBKey = typeof bgB === 'string' ? bgB : (bgB?.uri ? String(bgB.uri) : undefined);
-
-  // Estilo de una capa de fondo. `p` es el progreso propio de la capa (0?1 si
-  // entra, 1?0 si sale); lo convertimos a `t` = progreso global de la transici�n.
-  //  - Entrante: aparece (opacity 0?1, completada al 65%) mientras se asienta
-  //    desde un zoom leve y un peque�o desplazamiento lateral.
-  //  - Saliente: se mantiene opaca y se desplaza/escala apenas, quedando
-  //    cubierta por la entrante. As� nunca se ve el fondo oscuro "a trav�s"
-  //    de ambas capas semitransparentes (el baj�n de brillo del crossfade cl�sico).
-  // Transici�n: deslizamiento corto + revelado circular con degradado.
-  //  - dir = 1 (te mueves a la derecha): ambas im�genes se desplazan un poco
-  //    hacia la izquierda, y la nueva se funde dentro de un c�rculo difuminado
-  //    que nace en el borde DERECHO y crece hacia la izquierda.
-  //  - dir = -1: exactamente lo mismo, invertido.
-  // El c�rculo es una m�scara radial (CSS mask-image, el launcher corre en
-  // Electron/web) cuyo radio y borde suave se animan con el progreso `t`.
-  const bgLayerStyle = (p: number, isIncoming: boolean, dir: number, W: number, H: number, useWipe: number) => {
-    'worklet';
-    const t = isIncoming ? p : 1 - p;
-    const SLIDE = BG_SLIDE_PX; // px de deslizamiento
-
-    if (useWipe < 0.5) {
-      if (!isIncoming) {
-        return {
-          zIndex: 0,
-          opacity: 1,
-          transform: [{ translateX: 0 }],
-          maskImage: 'none',
-          WebkitMaskImage: 'none',
-        } as any;
-      }
-      return {
-        zIndex: 1,
-        opacity: interpolate(t, [0, 1], [0, 1], 'clamp'),
-        transform: [{ translateX: 0 }],
-        maskImage: 'none',
-        WebkitMaskImage: 'none',
-      } as any;
-    }
-
-    if (!isIncoming) {
-      return {
-        zIndex: 0,
-        opacity: 1,
-        transform: [{ translateX: interpolate(t, [0, 1], [0, -dir * SLIDE]) }],
-        maskImage: 'none',
-        WebkitMaskImage: 'none',
-      } as any;
-    }
-
-    // Radio necesario para cubrir toda la pantalla desde un borde + ancho del degradado.
-    const feather = W * 0.45;
-    const maxR = Math.sqrt((W + SLIDE * 2) * (W + SLIDE * 2) + (H / 2) * (H / 2)) + feather;
-    const R = t * maxR;
-    const inner = Math.max(0, R - feather);
-    // La capa mide W + 2*SLIDE (sobresale SLIDE por cada lado), as� que los
-    // bordes de la pantalla est�n en x = SLIDE y x = SLIDE + W dentro de ella.
-    const cx = dir === 1 ? SLIDE + W : SLIDE; // origen: borde derecho si vas a la derecha
-    const mask = t >= 0.999
-      ? 'none'
-      : `radial-gradient(circle at ${cx}px 50%, rgba(0,0,0,1) ${inner}px, rgba(0,0,0,0) ${R}px)`;
-
-    return {
-      zIndex: 1,
-      opacity: interpolate(t, [0, 0.04], [0, 1], 'clamp'),
-      transform: [{ translateX: interpolate(t, [0, 1], [dir * SLIDE, 0]) }],
-      maskImage: mask,
-      WebkitMaskImage: mask,
-    } as any;
-  };
-
-  const animatedStyleA = useAnimatedStyle(() =>
-    bgLayerStyle(1 - fade.value, activeLayerShared.value === 0, wipeDirection.value, windowWidth, windowHeight, bgWipeEnabled.value)
-  );
-
-  const animatedStyleB = useAnimatedStyle(() =>
-    bgLayerStyle(fade.value, activeLayerShared.value === 1, wipeDirection.value, windowWidth, windowHeight, bgWipeEnabled.value)
-  );
 
   // Get the active item info for the bottom panel
   const activeItem = currentData[activeIndex];
@@ -2894,7 +2508,7 @@ export default function ConsoleHome() {
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* === BACKGROUND: Dual Layer Crossfade === */}
+      <style>{'@media (prefers-reduced-motion: reduce) { :root { --wps5-panel-time: 0ms; } }'}</style>
       <View
         style={[
           StyleSheet.absoluteFill,
@@ -2928,35 +2542,11 @@ export default function ConsoleHome() {
           </View>
 
         ) : (
-          <>
-            <Animated.View style={[StyleSheet.absoluteFill, { left: -BG_SLIDE_PX, right: -BG_SLIDE_PX }, animatedStyleA, { willChange: 'transform, opacity', backfaceVisibility: 'hidden' } as any]}>
-              {/* <View style={[StyleSheet.absoluteFillObject, { backgroundColor: '#000' }]} /> */}
-              {bgA && (
-                <Image
-                  source={bgASource}
-                  style={StyleSheet.absoluteFillObject}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  transition={0}
-                  recyclingKey={bgAKey}
-                />
-              )}
-            </Animated.View>
-
-            <Animated.View style={[StyleSheet.absoluteFill, { left: -BG_SLIDE_PX, right: -BG_SLIDE_PX }, animatedStyleB, { willChange: 'transform, opacity', backfaceVisibility: 'hidden' } as any]}>
-              {/* <View style={[StyleSheet.absoluteFillObject, { backgroundColor: '#000' }]} /> */}
-              {bgB && (
-                <Image
-                  source={bgBSource}
-                  style={StyleSheet.absoluteFillObject}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  transition={0}
-                  recyclingKey={bgBKey}
-                />
-              )}
-            </Animated.View>
-          </>
+          <CarouselBackground
+            source={currentBg}
+            index={activeIndex}
+            inverted={activeUser?.settings?.invertTransitionDirection === true}
+          />
         )}
       </View>
 
@@ -3003,7 +2593,7 @@ export default function ConsoleHome() {
 
       {/* DARK OVERLAY � se oscurece al enfocar cards, capturas y noticias */}
       {Platform.OS === 'web' && (
-        <Animated.View style={[{
+        <View style={[{
           position: 'absolute', inset: 0, zIndex: 1,
           backgroundColor: '#000',
           pointerEvents: 'none',
@@ -3095,7 +2685,7 @@ export default function ConsoleHome() {
         pointerEvents={isAnyFullViewOpen ? 'none' : 'auto'}
       >
         {/* MINI HEADER FOR GAME PANEL FOCUS */}
-        <Animated.View style={[styles.miniHeader, topBarMiniStyle]} pointerEvents="none">
+        <View style={[styles.miniHeader, topBarMiniStyle]} pointerEvents="none">
           {focusArea === 'library_grid' ? (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Image source={require('@/assets/images/Libreria.jpeg')} style={{ width: 60, height: 60, borderRadius: 8, marginRight: 12, opacity: 0 }} />
@@ -3112,10 +2702,10 @@ export default function ConsoleHome() {
               <Text style={{ color: '#FFF', fontSize: 25, fontWeight: '200', textShadow: '0px 0px 4px rgba(0,0,0,0.5)' }}>{displayTitle}</Text>
             </View>
           ))}
-        </Animated.View>
+        </View>
 
         {/* MINI TOOLBAR � visible when welcome widgets are focused (PS5 style) */}
-        <Animated.View style={[styles.miniHeaderToolbar, topBarMiniStyle, presentationToolbarStyle]}>
+        <View style={[styles.miniHeaderToolbar, topBarMiniStyle]}>
           {focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar' ? (
             <View style={styles.miniToolbarRow}>
               {[
@@ -3166,10 +2756,10 @@ export default function ConsoleHome() {
               ))}
             </View>
           ) : null}
-        </Animated.View>
+        </View>
 
         {/* === HEADER (PS5 style) � fixed on top === */}
-        <Animated.View style={[styles.header, headerStyle, presentationHeaderStyle]}>
+        <View style={[styles.header, headerStyle]}>
           {/* Left: Navigation Tabs */}
           <View style={styles.headerLeft}>
             {/* <ControlPrompt btn="L" label="" inputMode={inputMode} /> */}
@@ -3294,7 +2884,7 @@ export default function ConsoleHome() {
 
             <ClockText clock24={activeUser?.settings?.clock24} style={styles.timeText2} />
           </View>
-        </Animated.View>
+        </View>
 
         {/* Presentation mode clock � shown when UI is hidden */}
         {isPresentationMode && (
@@ -3313,7 +2903,7 @@ export default function ConsoleHome() {
           scrollEventThrottle={16}
         >
           {/* CAROUSEL ROW */}
-          <Animated.View ref={carouselSectionRef} style={[styles.carouselSection, carouselStyle, presentationCarouselStyle]}>
+          <View ref={carouselSectionRef} style={[styles.carouselSection, carouselStyle]}>
             <ConsoleCarousel
               currentData={currentData}
               downloadsByAppId={downloadsByAppId}
@@ -3337,7 +2927,7 @@ export default function ConsoleHome() {
               collapseAnim={collapseAnim}
               isLaunching={isLaunching}
             />
-          </Animated.View>
+          </View>
 
           {/* LIBRARY GRID SECTION */}
           {isLibraryFocused && (
@@ -3404,7 +2994,7 @@ export default function ConsoleHome() {
             activeItem?.id === '1' ? (
               !launcherSettled ? null : (
                 <WelcomePanel layout={welcomePanelLayout}>
-                  <Animated.View style={[gameInfoPanelStyle, presentationWidgetsStyle]}>
+                  <Animated.View style={presentationWidgetsStyle}>
                     <Animated.View style={widgetContainerStyle}>
                       <WelcomeWidgets
                         ref={welcomeWidgetsRef}

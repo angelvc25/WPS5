@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import {
   StyleSheet,
   View,
@@ -15,7 +15,6 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
-  withSpring,
   withDelay,
   Easing,
   interpolate,
@@ -25,6 +24,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { fetchSteamGridData } from '../services/steamGridService';
 import { Video, ResizeMode } from './AppVideo';
+import { controlCardMotion, controlCenterCss, controlRowMotion } from './controlCenterMotion';
 import SpinningBorder from './Spinningborder';
 import SpinningBorderNoticias from './SpinningborderNoticias';
 import SpinningborderDiscover from './SpinningborderDiscover';
@@ -183,14 +183,12 @@ function AnimatedCard({
   const EXPANDED_H = Math.round(Math.min(Math.max(winH * 0.65, 480), 720));
   const COLLAPSED_SIZE = Math.round(Math.min(Math.max(winH * 0.22, 200), 280));
 
-  const translateY = useSharedValue(40);
-  const opacity = useSharedValue(0);
-
-  const scale = useSharedValue(1);
-  const scaleX = useSharedValue(1);
-  const focusLift = useSharedValue(0);
-  const animWidth = useSharedValue(COLLAPSED_SIZE);
-  const animHeight = useSharedValue(COLLAPSED_SIZE);
+  const expanded = isActive && isExpanded;
+  const { card: motion, badge: badgeCounterStyle } = controlCardMotion(isActive, isExpanded, enterDelay);
+  const cardSize = {
+    width: expanded ? EXPANDED_W : COLLAPSED_SIZE,
+    height: expanded ? EXPANDED_H : COLLAPSED_SIZE,
+  };
 
   const [focusedNewsIndex, setFocusedNewsIndex] = React.useState(0);
   const [selectedDiscoverCategory, setSelectedDiscoverCategory] = React.useState<number | null>(null);
@@ -508,92 +506,8 @@ function AnimatedCard({
     return () => window.removeEventListener('keydown', handleEnterToExpand, true);
   }, [isActive, isExpanded, onPress]);
 
-  // Entrance animation on mount (staggered per card)
-  useEffect(() => {
-    translateY.value = withDelay(
-      enterDelay,
-      withTiming(0, { duration: 350, easing: Easing.out(Easing.cubic) })
-    );
-    opacity.value = withDelay(
-      enterDelay,
-      withTiming(1, { duration: 220 })
-    );
-  }, []);
-
-  // Size on expand — responsive
-  useEffect(() => {
-    if (isActive && isExpanded) {
-      animWidth.value = withTiming(EXPANDED_W, { duration: 300, easing: Easing.out(Easing.cubic) });
-      animHeight.value = withTiming(EXPANDED_H, { duration: 300, easing: Easing.out(Easing.cubic) });
-    } else {
-      animWidth.value = withTiming(COLLAPSED_SIZE, { duration: 300, easing: Easing.out(Easing.cubic) });
-      animHeight.value = withTiming(COLLAPSED_SIZE, { duration: 300, easing: Easing.out(Easing.cubic) });
-    }
-  }, [isActive, isExpanded, EXPANDED_W, EXPANDED_H, COLLAPSED_SIZE]);
-
-  // Scale on focus
-  useEffect(() => {
-    if (isActive && !isExpanded) {
-      scale.value = withTiming(1.30, {
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-      });
-
-      scaleX.value = withTiming(1.015, {
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-      });
-
-      focusLift.value = withTiming(-35, {
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-      });
-    } else {
-      scale.value = withTiming(1, {
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-      });
-
-      scaleX.value = withTiming(1, {
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-      });
-
-      focusLift.value = withTiming(0, {
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-      });
-    }
-  }, [isActive, isExpanded]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    width: animWidth.value,
-    height: animHeight.value,
-    transform: [
-      {
-        translateY: translateY.value + focusLift.value,
-      },
-      {
-        scaleX: scaleX.value,
-      },
-      {
-        scaleY: scale.value,
-      },
-    ],
-  }));
-
-  // Counter-scale for the badge: cancels the parent card's asymmetric scale so the badge stays square
-  const badgeCounterStyle = useAnimatedStyle(() => ({
-    alignSelf: 'flex-start' as const,
-    transform: [
-      { scaleX: 1 / scaleX.value },
-      { scaleY: 1 / scale.value },
-    ],
-  }));
-
   return (
-    <Animated.View style={animStyle}>
+    <View style={[cardSize, motion]}>
       <TouchableOpacity
         activeOpacity={isExpanded ? 1 : 0.85}
         onPress={() => {
@@ -905,11 +819,11 @@ function AnimatedCard({
                   )}
                   <View style={[StyleSheet.absoluteFill, { padding: 14, justifyContent: 'space-between', zIndex: 2 }]}>
                     <View style={{ flexDirection: 'row' }}>
-                      <Animated.View style={badgeCounterStyle}>
+                      <View style={badgeCounterStyle}>
                         <View style={{ width: 26, height: 26, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' }}>
                           <Ionicons name="game-controller" size={13} color="#000" />
                         </View>
-                      </Animated.View>
+                      </View>
                     </View>
                     <View>
                       <Text style={{ color: 'rgba(255,255,255,0.65)', fontSize: 11, fontWeight: '500', marginBottom: 2, textTransform: 'uppercase', letterSpacing: 0.5 }}>
@@ -926,11 +840,11 @@ function AnimatedCard({
           ) : card.type === 'capture' ? (
             <View style={[StyleSheet.absoluteFill, { backgroundColor: '#0d1015', padding: 16 }]}>
               {/* Icon */}
-              <Animated.View style={[badgeCounterStyle, { marginBottom: 12 }]}>
+              <View style={[badgeCounterStyle, { marginBottom: 12 }]}>
                 <View style={{ width: 26, height: 26, borderRadius: 6, backgroundColor: '#FFF', justifyContent: 'center', alignItems: 'center' }}>
                   <Ionicons name="scan" size={18} color="#000" />
                 </View>
-              </Animated.View>
+              </View>
 
               {/* Image Container */}
               <View style={{ flex: 1, borderRadius: 8, overflow: 'hidden' }}>
@@ -1307,11 +1221,11 @@ function AnimatedCard({
               ) : (
                 <View style={styles.cardContent} pointerEvents="none">
                   <View style={styles.cardTopBar}>
-                    <Animated.View style={badgeCounterStyle}>
+                    <View style={badgeCounterStyle}>
                       <View style={styles.smallIcon}>
                         <Ionicons name={card.icon} size={13} color="#000" />
                       </View>
-                    </Animated.View>
+                    </View>
                   </View>
                   <View style={styles.cardBottom}>
                     <Text style={styles.cardSubtitle} numberOfLines={1}>{card.subtitle}</Text>
@@ -1536,7 +1450,7 @@ function AnimatedCard({
           </View>
         </Modal>
       )}
-    </Animated.View>
+    </View>
   );
 }
 
@@ -1559,7 +1473,7 @@ interface NewsRowProps {
 function AppSourceBadge({ appName, counterStyle }: { appName: string; counterStyle?: any }) {
   const icon = getAppIconName(appName);
   return (
-    <Animated.View style={[counterStyle, { alignSelf: 'flex-start' }]}>
+    <View style={[counterStyle, { alignSelf: 'flex-start' }]}>
       <View style={[styles.mediaAppBadge, { backgroundColor: icon.bg }]}>
         {icon.vendor === 'material' ? (
           <MaterialCommunityIcons name={icon.name as any} size={17} color={icon.color} />
@@ -1567,7 +1481,7 @@ function AppSourceBadge({ appName, counterStyle }: { appName: string; counterSty
           <Ionicons name={icon.name as any} size={13} color={icon.color} />
         )}
       </View>
-    </Animated.View>
+    </View>
   );
 }
 
@@ -1763,7 +1677,6 @@ export default function ControlCenterCards({
   onRefreshApps,
   onCardsCountChange,
 }: ControlCenterCardsProps) {
-  const translateX = useSharedValue(0);
   const { width: winW, height: winH } = useWindowDimensions();
   const COLLAPSED_SIZE = Math.round(Math.min(Math.max(winH * 0.22, 200), 280));
   const cardStep = COLLAPSED_SIZE + 14;
@@ -1827,19 +1740,11 @@ export default function ControlCenterCards({
     onCardsCountChange?.(Math.max(0, cardsToShow.length - 1));
   }, [cardsToShow.length, onCardsCountChange]);
 
-  useEffect(() => {
-    translateX.value = withTiming(-focusedIndex * cardStep, {
-      duration: 250,
-      easing: Easing.out(Easing.ease),
-    });
-  }, [focusedIndex, cardStep]);
-
-  const rowStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-  }));
+  const rowStyle = controlRowMotion(-focusedIndex * cardStep);
 
   return (
-    <Animated.View style={[styles.cardsRow, rowStyle, { paddingLeft: Math.max(winW * 0.05, 40), width: '100%' }]}>
+    <View style={[styles.cardsRow, rowStyle, { paddingLeft: Math.max(winW * 0.05, 40), width: '100%' }]}>
+      {Platform.OS === 'web' && <style>{controlCenterCss}</style>}
       {cardsToShow.map((card, index) => (
         <AnimatedCard
           key={card.id}
@@ -1854,7 +1759,7 @@ export default function ControlCenterCards({
           onRefreshApps={onRefreshApps}
         />
       ))}
-    </Animated.View>
+    </View>
   );
 }
 

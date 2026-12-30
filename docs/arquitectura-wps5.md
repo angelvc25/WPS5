@@ -26,7 +26,10 @@ Si hay tirones, conviene distinguir la entrada de las tarjetas de la carga poste
 
 El primer render de `useSteamSync` recupera las cachés de Steam por cuenta y de Epic por equipo. La lectura de la base local de Epic también se inicia antes de la entrada. La sincronización remota puede completar las fichas después. Si la portada tarda, `ConsoleCarousel` muestra el título sobre un fondo oscuro. Electron conserva la caché HTTP al minimizar y al abrir un juego.
 
-`AnimatedCardWrapper` separa la entrada escalonada de la transición CSS de foco. `DesktopMotionConfig` actualiza Reanimated cuando cambia la preferencia de movimiento del sistema o la ventana recupera el foco. Las animaciones siguen respetando el movimiento reducido de Windows. Para los fondos, `afterPaint` espera dos intervalos estables o el primer fotograma tras 85 ms. La descarga y decodificación de la imagen tienen sus propios tiempos.
+`AnimatedCardWrapper` separa la entrada escalonada de la transición CSS de foco. `DesktopMotionConfig` actualiza Reanimated cuando cambia la preferencia de movimiento del sistema o la ventana recupera el foco. Las animaciones siguen respetando el movimiento reducido de Windows.
+
+- `components/home/CarouselBackground.tsx` conserva el fondo visible mientras carga el siguiente. Tras 100 ms de foco estable solicita la imagen y espera a que se decodifique. El primer cambio y los siguientes usan un barrido CSS de 750 ms. Si cambia la selección, descarta las respuestas anteriores. El sentido depende del índice y del ajuste de inversión.
+- `components/home/panelMotion.ts` calcula las posiciones de la cabecera, el carrusel y el panel según el foco. Chromium interpola esos estilos durante 300 ms. Al bajar a Jugar, el desplazamiento vertical del scroll sigue en cero. El movimiento proviene del cambio de altura del carrusel y la cabecera, del espacio superior y de la traslación de la ficha. Las filas inferiores conservan sus destinos de scroll en `useFocusNavigation.ts`.
 
 ## Catálogo y último juego
 

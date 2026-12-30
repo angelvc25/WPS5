@@ -36,7 +36,7 @@ import { toastService } from '../services/toastService';
 import BackgroundVideo from './BackgroundVideo';
 import { EmulationView } from './EmulationView';
 
-import { AnimatedSpinningBorderSearch as SpinningBorderSearch, AnimatedSpinningBorderSettings as SpinningBorderSettings } from './AnimatedSpinningBorders';
+import { AnimatedSpinningBorderSettings as SpinningBorderSettings } from './AnimatedSpinningBorders';
 import OnlineAuthView from './OnlineAuthView';
 import PSIcon from './PSIcon';
 import ThemeSettingsView from './ThemeSettingsView';
@@ -60,12 +60,45 @@ import { createSettingsStyles as createStyles, type ScaleFn } from './settings/S
 import { LinkedServicesScreen } from './settings/LinkedServicesScreen';
 import { SettingsGuideScreen } from './settings/SettingsGuideScreen';
 import { SettingsSystemScreen } from './settings/SettingsSystemScreen';
-import {
-  EpicPlatformSettingsPanel,
-  type EpicPlatformSettingsPanelHandle,
-} from './settings/EpicPlatformSettingsPanel';
-
+import { NotificationsSettingsScreen, CapturesSettingsScreen } from './settings/MediaSettingsScreens';
 export type { SettingsScreenType };
+
+function AccessibilityFocus({ u }: { u: ScaleFn }) {
+  const marker = useRef<View>(null);
+  useEffect(() => {
+    (marker.current as unknown as HTMLElement)?.parentElement?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
+  return <>
+    <View ref={marker} style={[StyleSheet.absoluteFillObject, { pointerEvents: 'none' }]} />
+    <SpinningBorderSettings size={u(240)} spread={u(2)} borderRadius={u(5)} />
+  </>;
+}
+
+function accessibilityStyles(base: ReturnType<typeof createStyles>, u: ScaleFn) {
+  const label = { fontFamily: 'SSTLight', fontSize: u(30), lineHeight: u(40), color: '#dedde0' };
+  const hint = { ...label, fontSize: u(21), lineHeight: u(29), color: '#b7b6bf' };
+  const divider = { borderBottomWidth: Math.max(1, u(1.6)), borderBottomColor: 'rgba(255,255,255,0.07)' };
+  return {
+    ...base,
+    borderBleedScroll: { marginHorizontal: -u(18), marginVertical: -u(7) },
+    borderBleedContent: { paddingHorizontal: u(18), paddingVertical: u(7) },
+    toggleRowSection: { ...base.toggleRowSection, ...divider, minHeight: u(98), paddingVertical: u(15), gap: u(14) },
+    toggleRowTitle: label,
+    toggleRowDesc: hint,
+    pathDesc: hint,
+    sectionLabel: { ...label, marginBottom: u(10) },
+    cardSection: { ...divider, paddingVertical: u(18), gap: u(8) },
+    actionBtnSecondary: { ...base.actionBtnSecondary, borderRadius: u(30) },
+    actionBtnSecondaryText: { ...label, fontSize: u(21), lineHeight: u(28) },
+    platformBtn: { ...base.platformBtn, borderRadius: u(24), paddingHorizontal: u(18) },
+    platformBtnText: { ...base.platformBtnText, fontFamily: 'SSTLight', fontSize: u(20) },
+    syncItemLabel: { ...label, fontSize: u(26) },
+    syncItemRow: { ...base.syncItemRow, ...divider, paddingHorizontal: 0, minHeight: u(98), flexWrap: 'wrap' as const, gap: u(8) },
+    psSwitch: { ...base.psSwitch, width: u(64), height: u(32), borderRadius: u(16), padding: u(3), marginRight: 0 },
+    psSwitchThumb: { ...base.psSwitchThumb, width: u(26), height: u(26), borderRadius: u(13) },
+    psSwitchThumbActive: { ...base.psSwitchThumbActive, transform: [{ translateX: u(32) }] },
+  };
+}
 
 // Valores por defecto estables: un `[]` nuevo en cada render invalidaría los useMemo.
 const NO_GAMES: any[] = [];
@@ -148,12 +181,24 @@ export default function SettingsView({
   const [mainFocusIndex, setMainFocusIndex] = useState(0);
   const [subFocusIndex, setSubFocusIndex] = useState(0);
   const [subColumnIndex, setSubColumnIndex] = useState(0); // columna dentro de la fila (para filas con 2 botones)
+  const accessibilitySections = [
+    { id: 'visual', title: t('settings.accVisual') },
+    { id: 'wallpapers', title: t('settings.accWallpapers') },
+    { id: 'avatars', title: t('settings.avatars') },
+    { id: 'sync', title: t('settings.smartSync') },
+    { id: 'gamepanel', title: t('settings.gamePanel') },
+    { id: 'overlay', title: t('settings.overlay') },
+    { id: 'splash', title: t('settings.steamDeckRepo') },
+  ] as const;
   const [accessibilityLeftIndex, setAccessibilityLeftIndex] = useState(0);
 
+  const accessibilitySection = accessibilitySections[accessibilityLeftIndex].id;
+  const accessibilityRows = useRef<any[]>([]);
+  useEffect(() => {
+    if (currentScreen === 'accessibility') accessibilityRows.current[accessibilityLeftIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [currentScreen, accessibilityLeftIndex, windowHeight]);
+
   const [accessibilityFocusArea, setAccessibilityFocusArea] = useState<'left' | 'right'>('left');
-  const [platformsLeftIndex, setPlatformsLeftIndex] = useState(0);
-  const [platformsFocusArea, setPlatformsFocusArea] = useState<'left' | 'right'>('left');
-  const epicPanelRef = useRef<EpicPlatformSettingsPanelHandle>(null);
   // Splash Videos (SteamDeckRepo) state
   const [splashQuery, setSplashQuery] = useState('');
   const [splashType, setSplashType] = useState<SplashFilterType>('all');
@@ -250,37 +295,6 @@ export default function SettingsView({
     });
   };
 
-  // ── Configuración de Trofeos y Logros (Steam / RetroAchievements / Externos) ──
-  const [trophyConfig, setTrophyConfig] = useState({
-    position: 'topright',
-    durationMs: 6000,
-    scale: 100,
-    soundEnabled: true,
-  });
-
-  useEffect(() => {
-    if (Platform.OS === 'web' && (window as any).electronAPI?.getTrophyNotificationConfig) {
-      (window as any).electronAPI.getTrophyNotificationConfig().then((cfg: any) => {
-        if (cfg) setTrophyConfig(cfg);
-      }).catch(() => { });
-    }
-  }, []);
-
-  const updateTrophyConfig = (partial: any) => {
-    const next = { ...trophyConfig, ...partial };
-    setTrophyConfig(next);
-    if (Platform.OS === 'web' && (window as any).electronAPI?.setTrophyNotificationConfig) {
-      (window as any).electronAPI.setTrophyNotificationConfig(next).catch(() => { });
-    }
-  };
-
-  const testTrophy = (rarity: string) => {
-    soundService.playTrophy?.(rarity).catch(() => { });
-    if (Platform.OS === 'web' && (window as any).electronAPI?.testTrophyNotification) {
-      (window as any).electronAPI.testTrophyNotification(rarity, language).catch(() => { });
-    }
-  };
-
   // Lista de "Descargados" filtrada por el buscador y ordenada según el
   // mismo selector de orden que se usa para los resultados de la API.
   const filteredDownloadedSplashItems = useMemo(() => {
@@ -356,7 +370,7 @@ export default function SettingsView({
   // y cambian los filtros. Se debounce el texto de búsqueda para no
   // disparar una petición por cada tecla.
   useEffect(() => {
-    if (currentScreen !== 'accessibility' || accessibilityLeftIndex !== 9) return;
+    if (currentScreen !== 'accessibility' || accessibilitySection !== 'splash') return;
     // "Descargados" es un filtro 100% local (historial en localStorage),
     // no dispara ninguna búsqueda contra SteamDeckRepo.
     if (splashType === 'downloaded') {
@@ -405,7 +419,7 @@ export default function SettingsView({
 
   // Reinicia el foco de mando al entrar a la sección Splash Videos.
   useEffect(() => {
-    if (accessibilityLeftIndex === 9) {
+    if (accessibilitySection === 'splash') {
       setSplashFocusZone('filters');
       setSplashFilterIndex(0);
       setSplashGridFlatIndex(0);
@@ -428,7 +442,7 @@ export default function SettingsView({
   // que el ScrollView no la sigue solo (el foco es lógico, no de teclado
   // real del navegador).
   useEffect(() => {
-    if (accessibilityLeftIndex !== 9 || splashFocusZone !== 'grid') return;
+    if (accessibilitySection !== 'splash' || splashFocusZone !== 'grid') return;
     const node: any = splashCardRefs.current[splashGridFlatIndex];
     const targetNode = node?.scrollIntoView ? node : node?._touchableNode;
     if (targetNode && typeof targetNode.scrollIntoView === 'function') {
@@ -438,7 +452,7 @@ export default function SettingsView({
 
   // Scroll automático a la zona de filtros o pager cuando el foco cambia entre zonas.
   useEffect(() => {
-    if (accessibilityLeftIndex !== 9) return;
+    if (accessibilitySection !== 'splash') return;
     if (splashFocusZone === 'filters') {
       const node: any = splashFiltersRef.current;
       const targetNode = node?.scrollIntoView ? node : node?._touchableNode;
@@ -540,10 +554,6 @@ export default function SettingsView({
     } else if (screen === 'accessibility') {
       setAccessibilityFocusArea('left');
       setAccessibilityLeftIndex(0);
-    } else if (screen === 'platforms') {
-      setPlatformsFocusArea('left');
-      setPlatformsLeftIndex(0);
-      setSubColumnIndex(0);
     }
   };
 
@@ -556,7 +566,6 @@ export default function SettingsView({
     ['storage', t('device.storage'), 'server'],
     ['sound', t('system.sound'), 'volume-high'],
     ['display', t('device.video'), 'tv-outline'],
-    ['platforms', t('settings.platforms'), 'layers'],
     ['emulation', t('emu.title'), 'game-controller'],
     ['themes', t('settings.themes'), 'color-palette'],
     ['notifications', t('device.notifications'), 'notifications'],
@@ -569,10 +578,7 @@ export default function SettingsView({
   const selectMain = (i: number) => {
     const id = menu[i][0];
     setDisplayShortcut(id === 'display');
-    if (id === 'notifications' || id === 'captures') {
-      navigateToScreen('accessibility');
-      setAccessibilityLeftIndex(id === 'notifications' ? 8 : 1);
-    } else navigateToScreen(id === 'display' ? 'system' : id);
+    navigateToScreen(id === 'display' ? 'system' : id);
   };
   useEffect(() => {
     if (visible && currentScreen === 'main') mainList.current?.scrollTo({ y: mainOffset.current, animated: false });
@@ -617,22 +623,19 @@ export default function SettingsView({
 
   // ── Accessibility screen: right-column focus helpers ─────────────────────
   const getAccessibilityRightMaxIndex = () => {
-    if (accessibilityLeftIndex === 0) return 2;
-    if (accessibilityLeftIndex === 1) {
-      // Filas: 0=ChooseWallpaper, 1=WallpaperFolder, 2=CapturesFolder, 3=RPCS3Folder
-      return 3;
+    if (accessibilitySection === 'visual') return visualRows.length - 1;
+    if (accessibilitySection === 'wallpapers') {
+      // Filas: 0=ChooseWallpaper, 1=WallpaperFolder, 2=RPCS3Folder
+      return 2;
     }
-    if (accessibilityLeftIndex === 2) {
+    if (accessibilitySection === 'avatars') {
       // Filas: 0=ChooseAvatar, 1=AvatarFolder
       return 1;
     }
-    if (accessibilityLeftIndex === 3) return 0; // Steam: conectar/desvincular
-    if (accessibilityLeftIndex === 4) return 1; // RetroAchievements: 2 inputs
-    if (accessibilityLeftIndex === 5) return 7; // Smart Sync: 8 campos
-    if (accessibilityLeftIndex === 6) return 1; // Panel del juego: 2 toggles
-    if (accessibilityLeftIndex === 7) return 2; // Overlay: 0=toggle, 1=presets, 2=capturar custom
-    if (accessibilityLeftIndex === 8) return 4; // Trofeos y Notificaciones (0=Sonido, 1=Posición, 2=Tiempo, 3=Escala, 4=Probar)
-    if (accessibilityLeftIndex === 9) return 0; // Splash Videos: navegación por mouse/touch en la grilla
+    if (accessibilitySection === 'sync') return 7; // Smart Sync: 8 campos
+    if (accessibilitySection === 'gamepanel') return 1; // Panel del juego: 2 toggles
+    if (accessibilitySection === 'overlay') return 2; // Overlay: 0=toggle, 1=presets, 2=capturar custom
+    if (accessibilitySection === 'splash') return 0; // Splash Videos: navegación por mouse/touch en la grilla
     return 0;
   };
 
@@ -679,39 +682,30 @@ export default function SettingsView({
     applyLauncherBehaviorToElectron(behavior);
   };
 
+  const visualRows = [
+    { title: t('settings.autoPlayVideo'), hint: t('settings.autoPlayVideoDesc'),
+      checked: activeUser?.settings?.autoPlayVideo !== false,
+      run: () => updateUser({ settings: { autoPlayVideo: activeUser?.settings?.autoPlayVideo === false } }) },
+    { title: t('settings.invertTransition'), hint: t('settings.invertTransitionDesc'),
+      checked: !!activeUser?.settings?.invertTransitionDirection,
+      run: () => updateUser({ settings: { invertTransitionDirection: !activeUser?.settings?.invertTransitionDirection } }) },
+    { title: t('settings.storeSource'), hint: t('settings.storeSourceDesc'),
+      value: activeUser?.settings?.storeSource === 'steam' ? 'Steam' : 'PS5 Store',
+      run: () => updateUser({ settings: { storeSource: activeUser?.settings?.storeSource === 'steam' ? 'ps5' : 'steam' } }) },
+  ];
+
   const activateAccessibilityRightItem = () => {
-    if (accessibilityLeftIndex === 0) {
-      if (subFocusIndex === 0) {
-        updateUser({
-          settings: {
-            ...activeUser?.settings,
-            autoPlayVideo: !(activeUser?.settings?.autoPlayVideo !== false),
-          },
-        });
-      } else if (subFocusIndex === 1) {
-        updateUser({
-          settings: {
-            ...activeUser?.settings,
-            invertTransitionDirection: !activeUser?.settings?.invertTransitionDirection,
-          },
-        });
-      } else if (subFocusIndex === 2) {
-        const current = activeUser?.settings?.storeSource || 'ps5';
-        updateUser({
-          settings: { ...activeUser?.settings, storeSource: current === 'ps5' ? 'steam' : 'ps5' } as any,
-        });
-      }
+    if (accessibilitySection === 'visual') {
+      visualRows[subFocusIndex]?.run();
       return;
     }
 
-    if (accessibilityLeftIndex === 1) {
+    if (accessibilitySection === 'wallpapers') {
       // Modelo fila/columna:
       //   fila 0 = Choose Wallpaper (1 botón)
       //   fila 1 = Wallpaper Folder: col 0=Select, col 1=Restore (si existe)
-      //   fila 2 = Captures Folder:  col 0=Select, col 1=Restore (si existe)
-      //   fila 3 = RPCS3 Folder:     col 0=Select, col 1=Restore (si existe)
+      //   fila 2 = RPCS3 Folder:     col 0=Select, col 1=Restore (si existe)
       const hasWallpaperPath = !!activeUser?.settings?.wallpaperPath;
-      const hasCapturePath = !!activeUser?.settings?.capturePath;
       const hasRpcs3Path = !!(activeUser?.settings as any)?.rpcs3Path;
 
       if (subFocusIndex === 0) {
@@ -727,13 +721,6 @@ export default function SettingsView({
         return;
       }
       if (subFocusIndex === 2) {
-        if (subColumnIndex === 0) { onSelectCaptureFolder(); }
-        else if (subColumnIndex === 1 && hasCapturePath) {
-          updateUser({ settings: { ...activeUser?.settings, capturePath: '' } as any });
-        }
-        return;
-      }
-      if (subFocusIndex === 3) {
         if (subColumnIndex === 0) { onSelectRpcs3Folder(); }
         else if (subColumnIndex === 1 && hasRpcs3Path) {
           updateUser({ settings: { ...activeUser?.settings, rpcs3Path: '' } as any });
@@ -743,12 +730,7 @@ export default function SettingsView({
       return;
     }
 
-    if (accessibilityLeftIndex === 4) {
-      // RetroAchievements — text inputs handled inline; Enter here is a no-op
-      return;
-    }
-
-    if (accessibilityLeftIndex === 2) {
+    if (accessibilitySection === 'avatars') {
       const hasAvatarPath = !!activeUser?.settings?.avatarPath;
       if (subFocusIndex === 0) {
         onClose();
@@ -765,17 +747,7 @@ export default function SettingsView({
       return;
     }
 
-    if (accessibilityLeftIndex === 3) {
-      // Steam
-      if (activeUser?.settings?.steamId) {
-        updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any });
-      } else {
-        handleSteamLogin();
-      }
-      return;
-    }
-
-    if (accessibilityLeftIndex === 5) {
+    if (accessibilitySection === 'sync') {
       const fieldKeys = Object.keys(FIELD_SOURCE_OPTIONS) as SyncFieldKey[];
       const pref = fieldKeys[subFocusIndex];
       if (pref) {
@@ -794,7 +766,7 @@ export default function SettingsView({
       return;
     }
 
-    if (accessibilityLeftIndex === 6) {
+    if (accessibilitySection === 'gamepanel') {
       if (subFocusIndex === 0) {
         updateUser({
           settings: {
@@ -813,7 +785,7 @@ export default function SettingsView({
       return;
     }
 
-    if (accessibilityLeftIndex === 7) {
+    if (accessibilitySection === 'overlay') {
       const overlayEnabled = activeUser?.settings?.overlayEnabled !== false;
       const overlayCombo = activeUser?.settings?.overlayCombo || 'SELECT_START';
       if (subFocusIndex === 0) {
@@ -828,29 +800,7 @@ export default function SettingsView({
       return;
     }
 
-    if (accessibilityLeftIndex === 8) {
-      // Trofeos y Notificaciones
-      if (subFocusIndex === 0) {
-        updateTrophyConfig({ soundEnabled: !trophyConfig.soundEnabled });
-      } else if (subFocusIndex === 1) {
-        const positions = ['topright', 'topcenter', 'topleft', 'bottomright', 'bottomcenter', 'bottomleft'];
-        const idx = positions.indexOf(trophyConfig.position);
-        updateTrophyConfig({ position: positions[(idx + 1) % positions.length] });
-      } else if (subFocusIndex === 2) {
-        const durations = [4000, 6000, 8000, 10000];
-        const idx = durations.indexOf(trophyConfig.durationMs);
-        updateTrophyConfig({ durationMs: durations[(idx + 1) % durations.length] });
-      } else if (subFocusIndex === 3) {
-        const scales = [80, 100, 120, 140];
-        const idx = scales.indexOf(trophyConfig.scale);
-        updateTrophyConfig({ scale: scales[(idx + 1) % scales.length] });
-      } else if (subFocusIndex === 4) {
-        testTrophy('gold');
-      }
-      return;
-    }
-
-    if (accessibilityLeftIndex === 9) {
+    if (accessibilitySection === 'splash') {
       // Splash Videos — la búsqueda, filtros y tarjetas se manejan con
       // mouse/touch directamente (onPress de cada control).
       return;
@@ -922,12 +872,15 @@ export default function SettingsView({
       }
 
       // El perfil, los servicios vinculados y los temas gestionan su propio teclado.
-      if (currentScreen === 'profile' || currentScreen === 'profile_edit' || currentScreen === 'online_auth' || currentScreen === 'users_and_accounts' || currentScreen === 'themes' || ['system', 'network', 'sound', 'storage'].includes(currentScreen)) return;
+      if (currentScreen === 'profile' || currentScreen === 'profile_edit' || currentScreen === 'online_auth' || currentScreen === 'users_and_accounts' || currentScreen === 'themes' || ['system', 'network', 'sound', 'storage', 'notifications', 'captures'].includes(currentScreen)) return;
 
       if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
         if (!isInput) {
           e.preventDefault();
-          handleBack();
+          if (currentScreen === 'accessibility' && accessibilityFocusArea === 'right') {
+            setAccessibilityFocusArea('left');
+            soundService.playBack();
+          } else handleBack();
         }
         return;
       }
@@ -947,76 +900,9 @@ export default function SettingsView({
           e.preventDefault();
           if (!e.repeat) selectMain(mainFocusIndex);
         }
-      } else if (currentScreen === 'platforms') {
-        if (platformsFocusArea === 'left') {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setPlatformsLeftIndex((prev) => Math.min(prev + 1, 1));
-            setSubFocusIndex(0);
-            setSubColumnIndex(0);
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setPlatformsLeftIndex((prev) => Math.max(prev - 1, 0));
-            setSubFocusIndex(0);
-            setSubColumnIndex(0);
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
-            e.preventDefault();
-            setPlatformsFocusArea('right');
-            setSubFocusIndex(0);
-            setSubColumnIndex(0);
-            soundService.playNavigation();
-          }
-        } else if (platformsLeftIndex === 0) {
-          if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            if (subColumnIndex > 0) {
-              setSubColumnIndex(0);
-            } else {
-              setPlatformsFocusArea('left');
-            }
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            if (epicPanelRef.current?.hasSecondCol(subFocusIndex)) {
-              setSubColumnIndex(1);
-            }
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            const maxRow = epicPanelRef.current?.getMaxFocusRow() ?? 5;
-            setSubFocusIndex((prev) => Math.min(prev + 1, maxRow));
-            setSubColumnIndex(0);
-            soundService.playNavigation();
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setSubFocusIndex((prev) => Math.max(prev - 1, 0));
-            setSubColumnIndex(0);
-            soundService.playNavigation();
-          } else if (e.key === 'Enter') {
-            e.preventDefault();
-            epicPanelRef.current?.activateRow(subFocusIndex, subColumnIndex);
-            soundService.playActivation?.();
-          }
-        } else if (platformsLeftIndex === 1) {
-          if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            setPlatformsFocusArea('left');
-            soundService.playNavigation();
-          } else if (e.key === 'Enter') {
-            e.preventDefault();
-            if (activeUser?.settings?.steamId) {
-              updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any });
-            } else {
-              handleSteamLogin();
-            }
-            soundService.playActivation?.();
-          }
-        }
       } else if (currentScreen === 'accessibility') {
         // L1 / R1 (Q / E / PageUp / PageDown): Cambiar página de resultados (Paginación de la grilla de videos)
-        if (accessibilityLeftIndex === 9) {
+        if (accessibilitySection === 'splash') {
           const isQ = e.key === 'q' || e.key === 'Q' || e.key === 'PageUp';
           const isE = e.key === 'e' || e.key === 'E' || e.key === 'PageDown';
           if (isQ || isE) {
@@ -1042,7 +928,7 @@ export default function SettingsView({
         if (accessibilityFocusArea === 'left') {
           if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setAccessibilityLeftIndex((prev) => Math.min(prev + 1, 9));
+            setAccessibilityLeftIndex((prev) => Math.min(prev + 1, accessibilitySections.length - 1));
             setSubFocusIndex(0);
             setSubColumnIndex(0);
             soundService.playNavigation();
@@ -1059,7 +945,7 @@ export default function SettingsView({
             setSubColumnIndex(0);
             soundService.playNavigation();
           }
-        } else if (accessibilityLeftIndex === 9) {
+        } else if (accessibilitySection === 'splash') {
           // Splash Videos: navegación en zonas (buscador -> filtros [tipo + orden] -> grilla -> pager)
           const cols = Math.max(1, splashGridCols);
           const maxFlat = Math.max(0, displayedSplashItems.length - 1);
@@ -1228,7 +1114,7 @@ export default function SettingsView({
           if (e.key === 'ArrowLeft') {
             e.preventDefault();
             // Si estamos en sección con filas de 2 botones y hay columna derecha activa, ir a columna izquierda
-            if ((accessibilityLeftIndex === 1 || accessibilityLeftIndex === 2) && subFocusIndex > 0 && subColumnIndex > 0) {
+            if ((accessibilitySection === 'wallpapers' || accessibilitySection === 'avatars') && subFocusIndex > 0 && subColumnIndex > 0) {
               setSubColumnIndex(0);
             } else {
               setAccessibilityFocusArea('left');
@@ -1237,18 +1123,16 @@ export default function SettingsView({
           } else if (e.key === 'ArrowRight') {
             e.preventDefault();
             // En sección Wallpapers, filas 1-3 tienen botón derecho (Restore): ir a columna 1
-            if (accessibilityLeftIndex === 1 && subFocusIndex >= 1 && subColumnIndex === 0) {
+            if (accessibilitySection === 'wallpapers' && subFocusIndex >= 1 && subColumnIndex === 0) {
               const hasWallpaperPath = !!activeUser?.settings?.wallpaperPath;
-              const hasCapturePath = !!activeUser?.settings?.capturePath;
               const hasRpcs3Path = !!(activeUser?.settings as any)?.rpcs3Path;
               const rowHasSecond =
                 (subFocusIndex === 1 && hasWallpaperPath) ||
-                (subFocusIndex === 2 && hasCapturePath) ||
-                (subFocusIndex === 3 && hasRpcs3Path);
+                (subFocusIndex === 2 && hasRpcs3Path);
               if (rowHasSecond) setSubColumnIndex(1);
             }
             // En sección Avatares, fila 1 tiene botón Restore
-            if (accessibilityLeftIndex === 2 && subFocusIndex === 1 && subColumnIndex === 0) {
+            if (accessibilitySection === 'avatars' && subFocusIndex === 1 && subColumnIndex === 0) {
               const hasAvatarPath = !!activeUser?.settings?.avatarPath;
               if (hasAvatarPath) setSubColumnIndex(1);
             }
@@ -1309,8 +1193,6 @@ export default function SettingsView({
     splashPreviewPost,
     splashModalFocusIndex,
     splashModalActions,
-    platformsLeftIndex,
-    platformsFocusArea,
     allUsers,
     onSwitchUser,
     onGamePress,
@@ -1320,7 +1202,6 @@ export default function SettingsView({
     changeLanguage,
     onOpenBgModal,
     onSelectWallpaperFolder,
-    onSelectCaptureFolder,
     onOpenAvatarModal,
     onSelectAvatarFolder,
     onClose,
@@ -1444,175 +1325,72 @@ export default function SettingsView({
   const SPLASH_FILTER_ITEMS = [...SPLASH_TYPE_FILTERS, ...SPLASH_SORT_FILTERS];
 
   // ==========================================
-  // SCREEN: ACCESSIBILITY (Two Columns: Visual & Animations, Wallpapers & Captures, Smart Sync)
+  // SCREEN: ACCESSIBILITY
   // ==========================================
-  const renderAccessibilityScreen = () => {
-    const accessibilitySections = [
-      { id: 'visual', title: t('settings.accVisual') },
-      { id: 'wallpapers', title: t('settings.accWallpapers') },
-      { id: 'avatars', title: t('settings.avatars') },
-      { id: 'steam', title: 'Steam' },
-      { id: 'retroachievements', title: 'RetroAchievements' },
-      { id: 'sync', title: t('settings.smartSync') },
-      { id: 'gamepanel', title: t('settings.gamePanel') },
-      { id: 'overlay', title: t('settings.overlay') },
-      { id: 'trophies', title: t('settings.trophyNotifTitle') },
-      { id: 'splash', title: t('settings.steamDeckRepo') },
-    ];
-
+  const renderAccessibilityScreen = (styles: ReturnType<typeof accessibilityStyles>) => {
+    const select = (index: number, enter: boolean) => {
+      setAccessibilityLeftIndex(index);
+      setAccessibilityFocusArea(enter ? 'right' : 'left');
+      setSubFocusIndex(0);
+      setSubColumnIndex(0);
+    };
     return (
-      <View style={styles.contentWrapper}>
-        <View style={styles.subScreenHeader}>
-          <TouchableOpacity style={styles.backButtonInline} onPress={handleBack}>
-            <Ionicons name="arrow-back" size={s(24)} color="#FFF" />
-          </TouchableOpacity>
-          <Text style={styles.subScreenHeaderTitle}>{t('settings.accessibility')}</Text>
-        </View>
-
-        <View style={styles.twoColumnContainer}>
-          {/* Left Column (Submenu items) */}
-          <View style={styles.systemLeftColumn}>
+      <View style={{ flex: 1, marginTop: -s(56), marginHorizontal: -s(72), marginBottom: -s(60) }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('common.back')} onPress={handleBack}
+          style={{ position: 'absolute', top: '6.8%', left: '5%' }}>
+          <Text style={{ fontFamily: 'SSTLight', color: '#dedde0', fontSize: u(44), lineHeight: u(60) }}>
+            {t('settings.accessibility')}
+          </Text>
+        </Pressable>
+        <View style={{ position: 'absolute', top: '16.35%', bottom: 0, left: '8.45%', right: '8.7%', flexDirection: 'row' }}>
+          <ScrollView style={{ flexGrow: 0, width: '25.8%' }} contentContainerStyle={{ padding: u(5) }}>
             {accessibilitySections.map((sec, idx) => {
-              const isSelected = accessibilityLeftIndex === idx;
-              const isFocused = accessibilityFocusArea === 'left' && accessibilityLeftIndex === idx;
+              const selected = accessibilityLeftIndex === idx;
               return (
-                <TouchableOpacity
-                  key={sec.id}
-                  style={[
-                    styles.systemLeftItem,
-                    isSelected && styles.systemLeftItemActive,
-                    isFocused && styles.systemLeftItemFocused,
-                  ]}
-                  onPress={() => {
-                    setAccessibilityLeftIndex(idx);
-                    soundService.playNavigation();
-                  }}
-                >
-                  {isFocused && <SpinningBorderSearch size={s(200)} spread={1} borderRadius={0} />}
-                  <Text
-                    style={[
-                      styles.systemLeftItemText,
-                      isSelected && styles.systemLeftItemTextActive,
-                    ]}
-                  >
-                    {sec.title}
-                  </Text>
-                </TouchableOpacity>
+                <Pressable key={sec.id} ref={node => { accessibilityRows.current[idx] = node; }}
+                  accessibilityRole="button" accessibilityState={{ selected }}
+                  onHoverIn={() => select(idx, false)}
+                  onPress={() => { select(idx, true); soundService.playActivation(); }}
+                  style={{ minHeight: u(104), paddingVertical: u(10), justifyContent: 'center', paddingHorizontal: u(29),
+                    backgroundColor: selected ? 'rgba(255,255,255,0.035)' : 'transparent' }}>
+                  {selected && accessibilityFocusArea === 'left' &&
+                    <SpinningBorderSettings size={u(240)} spread={u(2)} borderRadius={u(5)} />}
+                  <Text style={{ fontFamily: 'SSTLight', fontSize: u(30), lineHeight: u(40), color: '#dedde0',
+                    opacity: accessibilityFocusArea === 'right' && !selected ? 0.42 : 1 }}>{sec.title}</Text>
+                </Pressable>
               );
             })}
-          </View>
-
-          {/* Right Column (Submenu Content) */}
-          <View style={styles.systemRightColumn}>
-            {accessibilityLeftIndex === 0 && (
+          </ScrollView>
+          <View key={accessibilitySection} style={{ flex: 1, minWidth: 0, marginLeft: '5%', marginBottom: u(48),
+            paddingHorizontal: u(20), paddingVertical: u(8) }}>
+            {accessibilitySection === 'visual' && (
               <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                <Text style={styles.rightSectionTitle}>{t('settings.accVisual')}</Text>
 
-                {/* Auto Play Video Toggle */}
-                <View
-                  style={[
-                    styles.toggleRowSection,
-                    accessibilityFocusArea === 'right' && subFocusIndex === 0 && styles.rightItemFocused,
-                  ]}
-                >
-                  {accessibilityFocusArea === 'right' && subFocusIndex === 0 && <SpinningBorderSettings size={s(200)} spread={0} borderRadius={0} />}
-                  <View style={{ flex: 1, paddingRight: 20 }}>
-                    <Text style={styles.toggleRowTitle}>{t('settings.autoPlayVideo')}</Text>
-                    <Text style={styles.toggleRowDesc}>{t('settings.autoPlayVideoDesc')}</Text>
-                  </View>
-                  <TouchableOpacity
-                    style={[
-                      styles.psSwitch,
-                      activeUser?.settings?.autoPlayVideo !== false && styles.psSwitchActive,
-                    ]}
-                    onPress={() =>
-                      updateUser({
-                        settings: {
-                          ...activeUser?.settings,
-                          autoPlayVideo: !(activeUser?.settings?.autoPlayVideo !== false),
-                        },
-                      })
-                    }
-                  >
-                    <View
-                      style={[
-                        styles.psSwitchThumb,
-                        activeUser?.settings?.autoPlayVideo !== false && styles.psSwitchThumbActive,
-                      ]}
-                    />
-                  </TouchableOpacity>
-                </View>
-
-                {/* Invert Transition Toggle */}
-                <View
-                  style={[
-                    styles.toggleRowSection,
-                    accessibilityFocusArea === 'right' && subFocusIndex === 1 && styles.rightItemFocused,
-                  ]}
-                >
-                  {accessibilityFocusArea === 'right' && subFocusIndex === 1 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
-                  <View style={{ flex: 1, paddingRight: 20 }}>
-                    <Text style={styles.toggleRowTitle}>{t('settings.invertTransition')}</Text>
-                    <Text style={styles.toggleRowDesc}>{t('settings.invertTransitionDesc')}</Text>
-                  </View>
-                  <TouchableOpacity
-                    style={[
-                      styles.psSwitch,
-                      activeUser?.settings?.invertTransitionDirection === true && styles.psSwitchActive,
-                    ]}
-                    onPress={() =>
-                      updateUser({
-                        settings: {
-                          ...activeUser?.settings,
-                          invertTransitionDirection: !activeUser?.settings?.invertTransitionDirection,
-                        },
-                      })
-                    }
-                  >
-                    <View
-                      style={[
-                        styles.psSwitchThumb,
-                        activeUser?.settings?.invertTransitionDirection === true && styles.psSwitchThumbActive,
-                      ]}
-                    />
-                  </TouchableOpacity>
-                </View>
-
-                {/* Fuente de la tienda: PS5 Store o Steam */}
-                <View
-                  style={[
-                    styles.toggleRowSection,
-                    accessibilityFocusArea === 'right' && subFocusIndex === 2 && styles.rightItemFocused,
-                  ]}
-                >
-                  {accessibilityFocusArea === 'right' && subFocusIndex === 2 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
-                  <View style={{ flex: 1, paddingRight: 20 }}>
-                    <Text style={styles.toggleRowTitle}>{t('settings.storeSource')}</Text>
-                    <Text style={styles.toggleRowDesc}>{t('settings.storeSourceDesc')}</Text>
-                  </View>
-                  <View style={{ flexDirection: 'row', gap: 10 }}>
-                    {(['ps5', 'steam'] as const).map((opt) => {
-                      const isActive = (activeUser?.settings?.storeSource || 'ps5') === opt;
-                      return (
-                        <TouchableOpacity
-                          key={opt}
-                          style={[styles.platformBtn, isActive && styles.platformBtnActive]}
-                          onPress={() => updateUser({ settings: { ...activeUser?.settings, storeSource: opt } as any })}
-                        >
-                          <Text style={[styles.platformBtnText, isActive && styles.platformBtnTextActive]}>
-                            {opt === 'ps5' ? 'PS5 Store' : 'Steam'}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
+                {visualRows.map(({ title, hint, checked, value, run }, i) => {
+                  const focus = () => { setAccessibilityFocusArea('right'); setSubFocusIndex(i); };
+                  return (
+                    <Pressable key={title} accessibilityRole={checked === undefined ? 'button' : 'switch'}
+                      accessibilityState={checked === undefined ? undefined : { checked }}
+                      onHoverIn={focus} onPress={() => { focus(); run(); soundService.playActivation(); }}
+                      style={[styles.toggleRowSection, i === visualRows.length - 1 && { borderBottomWidth: 0 }]}>
+                      {accessibilityFocusArea === 'right' && subFocusIndex === i && <AccessibilityFocus u={u} />}
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.toggleRowTitle}>{title}</Text>
+                        <Text style={styles.toggleRowDesc}>{hint}</Text>
+                      </View>
+                      {checked === undefined ? <Text style={[styles.pathDesc, { fontSize: u(24) }]}>{value}</Text> : (
+                        <View style={[styles.psSwitch, checked && styles.psSwitchActive]}>
+                          <View style={[styles.psSwitchThumb, checked && styles.psSwitchThumbActive]} />
+                        </View>
+                      )}
+                    </Pressable>
+                  );
+                })}
               </ScrollView>
             )}
 
-            {accessibilityLeftIndex === 1 && (() => {
+            {accessibilitySection === 'wallpapers' && (() => {
               const hasWallpaperPath = !!activeUser?.settings?.wallpaperPath;
-              const hasCapturePath = !!activeUser?.settings?.capturePath;
               const hasRpcs3Path = !!(activeUser?.settings as any)?.rpcs3Path;
               const isRightFocused = accessibilityFocusArea === 'right';
               // Helper: ¿está enfocado el botón en (fila, col)?
@@ -1621,7 +1399,6 @@ export default function SettingsView({
 
               return (
                 <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>{t('settings.accWallpapers')}</Text>
 
                   {/* Wallpaper Selection */}
                   <View style={styles.cardSection}>
@@ -1636,7 +1413,7 @@ export default function SettingsView({
                         onOpenBgModal();
                       }}
                     >
-                      {isFocused(0, 0) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                      {isFocused(0, 0) && <AccessibilityFocus u={u} />}
                       <Ionicons name="image-outline" size={s(20)} color="#FFF" />
                       <Text style={styles.actionBtnSecondaryText}>{t('settings.chooseWallpaper')}</Text>
                     </TouchableOpacity>
@@ -1658,7 +1435,7 @@ export default function SettingsView({
                         ]}
                         onPress={onSelectWallpaperFolder}
                       >
-                        {isFocused(1, 0) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                        {isFocused(1, 0) && <AccessibilityFocus u={u} />}
                         <Ionicons name="folder-open-outline" size={s(20)} color="#FFF" />
                         <Text style={styles.actionBtnSecondaryText}>{t('settings.selectFolder')}</Text>
                       </TouchableOpacity>
@@ -1675,50 +1452,7 @@ export default function SettingsView({
                             })
                           }
                         >
-                          {isFocused(1, 1) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
-                          <Ionicons name="trash-outline" size={s(18)} color="#FF5566" />
-                          <Text style={[styles.actionBtnSecondaryText, { color: '#FF5566' }]}>
-                            {t('settings.restoreDefault')}
-                          </Text>
-                        </TouchableOpacity>
-                      ) : null}
-                    </View>
-                  </View>
-
-                  {/* Captures Folder */}
-                  <View style={styles.cardSection}>
-                    <Text style={styles.sectionLabel}>{t('settings.capturesFolder')}</Text>
-                    <Text style={styles.pathDesc}>
-                      {t('settings.currentPath', {
-                        path: activeUser?.settings?.capturePath || t('settings.defaultCaptures'),
-                      })}
-                    </Text>
-                    <View style={{ flexDirection: 'row', gap: 12, marginTop: 8 }}>
-                      <TouchableOpacity
-                        style={[
-                          styles.actionBtnSecondary,
-                          isFocused(2, 0) && styles.rightItemFocused,
-                        ]}
-                        onPress={onSelectCaptureFolder}
-                      >
-                        {isFocused(2, 0) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
-                        <Ionicons name="folder-open-outline" size={s(20)} color="#FFF" />
-                        <Text style={styles.actionBtnSecondaryText}>{t('settings.selectFolder')}</Text>
-                      </TouchableOpacity>
-                      {hasCapturePath ? (
-                        <TouchableOpacity
-                          style={[
-                            styles.actionBtnSecondary,
-                            { backgroundColor: '#3D1E24', borderColor: '#772233' },
-                            isFocused(2, 1) && styles.rightItemFocused,
-                          ]}
-                          onPress={() =>
-                            updateUser({
-                              settings: { ...activeUser?.settings, capturePath: '' } as any,
-                            })
-                          }
-                        >
-                          {isFocused(2, 1) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                          {isFocused(1, 1) && <AccessibilityFocus u={u} />}
                           <Ionicons name="trash-outline" size={s(18)} color="#FF5566" />
                           <Text style={[styles.actionBtnSecondaryText, { color: '#FF5566' }]}>
                             {t('settings.restoreDefault')}
@@ -1743,11 +1477,11 @@ export default function SettingsView({
                       <TouchableOpacity
                         style={[
                           styles.actionBtnSecondary,
-                          isFocused(3, 0) && styles.rightItemFocused,
+                          isFocused(2, 0) && styles.rightItemFocused,
                         ]}
                         onPress={onSelectRpcs3Folder}
                       >
-                        {isFocused(3, 0) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                        {isFocused(2, 0) && <AccessibilityFocus u={u} />}
                         <Ionicons name="folder-open-outline" size={s(20)} color="#FFF" />
                         <Text style={styles.actionBtnSecondaryText}>{t('settings.selectFolder')}</Text>
                       </TouchableOpacity>
@@ -1756,7 +1490,7 @@ export default function SettingsView({
                           style={[
                             styles.actionBtnSecondary,
                             { backgroundColor: '#3D1E24', borderColor: '#772233' },
-                            isFocused(3, 1) && styles.rightItemFocused,
+                            isFocused(2, 1) && styles.rightItemFocused,
                           ]}
                           onPress={() =>
                             updateUser({
@@ -1764,7 +1498,7 @@ export default function SettingsView({
                             })
                           }
                         >
-                          {isFocused(3, 1) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                          {isFocused(2, 1) && <AccessibilityFocus u={u} />}
                           <Ionicons name="trash-outline" size={s(18)} color="#FF5566" />
                           <Text style={[styles.actionBtnSecondaryText, { color: '#FF5566' }]}>
                             {t('settings.restoreDefault')}
@@ -1777,7 +1511,7 @@ export default function SettingsView({
               );
             })()}
 
-            {accessibilityLeftIndex === 2 && (() => {
+            {accessibilitySection === 'avatars' && (() => {
               const hasAvatarPath = !!activeUser?.settings?.avatarPath;
               const isRightFocused = accessibilityFocusArea === 'right';
               const isFocused = (row: number, col: number) =>
@@ -1785,7 +1519,6 @@ export default function SettingsView({
 
               return (
                 <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>{t('settings.avatars')}</Text>
 
                   <Text style={styles.pathDesc}>
                     {t('settings.pickAvatarDesc')}
@@ -1804,7 +1537,7 @@ export default function SettingsView({
                         onOpenAvatarModal?.();
                       }}
                     >
-                      {isFocused(0, 0) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                      {isFocused(0, 0) && <AccessibilityFocus u={u} />}
                       <Ionicons name="person-circle-outline" size={s(20)} color="#FFF" />
                       <Text style={styles.actionBtnSecondaryText}>{t('settings.chooseAvatar')}</Text>
                     </TouchableOpacity>
@@ -1826,7 +1559,7 @@ export default function SettingsView({
                         ]}
                         onPress={onSelectAvatarFolder}
                       >
-                        {isFocused(1, 0) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                        {isFocused(1, 0) && <AccessibilityFocus u={u} />}
                         <Ionicons name="folder-open-outline" size={s(20)} color="#FFF" />
                         <Text style={styles.actionBtnSecondaryText}>{t('settings.selectFolder')}</Text>
                       </TouchableOpacity>
@@ -1843,7 +1576,7 @@ export default function SettingsView({
                             })
                           }
                         >
-                          {isFocused(1, 1) && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
+                          {isFocused(1, 1) && <AccessibilityFocus u={u} />}
                           <Ionicons name="trash-outline" size={s(18)} color="#FF5566" />
                           <Text style={[styles.actionBtnSecondaryText, { color: '#FF5566' }]}>
                             {t('settings.restoreDefault')}
@@ -1856,132 +1589,8 @@ export default function SettingsView({
               );
             })()}
 
-            {accessibilityLeftIndex === 3 && (() => {
-              const isRightFocused = accessibilityFocusArea === 'right';
-              const isConnected = !!activeUser?.settings?.steamId;
-
-              return (
-                <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>Steam</Text>
-                  <Text style={[styles.pathDesc, { marginBottom: 16 }]}>
-                    {t('settings.Steam')}
-                  </Text>
-
-                  <View style={styles.cardSection}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <Ionicons name="logo-steam" size={s(26)} color="#FFF" />
-                        <View>
-                          <Text style={styles.toggleRowTitle}>Steam</Text>
-                          {isConnected && (
-                            <Text style={styles.toggleRowDesc}>
-                              Conectado (ID: {activeUser?.settings?.steamId})
-                            </Text>
-                          )}
-                        </View>
-                      </View>
-
-                      <TouchableOpacity
-                        style={[
-                          isConnected
-                            ? [styles.actionBtnSecondary, { backgroundColor: '#3D1E24', borderColor: '#772233' }]
-                            : styles.actionBtnSecondary,
-                          isRightFocused && subFocusIndex === 0 && styles.rightItemFocused,
-                        ]}
-                        onPress={() => {
-                          if (isConnected) {
-                            updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any });
-                          } else {
-                            handleSteamLogin();
-                          }
-                        }}
-                      >
-                        {isConnected ? (
-                          <>
-                            {isRightFocused && subFocusIndex === 0 && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
-                            <Ionicons name="unlink-outline" size={s(18)} color="#ffffffff" />
-                            <Text style={[styles.actionBtnSecondaryText, { color: '#ffffffff' }]}>{t('settings.unlink')}</Text>
-                          </>
-                        ) : (
-                          <>
-                            <Ionicons name="log-in-outline" size={s(18)} color="#FFF" />
-                            <Text style={styles.actionBtnSecondaryText}>{t('settings.steamLink')}</Text>
-                          </>
-                        )}
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </ScrollView>
-              );
-            })()}
-
-            {accessibilityLeftIndex === 4 && (() => {
-              const isRightFocused = accessibilityFocusArea === 'right';
-              const raUsername = activeUser?.settings?.raUsername || '';
-              const raApiKey = activeUser?.settings?.raApiKey || '';
-              return (
-                <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>RetroAchievements</Text>
-                  <Text style={[styles.pathDesc, { marginBottom: 16 }]}>
-                    {t('settings.achievementDesc')}
-                  </Text>
-
-                  {/* RA Username */}
-                  <View style={styles.cardSection}>
-                    <Text style={styles.sectionLabel}>{t('settings.achievementUsername')}</Text>
-                    <TextInput
-                      style={[styles.raInput, isRightFocused && subFocusIndex === 0 && styles.rightItemFocused]}
-                      placeholder={t('settings.achievementUsernamePlaceholder')}
-                      placeholderTextColor="rgba(255,255,255,0.3)"
-                      value={raUsername}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      onChangeText={(val) =>
-                        updateUser({ settings: { ...activeUser?.settings, raUsername: val } as any })
-                      }
-                    />
-                  </View>
-
-                  {/* RA API Key */}
-                  <View style={styles.cardSection}>
-                    <Text style={styles.sectionLabel}>{t('settings.achievementApiKey')}</Text>
-                    <Text style={[styles.pathDesc, { marginBottom: 6 }]}>
-                      {t('settings.achievementGetApiKey')}
-                    </Text>
-                    <TextInput
-                      style={[styles.raInput, isRightFocused && subFocusIndex === 1 && styles.rightItemFocused]}
-                      placeholder={t('settings.achievementApiKeyPlaceholder')}
-                      placeholderTextColor="rgba(255,255,255,0.3)"
-                      value={raApiKey}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      secureTextEntry={false}
-                      onChangeText={(val) =>
-                        updateUser({ settings: { ...activeUser?.settings, raApiKey: val } as any })
-                      }
-                    />
-                  </View>
-
-                  {/* Connection status */}
-                  <View style={[styles.cardSection, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
-                    <Ionicons
-                      name={raUsername && raApiKey ? 'checkmark-circle' : 'alert-circle-outline'}
-                      size={s(22)}
-                      color={raUsername && raApiKey ? '#1DB954' : '#FF5566'}
-                    />
-                    <Text style={[styles.pathDesc, { flex: 1 }]}>
-                      {raUsername && raApiKey
-                        ? `${t('settings.achievementLoginSuccess', { raUsername })}`
-                        : t('settings.achievementNotConfigured')}
-                    </Text>
-                  </View>
-                </ScrollView>
-              );
-            })()}
-
-            {accessibilityLeftIndex === 6 && (
+            {accessibilitySection === 'gamepanel' && (
               <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                <Text style={styles.rightSectionTitle}>{t('settings.gamePanel')}</Text>
                 <Text style={[styles.pathDesc, { marginBottom: 16 }]}>{t('settings.gamePanelDesc')}</Text>
 
                 {/* Mostrar noticias */}
@@ -1991,7 +1600,7 @@ export default function SettingsView({
                     accessibilityFocusArea === 'right' && subFocusIndex === 0 && styles.rightItemFocused,
                   ]}
                 >
-                  {accessibilityFocusArea === 'right' && subFocusIndex === 0 && <SpinningBorderSettings size={s(200)} spread={0.5} borderRadius={0} />}
+                  {accessibilityFocusArea === 'right' && subFocusIndex === 0 && <AccessibilityFocus u={u} />}
                   <View style={{ flex: 1, paddingRight: 20 }}>
                     <Text style={styles.toggleRowTitle}>{t('settings.showNews')}</Text>
                     <Text style={styles.toggleRowDesc}>{t('settings.showNewsDesc')}</Text>
@@ -2026,7 +1635,7 @@ export default function SettingsView({
                     accessibilityFocusArea === 'right' && subFocusIndex === 1 && styles.rightItemFocused,
                   ]}
                 >
-                  {accessibilityFocusArea === 'right' && subFocusIndex === 1 && <SpinningBorderSettings size={s(200)} spread={0.5} borderRadius={0} />}
+                  {accessibilityFocusArea === 'right' && subFocusIndex === 1 && <AccessibilityFocus u={u} />}
                   <View style={{ flex: 1, paddingRight: 20 }}>
                     <Text style={styles.toggleRowTitle}>{t('settings.showGameMetadata')}</Text>
                     <Text style={styles.toggleRowDesc}>{t('settings.showGameMetadataDesc')}</Text>
@@ -2056,14 +1665,13 @@ export default function SettingsView({
               </ScrollView>
             )}
 
-            {accessibilityLeftIndex === 7 && (() => {
+            {accessibilitySection === 'overlay' && (() => {
               const overlayEnabled = activeUser?.settings?.overlayEnabled !== false;
               const overlayCombo = activeUser?.settings?.overlayCombo || 'SELECT_START';
               const isRightFocused = accessibilityFocusArea === 'right';
 
               return (
                 <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>{t('settings.overlay')}</Text>
 
                   <View
                     style={[
@@ -2071,7 +1679,7 @@ export default function SettingsView({
                       isRightFocused && subFocusIndex === 0 && styles.rightItemFocused,
                     ]}
                   >
-                    {isRightFocused && subFocusIndex === 0 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
+                    {isRightFocused && subFocusIndex === 0 && <AccessibilityFocus u={u} />}
                     <View style={{ flex: 1, paddingRight: 20 }}>
                       <Text style={styles.toggleRowTitle}>{t('settings.enableOverlay')}</Text>
                       <Text style={styles.toggleRowDesc}>{t('settings.enableOverlayDesc')}</Text>
@@ -2096,12 +1704,12 @@ export default function SettingsView({
                       isRightFocused && subFocusIndex === 1 && styles.rightItemFocused,
                     ]}
                   >
-                    {isRightFocused && subFocusIndex === 1 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
+                    {isRightFocused && subFocusIndex === 1 && <AccessibilityFocus u={u} />}
                     <View style={{ flex: 1, paddingRight: 20 }}>
                       <Text style={styles.toggleRowTitle}>{t('settings.overlayCombo')}</Text>
                       <Text style={styles.toggleRowDesc}>{t('settings.overlayComboDesc')}</Text>
                     </View>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, maxWidth: 420, justifyContent: 'flex-end' }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: u(10), maxWidth: u(420), justifyContent: 'flex-end' }}>
                       {OVERLAY_COMBO_OPTIONS.map((opt) => {
                         const isActive = overlayCombo === opt.id;
                         return (
@@ -2135,12 +1743,12 @@ export default function SettingsView({
                         isRightFocused && subFocusIndex === 2 && styles.rightItemFocused,
                       ]}
                     >
-                      {isRightFocused && subFocusIndex === 2 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
+                      {isRightFocused && subFocusIndex === 2 && <AccessibilityFocus u={u} />}
                       <View style={{ flex: 1, paddingRight: 20 }}>
                         <Text style={styles.toggleRowTitle}>{t('settings.customMapping')}</Text>
                         <Text style={styles.toggleRowDesc}>{t('settings.captureComboDesc')}</Text>
                       </View>
-                      <View style={{ alignItems: 'flex-end', minWidth: 220 }}>
+                      <View style={{ alignItems: 'flex-end', minWidth: u(220) }}>
                         <TouchableOpacity
                           style={[
                             styles.platformBtn,
@@ -2178,202 +1786,7 @@ export default function SettingsView({
               );
             })()}
 
-            {accessibilityLeftIndex === 8 && (() => {
-              const isRightFocused = accessibilityFocusArea === 'right';
-
-              const TROPHY_POSITIONS = [
-                { id: 'topright', label: t('settings.trophyPos.topright') },
-                { id: 'topcenter', label: t('settings.trophyPos.topcenter') },
-                { id: 'topleft', label: t('settings.trophyPos.topleft') },
-                { id: 'bottomright', label: t('settings.trophyPos.bottomright') },
-                { id: 'bottomcenter', label: t('settings.trophyPos.bottomcenter') },
-                { id: 'bottomleft', label: t('settings.trophyPos.bottomleft') },
-              ];
-
-              const TROPHY_DURATIONS = [
-                { ms: 4000, label: '4s' },
-                { ms: 6000, label: '6s (Normal)' },
-                { ms: 8000, label: '8s' },
-                { ms: 10000, label: '10s' },
-              ];
-
-              const TROPHY_SCALES = [
-                { scale: 80, label: '80%' },
-                { scale: 100, label: '100%' },
-                { scale: 120, label: '120%' },
-                { scale: 140, label: '140%' },
-              ];
-
-              return (
-                <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>{t('settings.trophyNotifTitle')} (Estilo PS5)</Text>
-                  <Text style={[styles.pathDesc, { marginBottom: 16 }]}>
-                    {t('settings.trophyNotifDesc')}
-                  </Text>
-
-                  {/* Fila 0: Sonidos de Trofeo */}
-                  <View
-                    style={[
-                      styles.toggleRowSection,
-                      isRightFocused && subFocusIndex === 0 && styles.rightItemFocused,
-                    ]}
-                  >
-                    {isRightFocused && subFocusIndex === 0 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
-                    <View style={{ flex: 1, paddingRight: 20 }}>
-                      <Text style={styles.toggleRowTitle}>{t('settings.trophySound')}</Text>
-                      <Text style={styles.toggleRowDesc}>{t('settings.trophySoundDesc')}</Text>
-                    </View>
-                    <TouchableOpacity
-                      style={[styles.psSwitch, trophyConfig.soundEnabled && styles.psSwitchActive]}
-                      onPress={() => updateTrophyConfig({ soundEnabled: !trophyConfig.soundEnabled })}
-                    >
-                      <View
-                        style={[
-                          styles.psSwitchThumb,
-                          trophyConfig.soundEnabled && styles.psSwitchThumbActive,
-                        ]}
-                      />
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Fila 1: Posición */}
-                  <View
-                    style={[
-                      styles.toggleRowSection,
-                      { alignItems: 'flex-start' },
-                      isRightFocused && subFocusIndex === 1 && styles.rightItemFocused,
-                    ]}
-                  >
-                    {isRightFocused && subFocusIndex === 1 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
-                    <View style={{ flex: 1, paddingRight: 20 }}>
-                      <Text style={styles.toggleRowTitle}>{t('settings.trophyPosition')}</Text>
-                      <Text style={styles.toggleRowDesc}>{t('settings.trophyPositionDesc')}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, maxWidth: 440, justifyContent: 'flex-end' }}>
-                      {TROPHY_POSITIONS.map((opt) => {
-                        const isActive = trophyConfig.position === opt.id;
-                        return (
-                          <TouchableOpacity
-                            key={opt.id}
-                            style={[styles.platformBtn, isActive && styles.platformBtnActive]}
-                            onPress={() => updateTrophyConfig({ position: opt.id })}
-                          >
-                            <Text style={[styles.platformBtnText, isActive && styles.platformBtnTextActive]}>
-                              {opt.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </View>
-
-                  {/* Fila 2: Duración */}
-                  <View
-                    style={[
-                      styles.toggleRowSection,
-                      { alignItems: 'flex-start' },
-                      isRightFocused && subFocusIndex === 2 && styles.rightItemFocused,
-                    ]}
-                  >
-                    {isRightFocused && subFocusIndex === 2 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
-                    <View style={{ flex: 1, paddingRight: 20 }}>
-                      <Text style={styles.toggleRowTitle}>{t('settings.trophyDuration')}</Text>
-                      <Text style={styles.toggleRowDesc}>{t('settings.trophyDurationDesc')}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, maxWidth: 380, justifyContent: 'flex-end' }}>
-                      {TROPHY_DURATIONS.map((opt) => {
-                        const isActive = trophyConfig.durationMs === opt.ms;
-                        return (
-                          <TouchableOpacity
-                            key={opt.ms}
-                            style={[styles.platformBtn, isActive && styles.platformBtnActive]}
-                            onPress={() => updateTrophyConfig({ durationMs: opt.ms })}
-                          >
-                            <Text style={[styles.platformBtnText, isActive && styles.platformBtnTextActive]}>
-                              {opt.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </View>
-
-                  {/* Fila 3: Escala */}
-                  <View
-                    style={[
-                      styles.toggleRowSection,
-                      { alignItems: 'flex-start' },
-                      isRightFocused && subFocusIndex === 3 && styles.rightItemFocused,
-                    ]}
-                  >
-                    {isRightFocused && subFocusIndex === 3 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
-                    <View style={{ flex: 1, paddingRight: 20 }}>
-                      <Text style={styles.toggleRowTitle}>{t('settings.trophyScale')}</Text>
-                      <Text style={styles.toggleRowDesc}>{t('settings.trophyScaleDesc')}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, maxWidth: 380, justifyContent: 'flex-end' }}>
-                      {TROPHY_SCALES.map((opt) => {
-                        const isActive = (trophyConfig.scale || 100) === opt.scale;
-                        return (
-                          <TouchableOpacity
-                            key={opt.scale}
-                            style={[styles.platformBtn, isActive && styles.platformBtnActive]}
-                            onPress={() => updateTrophyConfig({ scale: opt.scale })}
-                          >
-                            <Text style={[styles.platformBtnText, isActive && styles.platformBtnTextActive]}>
-                              {opt.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </View>
-
-                  {/* Fila 4: Probar Notificación */}
-                  <View
-                    style={[
-                      styles.toggleRowSection,
-                      { alignItems: 'center' },
-                      isRightFocused && subFocusIndex === 4 && styles.rightItemFocused,
-                    ]}
-                  >
-                    {isRightFocused && subFocusIndex === 4 && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
-                    <View style={{ flex: 1, paddingRight: 20 }}>
-                      <Text style={styles.toggleRowTitle}>{t('settings.trophyTest')}</Text>
-                      <Text style={styles.toggleRowDesc}>{t('settings.trophyTestDesc')}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      <TouchableOpacity
-                        style={[styles.platformBtn, { borderColor: '#cd7f32' }]}
-                        onPress={() => testTrophy('bronze')}
-                      >
-                        <Text style={[styles.platformBtnText, { color: '#cd7f32' }]}>{t('settings.trophyRarity.bronze')}</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.platformBtn, { borderColor: '#c0c5cc' }]}
-                        onPress={() => testTrophy('silver')}
-                      >
-                        <Text style={[styles.platformBtnText, { color: '#c0c5cc' }]}>{t('settings.trophyRarity.silver')}</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.platformBtn, { borderColor: '#e5b842', backgroundColor: 'rgba(229,184,66,0.15)' }]}
-                        onPress={() => testTrophy('gold')}
-                      >
-                        <Text style={[styles.platformBtnText, { color: '#e5b842' }]}>{t('settings.trophyRarity.gold')}</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.platformBtn, { borderColor: '#00c8ff', backgroundColor: 'rgba(0,200,255,0.15)' }]}
-                        onPress={() => testTrophy('platinum')}
-                      >
-                        <Text style={[styles.platformBtnText, { color: '#00c8ff' }]}>{t('settings.trophyRarity.platinum')}</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </ScrollView>
-              );
-            })()}
-
-            {accessibilityLeftIndex === 9 && (() => {
+            {accessibilitySection === 'splash' && (() => {
               const currentBoot = activeUser?.settings?.bootVideoPath;
               const currentSuspend = activeUser?.settings?.suspendVideoPath;
               const isRightFocused = accessibilityFocusArea === 'right';
@@ -2383,7 +1796,6 @@ export default function SettingsView({
 
               return (
                 <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>{t('settings.steamDeckRepo')}</Text>
                   <Text style={[styles.pathDesc, { marginBottom: 16 }]}>
                     {t('settings.steamDeckRepoDesc')}
                   </Text>
@@ -2457,7 +1869,7 @@ export default function SettingsView({
                               setSplashFilterIndex(i);
                             }}
                           >
-                            {isFocused && <SpinningBorderSettings size={s(140)} spread={0.5} borderRadius={8} />}
+                            {isFocused && <AccessibilityFocus u={u} />}
                             <Text style={[styles.platformBtnText, isActive && styles.platformBtnTextActive]}>
                               {opt.label}
                             </Text>
@@ -2481,7 +1893,7 @@ export default function SettingsView({
                               setSplashFilterIndex(flatIdx);
                             }}
                           >
-                            {isFocused && <SpinningBorderSettings size={s(140)} spread={0.5} borderRadius={8} />}
+                            {isFocused && <AccessibilityFocus u={u} />}
                             <Text style={[styles.platformBtnText, isActive && styles.platformBtnTextActive]}>
                               {opt.label}
                             </Text>
@@ -2542,7 +1954,7 @@ export default function SettingsView({
                             openSplashPreview(post);
                           }}
                         >
-                          {isCardFocused && <SpinningBorderSettings size={s(220)} spread={1} borderRadius={0} />}
+                          {isCardFocused && <AccessibilityFocus u={u} />}
                           <Image
                             source={resolveImageSource(post.previewImage)}
                             style={styles.mediaThumbLarge}
@@ -2583,7 +1995,7 @@ export default function SettingsView({
                           setSplashPage((p) => Math.max(1, p - 1));
                         }}
                       >
-                        {isPagerFocused && splashPagerIndex === 0 && <SpinningBorderSettings size={s(140)} spread={0.5} borderRadius={0} />}
+                        {isPagerFocused && splashPagerIndex === 0 && <AccessibilityFocus u={u} />}
                         <Ionicons name="chevron-back" size={s(18)} color="#FFF" />
                         <Text style={styles.actionBtnSecondaryText}>{t('musicExpanded.previous')}</Text>
                       </TouchableOpacity>
@@ -2603,7 +2015,7 @@ export default function SettingsView({
                           setSplashPage((p) => Math.min(splashTotalPages, p + 1));
                         }}
                       >
-                        {isPagerFocused && splashPagerIndex === 1 && <SpinningBorderSettings size={s(140)} spread={0.5} borderRadius={0} />}
+                        {isPagerFocused && splashPagerIndex === 1 && <AccessibilityFocus u={u} />}
                         <Text style={styles.actionBtnSecondaryText}>{t('musicExpanded.next')}</Text>
                         <Ionicons name="chevron-forward" size={s(18)} color="#FFF" />
                       </TouchableOpacity>
@@ -2687,7 +2099,7 @@ export default function SettingsView({
                                   runSplashModalAction(action);
                                 }}
                               >
-                                {isFocused && <SpinningBorderSettings size={s(140)} spread={0.5} borderRadius={8} />}
+                                {isFocused && <AccessibilityFocus u={u} />}
                                 <Text
                                   style={
                                     action.id === 'remove'
@@ -2708,9 +2120,8 @@ export default function SettingsView({
               );
             })()}
 
-            {accessibilityLeftIndex === 5 && (
+            {accessibilitySection === 'sync' && (
               <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                <Text style={styles.rightSectionTitle}>{t('settings.smartSync')}</Text>
                 <Text style={[styles.pathDesc, { marginBottom: 16 }]}>{t('settings.smartSyncDesc')}</Text>
 
                 {([
@@ -2735,9 +2146,9 @@ export default function SettingsView({
                       key={pref.key}
                       style={[styles.syncItemRow, isRowFocused && styles.rightItemFocused]}
                     >
-                      {isRowFocused && subFocusIndex === prefIdx && <SpinningBorderSettings size={s(180)} spread={0.5} borderRadius={0} />}
+                      {isRowFocused && subFocusIndex === prefIdx && <AccessibilityFocus u={u} />}
                       <Text style={styles.syncItemLabel}>{pref.label}</Text>
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: u(10), maxWidth: '100%' }}>
                         {options.map((opt) => (
                           <TouchableOpacity
                             key={opt.id}
@@ -2798,124 +2209,6 @@ export default function SettingsView({
     />
   );
 
-  const renderPlatformsScreen = () => {
-    const platformSections = [
-      { id: 'epic', title: t('epic.title') },
-      { id: 'steam', title: 'Steam' },
-    ];
-
-    return (
-      <View style={styles.contentWrapper}>
-        <View style={styles.subScreenHeader}>
-          <TouchableOpacity style={styles.backButtonInline} onPress={handleBack}>
-            <Ionicons name="arrow-back" size={s(24)} color="#FFF" />
-          </TouchableOpacity>
-          <Text style={styles.subScreenHeaderTitle}>{t('settings.platforms')}</Text>
-        </View>
-
-        <View style={styles.twoColumnContainer}>
-          <View style={styles.systemLeftColumn}>
-            {platformSections.map((sec, idx) => {
-              const isSelected = platformsLeftIndex === idx;
-              const isFocused = platformsFocusArea === 'left' && platformsLeftIndex === idx;
-              return (
-                <TouchableOpacity
-                  key={sec.id}
-                  style={[
-                    styles.systemLeftItem,
-                    isSelected && styles.systemLeftItemActive,
-                    isFocused && styles.systemLeftItemFocused,
-                  ]}
-                  onPress={() => {
-                    setPlatformsLeftIndex(idx);
-                    setPlatformsFocusArea('left');
-                    setSubFocusIndex(0);
-                    setSubColumnIndex(0);
-                    soundService.playNavigation();
-                  }}
-                >
-                  {isFocused && <SpinningBorderSearch size={s(200)} spread={1} borderRadius={0} />}
-                  <Text
-                    style={[
-                      styles.systemLeftItemText,
-                      isSelected && styles.systemLeftItemTextActive,
-                    ]}
-                  >
-                    {sec.title}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <View style={styles.systemRightColumn}>
-            {platformsLeftIndex === 0 && (
-              <EpicPlatformSettingsPanel
-                ref={epicPanelRef}
-                userId={activeUser?.id}
-                isRightFocused={platformsFocusArea === 'right'}
-                subFocusIndex={subFocusIndex}
-                subColumnIndex={subColumnIndex}
-                s={s}
-                styles={styles}
-                onSyncCompleted={onGamesImported}
-              />
-            )}
-
-            {platformsLeftIndex === 1 && (() => {
-              const isRightFocused = platformsFocusArea === 'right';
-              const isConnected = !!activeUser?.settings?.steamId;
-              return (
-                <ScrollView showsVerticalScrollIndicator={false} style={styles.borderBleedScroll} contentContainerStyle={styles.borderBleedContent}>
-                  <Text style={styles.rightSectionTitle}>Steam</Text>
-                  <Text style={[styles.pathDesc, { marginBottom: 16 }]}>
-                    {t('settings.Steam')}
-                  </Text>
-                  <View style={styles.cardSection}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <Ionicons name="logo-steam" size={s(26)} color="#FFF" />
-                        <View>
-                          <Text style={styles.toggleRowTitle}>Steam</Text>
-                          {isConnected && (
-                            <Text style={styles.toggleRowDesc}>
-                              {t('settings.steamConnected', { id: activeUser?.settings?.steamId || '' })}
-                            </Text>
-                          )}
-                        </View>
-                      </View>
-                      <TouchableOpacity
-                        style={[
-                          isConnected
-                            ? [styles.actionBtnSecondary, { backgroundColor: '#3D1E24', borderColor: '#772233' }]
-                            : styles.actionBtnSecondary,
-                          isRightFocused && subFocusIndex === 0 && styles.rightItemFocused,
-                        ]}
-                        onPress={() => {
-                          if (isConnected) {
-                            updateUser({ settings: { ...activeUser?.settings, steamId: '' } as any });
-                          } else {
-                            handleSteamLogin();
-                          }
-                        }}
-                      >
-                        {isRightFocused && subFocusIndex === 0 && <SpinningBorderSettings size={s(180)} spread={1.5} borderRadius={8} />}
-                        <Ionicons name={isConnected ? 'unlink-outline' : 'log-in-outline'} size={s(18)} color="#FFF" />
-                        <Text style={styles.actionBtnSecondaryText}>
-                          {isConnected ? t('settings.unlink') : t('settings.steamLink')}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </ScrollView>
-              );
-            })()}
-          </View>
-        </View>
-      </View>
-    );
-  };
-
   return (
     <Animated.View
       style={[styles.fullScreenContainer, settingsRootStyle]}
@@ -2938,13 +2231,15 @@ export default function SettingsView({
         <View style={styles.settingsBody}>
           {currentScreen === 'main' && renderMainScreen()}
           {currentScreen === 'guide' && renderGuideScreen()}
-          {currentScreen === 'accessibility' && renderAccessibilityScreen()}
-          {currentScreen === 'platforms' && renderPlatformsScreen()}
+          {currentScreen === 'accessibility' && renderAccessibilityScreen(accessibilityStyles(styles, u))}
           {visible && currentScreen === 'users_and_accounts' && (
             <LinkedServicesScreen
               key={activeUser?.id}
               userId={activeUser?.id}
               steamId={activeUser?.settings?.steamId}
+              raUsername={activeUser?.settings?.raUsername}
+              raApiKey={activeUser?.settings?.raApiKey}
+              onRetroChange={(raUsername, raApiKey) => updateUser({ settings: { raUsername, raApiKey } })}
               initialSection={accountsSection}
               onlineUserId={activeUser?.settings?.onlineUserId}
               avatar={userAvatarUri}
@@ -3000,6 +2295,14 @@ export default function SettingsView({
             />
           )}
           {(currentScreen === 'system' || currentScreen === 'network' || currentScreen === 'sound' || currentScreen === 'storage') && renderSystemScreen(currentScreen)}
+          {currentScreen === 'notifications' && (
+            <NotificationsSettingsScreen s={s} visible={visible} onBack={handleBack} language={language} />
+          )}
+          {currentScreen === 'captures' && (
+            <CapturesSettingsScreen s={s} visible={visible} onBack={handleBack}
+              path={activeUser?.settings?.capturePath || ''} onSelect={onSelectCaptureFolder}
+              onReset={() => updateUser({ settings: { ...activeUser?.settings, capturePath: '' } })} />
+          )}
           {currentScreen === 'themes' && (
             <View style={styles.contentWrapper}>
               {/* ThemeSettingsView dibuja su propio encabezado y gestiona su navegación (menú → lista/preview, acento, audio). */}
@@ -3014,7 +2317,7 @@ export default function SettingsView({
         </View>
 
         {/* Control Prompt Bar at Bottom */}
-        {currentScreen === 'accessibility' && accessibilityLeftIndex === 9 && (
+        {currentScreen === 'accessibility' && accessibilitySection === 'splash' && (
           <View style={styles.bottomControlBarContainer2}>
             <View style={[styles.bottomControlBar, {}]}>
               <PSIcon
@@ -3037,7 +2340,7 @@ export default function SettingsView({
 
 
         {/* Control Prompt Bar at Bottom */}
-        {!['main', 'system', 'sound', 'storage', 'network'].includes(currentScreen) && (
+        {!['main', 'accessibility', 'system', 'sound', 'storage', 'network', 'notifications', 'captures'].includes(currentScreen) && (
           <View style={styles.bottomControlBarContainer}>
             <View style={[styles.bottomControlBar, {}]}>
               <PSIcon

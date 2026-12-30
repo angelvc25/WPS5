@@ -7,7 +7,8 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { Easing, FadeInDown, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import { sectionStyle } from './home/panelMotion';
+import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
 import { useAchievementWatcher } from '../hooks/useAchievementWatcher';
 import { getRpcs3AppId } from '../services/achievementWatcherService';
@@ -383,45 +384,9 @@ export const GameInfoPanel = ({
   const achieveFocused = newsFocusedSection || metadataFocusedSection;
   const newsHidden = metadataFocusedSection;
 
-  const mediaHideAnim = useSharedValue(0);
-  const achieveHideAnim = useSharedValue(0);
-  const newsHideAnim = useSharedValue(0);
-
-  React.useEffect(() => {
-    mediaHideAnim.value = withTiming(mediaFocused ? 1 : 0, { duration: 300 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mediaFocused]);
-
-  React.useEffect(() => {
-    achieveHideAnim.value = withTiming(achieveFocused ? 1 : 0, { duration: 300 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [achieveFocused]);
-
-  React.useEffect(() => {
-    newsHideAnim.value = withTiming(newsHidden ? 1 : 0, { duration: 300 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [newsHidden]);
-
-  const sectionMediaStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(mediaHideAnim.value, [0, 1], [1, 0]),
-    maxHeight: interpolate(mediaHideAnim.value, [0, 1], [2000, 0]),
-    overflow: 'hidden',
-    transform: [{ translateY: interpolate(mediaHideAnim.value, [0, 1], [0, -16]) }],
-  }));
-
-  const sectionAchieveStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(achieveHideAnim.value, [0, 1], [1, 0]),
-    maxHeight: interpolate(achieveHideAnim.value, [0, 1], [2000, 0]),
-    overflow: 'hidden',
-    transform: [{ translateY: interpolate(achieveHideAnim.value, [0, 1], [0, -16]) }],
-  }));
-
-  const sectionNewsStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(newsHideAnim.value, [0, 1], [1, 0]),
-    maxHeight: interpolate(newsHideAnim.value, [0, 1], [2000, 0]),
-    overflow: 'hidden',
-    transform: [{ translateY: interpolate(newsHideAnim.value, [0, 1], [0, -16]) }],
-  }));
+  const sectionMediaStyle = sectionStyle(mediaFocused);
+  const sectionAchieveStyle = sectionStyle(achieveFocused);
+  const sectionNewsStyle = sectionStyle(newsHidden);
 
   // El panel se pre-monta al asentarse (imágenes/layout) con opacity 0.
   // Al marcar animReady se remonta para que las entering actuales corran
@@ -430,11 +395,11 @@ export const GameInfoPanel = ({
   const animReady = useAnimClockReady();
 
   return (
-    <Animated.View style={[styles.gameInfoPanel, gameInfoPanelStyle, { paddingLeft: s(150) }, !animReady && { opacity: 0 }]}>
+    <View style={[styles.gameInfoPanel, gameInfoPanelStyle, { paddingLeft: s(150) }, !animReady && { opacity: 0 }]}>
       {settled ? (
         <React.Fragment key={animReady ? 'intro' : 'pre'}>
-          <Animated.View style={spacerStyle}>
-            <Animated.View style={topPanelStyle}>
+          <View style={spacerStyle}>
+            <View style={topPanelStyle}>
               {/* Logo or title — para isLastPlayed mostramos el encabezado estilo PS5 */}
               {activeItem?.isLastPlayed ? (
                 <Animated.View key={`continue-${activeIndex}`} entering={FadeInDown.duration(400)}>
@@ -894,8 +859,8 @@ export const GameInfoPanel = ({
                   </View>
                 </Animated.View>
               )}
-            </Animated.View>
-          </Animated.View>
+            </View>
+          </View>
 
           {/* Info Cards (Trophies & Friends) */}
           {canPlay && !isMediaGallery && (
@@ -903,7 +868,7 @@ export const GameInfoPanel = ({
               key={`cards-${activeIndex}`}
               entering={FadeInDown.duration(400).delay(120)}
             >
-              <Animated.View
+              <View
                 style={[
                   styles.infoCardsRow,
                   infoCardsStyle,
@@ -1414,7 +1379,7 @@ export const GameInfoPanel = ({
                     isFocused={focusArea === 'game_panel' && gamePanelFocusIndex === 4}
                   />
                 )}
-              </Animated.View>
+              </View>
             </Animated.View>
           )}
 
@@ -1442,7 +1407,7 @@ export const GameInfoPanel = ({
 
           {/* Screenshots and Trailers row — hidden when achievements, news or metadata are focused */}
           {canPlay && !isMediaSection && !isMediaGallery && (
-            <Animated.View style={sectionMediaStyle}>
+            <View style={sectionMediaStyle}>
               <View style={[styles.newsSectionWrapper, { width: windowWidth, marginTop: s(50) }]}>
                 <Text style={{ color: '#FFF', fontSize: s(18), fontFamily: 'SSTMedium', marginBottom: s(16), paddingLeft: s(50) }}>{t('game.capturesAndTrailers')}</Text>
 
@@ -1635,12 +1600,12 @@ export const GameInfoPanel = ({
                   )}
                 </ScrollView>
               </View>
-            </Animated.View>
+            </View>
           )}
 
           {/* Achievements row — hidden when news or metadata are focused */}
           {canPlay && !isMediaSection && !isMediaGallery && steamAchievements && steamAchievements.achievements.length > 0 && (
-            <Animated.View style={sectionAchieveStyle}>
+            <View style={sectionAchieveStyle}>
               <View style={[styles.newsSectionWrapper, { width: windowWidth, marginTop: s(30) }]}>
                 {/* Título + badge de fuente */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: s(10), marginBottom: s(16), paddingLeft: s(50) }}>
@@ -1726,12 +1691,12 @@ export const GameInfoPanel = ({
                   })}
                 </ScrollView>
               </View>
-            </Animated.View>
+            </View>
           )}
 
           {/* Steam News row — hidden when metadata (descripciones) is focused */}
           {canPlay && !isMediaSection && !isMediaGallery && activeUser?.settings?.showNews !== false && (
-            <Animated.View style={sectionNewsStyle}>
+            <View style={sectionNewsStyle}>
               <View style={[styles.newsSectionWrapper, { width: windowWidth }]}>
                 <Text style={{ color: '#FFF', fontSize: s(18), fontFamily: 'SSTMedium', marginBottom: s(16), paddingLeft: s(50) }}>{t('game.latestNews')}</Text>
 
@@ -1923,7 +1888,7 @@ export const GameInfoPanel = ({
                   </ScrollView>
                 )}
               </View>
-            </Animated.View>
+            </View>
           )}
 
           {/* Ficha de metadatos estilo PS5 (opcional desde Accesibilidad) */}
@@ -1939,7 +1904,7 @@ export const GameInfoPanel = ({
           )}
         </React.Fragment>
       ) : null}
-    </Animated.View>
+    </View>
   );
 };
 

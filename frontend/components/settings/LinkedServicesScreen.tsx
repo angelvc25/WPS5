@@ -1,4 +1,5 @@
 import { useTranslation } from '@/contexts/LanguageContext';
+import { RetroAccountPanel } from './RetroAccountPanel';
 import { PrivacyPanel } from './PrivacyPanel';
 import { DeleteUsersPanel } from './DeleteUsersPanel';
 import ProfilePinScreen, { type PinAction } from '../ProfilePinScreen';
@@ -14,12 +15,15 @@ import { AnimatedSpinningBorderSettings as Border } from '../AnimatedSpinningBor
 import { EpicAccountControls, useEpicAccount, type EpicPlatformSettingsPanelHandle } from './EpicPlatformSettingsPanel';
 import type { createSettingsStyles, ScaleFn } from './SettingsView.styles';
 
-const services = ['Steam', 'Epic Games'] as const;
+const services = ['Steam', 'Epic Games', 'RetroAchievements'] as const;
 type Service = typeof services[number];
 
 interface Props {
   userId?: string;
   steamId?: string;
+  raUsername?: string;
+  raApiKey?: string;
+  onRetroChange: (username: string, key: string) => void;
   initialSection: 'services' | 'account' | 'privacy';
   onlineUserId?: string;
   avatar?: string | null;
@@ -36,6 +40,10 @@ interface Props {
 }
 
 function Logo({ service, size }: { service: Service; size: number }) {
+  if (service === 'RetroAchievements') {
+    return <Image source={require('@/assets/images/retroAchievements.png')} contentFit="contain"
+      style={{ width: size, height: size }} />;
+  }
   const steam = service === 'Steam';
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center',
@@ -49,7 +57,7 @@ function Logo({ service, size }: { service: Service; size: number }) {
 }
 
 export function LinkedServicesScreen({
-  userId, steamId, initialSection, onlineUserId, avatar, onEditProfile, onSignIn, onSignedOut,
+  userId, steamId, raUsername, raApiKey, onRetroChange, initialSection, onlineUserId, avatar, onEditProfile, onSignIn, onSignedOut,
   onActiveDeleted, onSteamLogin, onSteamLogout, onSyncCompleted, onBack, styles, s,
 }: Props) {
   const { t } = useTranslation();
@@ -107,8 +115,11 @@ export function LinkedServicesScreen({
   const [row, setRow] = useState(0);
   const [column, setColumn] = useState(0);
   const steam = service === 'Steam';
-  const linked = steam ? !!steamId : epic.accountStatus.connected;
-  const loading = !steam && epic.loading;
+  const retro = service === 'RetroAchievements';
+  const isLinked = (item: Service) => item === 'Steam' ? !!steamId :
+    item === 'RetroAchievements' ? !!(raUsername && raApiKey) : epic.accountStatus.connected;
+  const linked = isLinked(service);
+  const loading = service === 'Epic Games' && epic.loading;
   const busy = steam ? steamBusy : epic.authBusy || epic.syncBusy;
   const detail = page === 'detail';
 
@@ -131,7 +142,7 @@ export function LinkedServicesScreen({
   }
 
   async function activate() {
-    if (busy || loading) return;
+    if (retro || busy || loading) return;
     soundService.playActivation();
     if (!steam) {
       if (linked) panel.current?.activateRow(row, column);
@@ -151,7 +162,7 @@ export function LinkedServicesScreen({
   }
 
   useEffect(() => {
-    if (pinAction || ((deleting || privacy) && page === 'list') || typeof window === 'undefined') return;
+    if ((retro && detail) || pinAction || ((deleting || privacy) && page === 'list') || typeof window === 'undefined') return;
     function keyDown(event: KeyboardEvent) {
       const key = event.key;
       if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Enter', 'Escape', 'b', 'B'].includes(key)) return;
@@ -174,7 +185,7 @@ export function LinkedServicesScreen({
         else if (page === 'section') setSection(i => Math.max(0, Math.min(sections.length - 1, i + dy)));
         else if (account) setAccountRow(dy > 0 ? 1 : 0);
         else if (login) setLoginRow(i => Math.max(0, Math.min(loginOptions.length - 1, i + dy)));
-        else setService(dy > 0 ? 'Epic Games' : 'Steam');
+        else setService(services[Math.max(0, Math.min(services.length - 1, services.indexOf(service) + dy))]);
       } else if (!linked) {
         if (!dy) return;
         info.current?.scrollTo({ y: Math.max(0, offset.current + dy * s(115)), animated: false });
@@ -286,7 +297,7 @@ export function LinkedServicesScreen({
             <View style={{ flex: 1 }}>
               <Text style={[body, { marginBottom: s(45) }]}>{t('settings.servicesDescription')}</Text>
               {services.map(item => {
-                const connected = item === 'Steam' ? !!steamId : epic.accountStatus.connected;
+                const connected = isLinked(item);
                 const focused = page === 'list' && service === item;
                 return (
                   <Pressable key={item} onHoverIn={() => { setPage('list'); setService(item); }} onPress={() => open(item)}
@@ -307,6 +318,10 @@ export function LinkedServicesScreen({
             </View>
           )}
         </View>
+      ) : retro ? (
+        <RetroAccountPanel s={s} username={raUsername} apiKey={raApiKey} onBack={back} onChange={onRetroChange}>
+          <Logo service={service} size={s(212)} />
+        </RetroAccountPanel>
       ) : loading ? <ActivityIndicator color="white" /> : (
         <>
           <View style={{ flex: 1, flexDirection: 'row', marginHorizontal: '13%', gap: '7%', minHeight: 0 }}>

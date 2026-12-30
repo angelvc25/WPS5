@@ -1,19 +1,21 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { useDeviceSettings, type DeviceMode } from './useDeviceSettings';
+import React, { useEffect, useState } from 'react';
+import { Linking, useWindowDimensions } from 'react-native';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { LANGUAGE_OPTIONS, type Language } from '@/i18n/translations';
 import { soundService } from '@/services/soundService';
 import { toastService } from '@/services/toastService';
 import { readSystemErrors, recordSystemError } from '@/services/systemHistory';
-import { AnimatedSpinningBorderSettings as Border } from '../AnimatedSpinningBorders';
+import { type Row, SettingsColumns, useSettingsNavigation } from './SettingsColumns';
 import type { UserProfile, UserSettings } from '../UserSelectScreen';
 import { LAUNCHER_BEHAVIOR_OPTIONS, compareVersions, type LauncherPlayBehavior } from './settingsConstants';
 
 const version: string = require('../../package.json').version;
 const defaults = { clock24: false, dateFormat: 'DMY', autoPlayVideo: true, showFpsCounter: false } as const;
-type Row = { label: string; value?: string; run?: (rowIndex: number) => void; hint?: string };
-type Page = 'info' | 'updates' | 'history' | 'backup' | 'save' | 'restore' | 'reset' | 'format' | 'clock' | 'refresh' | 'volume' | 'game';
+type Page = 'outputs' | 'details' | 'info' | 'updates' | 'history' | 'backup' | 'save' | 'restore' | 'reset' | 'format' | 'clock' | 'refresh' | 'volume' | 'game';
 type Props = {
+  mode?: DeviceMode;
+  initialSection?: number;
   s: (px: number) => number;
   visible: boolean;
   onBack: () => void;
@@ -42,35 +44,29 @@ function zoneLabel(date: Date) {
     ':' + String(abs % 60).padStart(2, '0') + ' ' + (city === 'Bogota' ? 'Bogotá' : city || '');
 }
 
-export function SettingsSystemScreen({ s, visible, onBack, onThemes, activeUser, updateUser,
+export function SettingsSystemScreen({ s, mode = 'system', initialSection = 0, visible, onBack, onThemes, activeUser, updateUser,
   language, changeLanguage, persistLauncherBehavior }: Props) {
   const { t } = useTranslation();
   const { width, height } = useWindowDimensions();
-  const u = (px: number) => px * Math.min(width / 1920, height / 1080);
   const api = typeof window !== 'undefined' ? (window as any).electronAPI : undefined;
   const settings = activeUser?.settings ?? {};
   const patch = (next: Partial<UserSettings>) => updateUser({ settings: { ...settings, ...next } });
-  const [titleHovered, setTitleHovered] = useState(false);
-  const [section, setSection] = useState(0);
-  const [right, setRight] = useState(false);
-  const [index, setIndex] = useState(0);
-  const [stack, setStack] = useState<{ page: Page; previous: number }[]>([]);
-  const page = stack[stack.length - 1]?.page;
+  const device = useDeviceSettings(mode, api, settings.onlineUserId);
+  const nav = useSettingsNavigation<Page>(onBack, mode === 'sound' && device.windows ? 1 : initialSection);
+  const { section, page, open, back } = nav;
   const [now, setNow] = useState(new Date());
   const [gpu, setGpu] = useState<any>();
   const [display, setDisplay] = useState<any>();
   const [checking, setChecking] = useState(false);
   const [release, setRelease] = useState<{ version: string; link: string }>();
-  const leftRefs = useRef<any[]>([]);
-  const rightRefs = useRef<any[]>([]);
-  const panel = useRef<ScrollView>(null);
 
   useEffect(() => {
+    if (mode !== 'system') return;
     let live = true;
     api?.getGpuInfo?.().then((res: any) => { if (live) setGpu(res?.gpu); }).catch(() => recordSystemError('display'));
     api?.getDisplayInfo?.().then((res: any) => { if (live) setDisplay(res); }).catch(() => recordSystemError('display'));
     return () => { live = false; };
-  }, [api]);
+  }, [api, mode]);
 
   useEffect(() => {
     if (section !== 4 || typeof window === 'undefined') return;
@@ -80,28 +76,6 @@ export function SettingsSystemScreen({ s, visible, onBack, onThemes, activeUser,
     window.addEventListener('focus', tick);
     return () => { clearInterval(timer); window.removeEventListener('focus', tick); };
   }, [section]);
-
-  const open = (next: Page, selected: number, previous: number) => {
-    setStack([...stack, { page: next, previous }]);
-    setIndex(Math.max(0, selected));
-    setRight(true);
-  };
-  const back = () => {
-    if (!right) return onBack();
-    soundService.playBack();
-    if (stack.length) {
-      setIndex(stack[stack.length - 1].previous);
-      setStack(stack.slice(0, -1));
-    } else setRight(false);
-  };
-  const selectSection = (i: number, enter: boolean) => {
-    if (section !== i || page) {
-      setIndex(0);
-      setStack([]);
-      setSection(i);
-    }
-    setRight(enter);
-  };
 
   async function checkUpdates() {
     if (checking) return;
@@ -155,7 +129,8 @@ export function SettingsSystemScreen({ s, visible, onBack, onThemes, activeUser,
     label: t(`system.${target}`), value, run: i => open(target, selected, i),
   });
 
-  const sections: { label: string; rows: Row[] }[] = [
+  type Section = { label: string; rows: Row[] };
+  const systemSections: Section[] = [
     { label: t('settings.systemSoftware'), rows: [
       link('info'), link('updates'), link('history'), link('backup'), link('reset'),
     ] },
@@ -206,8 +181,55 @@ export function SettingsSystemScreen({ s, visible, onBack, onThemes, activeUser,
     ] },
   ];
 
+  const title = mode === 'network' ? t('device.network') : mode === 'sound' ? t('system.sound') :
+    mode === 'storage' ? t('device.storage') : t('settings.system');
+  const networkSections: Section[] = [
+    { label: t('device.status'), rows: [
+      { label: t('device.test'), value: device.testing === 'internet' ? '…' : device.result.internet, run: () => device.test(false) },
+      { ...link('details'), label: t('device.details') },
+      { label: t('device.service'), value: device.testing === 'service' ? '…' : device.result.service, run: () => device.test(true) },
+    ] },
+    { label: t('device.settings'), rows: [
+      ...(api?.setInterfaceOnline ? [{ label: t('device.connect'), toggle: device.network.enabled,
+        run: device.toggleNetwork, hint: t('device.session') }] : []),
+      device.windows ? { label: t('device.configure'), run: device.openWindows('network-status') } :
+        { label: t('device.web') },
+    ] },
+  ];
+  const soundSections: Section[] = [
+    ...(device.windows ? [{ label: t('device.mic'), rows: [
+      { label: t('device.windows'), run: device.openWindows('sound') },
+      { label: t('device.micPrivacy'), run: device.openWindows('privacy-microphone') },
+    ] }] : []),
+    { label: t('device.output'), rows: [
+      { ...link('outputs', device.outputName, device.selected), hint: device.windows ? t('device.scope') : undefined },
+      ...(device.windows ? [
+        { label: t('device.auto'), toggle: device.automatic, run: device.toggleAutomatic },
+        { label: t('device.windows'), run: device.openWindows('sound') },
+      ] : []),
+    ] },
+    { label: t('soundExpanded.volumeSection'), rows: systemSections[2].rows },
+  ];
+  const storageSections: Section[] = [{ label: title, rows: [
+    ...(device.disks?.length ? device.disks.map(d => ({ label: d.name,
+      value: d.freeGB + ' GB ' + t('device.free') + ' / ' + d.totalGB + ' GB' })) :
+      [{ label: device.disks ? t('system.failed') : '…' }]),
+    ...(device.windows ? [{ label: t('device.manage'), run: device.openWindows('storagesense') }] : []),
+  ] }];
+  const sections = { system: systemSections, network: networkSections, sound: soundSections, storage: storageSections }[mode];
+
   function pageRows(): Row[] {
     switch (page) {
+      case 'outputs': return device.devices.length ? device.devices.map((d, i) => ({
+        label: d.name, hint: d.adapter, value: device.selected === i ? '✓' : '',
+        run: () => device.changeOutput(d.id),
+      })) : [{ label: device.outputName }];
+      case 'details': return [
+        ...device.status,
+        { label: t('device.adapter'), value: device.network.adapter || '—' },
+        { label: 'IPv4', value: device.network.address || '—' },
+        { label: t('device.gateway'), value: device.network.gateway || '—' },
+      ];
       case 'info': return [
         { label: 'WPS5', value: version },
         { label: t('system.env'), value: api ? 'Electron' : 'Web' },
@@ -271,98 +293,10 @@ export function SettingsSystemScreen({ s, visible, onBack, onThemes, activeUser,
     }
   }
 
-  const rows = pageRows();
-  const activate = (i: number) => {
-    if (rows[i]?.run) {
-      soundService.playActivation();
-      rows[i].run?.(i);
-    }
-  };
-  useEffect(() => {
-    if (!visible || typeof window === 'undefined') return;
-    function keydown(e: KeyboardEvent) {
-      if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','b','B','Backspace'].includes(e.key)) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const next = Math.max(0, Math.min((right ? rows.length : sections.length) - 1,
-          (right ? index : section) + (e.key === 'ArrowDown' ? 1 : -1)));
-        if (next === (right ? index : section)) return;
-        soundService.playNavigation();
-        if (right) setIndex(next);
-        else selectSection(next, false);
-      } else if (!e.repeat) {
-        if (e.key === 'Enter' || e.key === 'ArrowRight') {
-          if (!right) { setRight(true); soundService.playActivation(); }
-          else if (e.key === 'Enter') activate(index);
-        } else if (e.key !== 'ArrowLeft' || right) back();
-      }
-    }
-    window.addEventListener('keydown', keydown, true);
-    return () => window.removeEventListener('keydown', keydown, true);
-  });
-
-  useEffect(() => {
-    panel.current?.scrollTo({ y: 0, animated: false });
-  }, [page, section]);
-  useEffect(() => {
-    const node = right ? rightRefs.current[index] : leftRefs.current[section];
-    node?.scrollIntoView?.({ block: 'nearest' });
-  }, [section, index, right, page, height]);
-
-  const body = { fontFamily: 'SSTLight', fontSize: u(30), color: '#dedde0', lineHeight: u(40) };
-  const valueStyle = { ...body, fontSize: u(24), lineHeight: u(32), color: '#b7b6bf' };
-  const focus = <Border size={u(240)} spread={u(2)} borderRadius={u(5)} />;
-  const scope = page === 'save' || page === 'restore' || page === 'reset';
   return (
-    <View style={{ flex: 1, marginTop: -s(56), marginHorizontal: -s(72), marginBottom: -s(60) }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('system.back')} onPress={back}
-        onHoverIn={() => setTitleHovered(true)} onHoverOut={() => setTitleHovered(false)}
-        style={{ position: 'absolute', top: '6.8%', left: '5%' }}>
-        {titleHovered && <Text style={{ ...body, position: 'absolute', left: -u(38), top: u(9) }}>←</Text>}
-        <Text style={{ ...body, fontSize: u(44), lineHeight: u(60) }}>{t('settings.system')}</Text>
-      </Pressable>
-      <View style={{ position: 'absolute', top: '16.35%', bottom: 0, left: '8.45%', right: '8.7%', flexDirection: 'row' }}>
-        <ScrollView style={{ flexGrow: 0, width: '25.8%' }} contentContainerStyle={{ padding: u(5) }}>
-          {sections.map(({ label }, i) => (
-            <Pressable key={i} ref={node => { leftRefs.current[i] = node; }}
-              accessibilityRole="button" accessibilityState={{ selected: section === i }}
-              onHoverIn={() => { if (!page) selectSection(i, false); }}
-              onPress={() => selectSection(i, true)}
-              style={{ minHeight: u(104), justifyContent: 'center', paddingHorizontal: u(29),
-                backgroundColor: section === i ? 'rgba(255,255,255,0.035)' : 'transparent' }}>
-              {section === i && !right && focus}
-              <Text style={body}>{label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-        <ScrollView ref={panel} style={{ flex: 1, marginLeft: '5%', marginBottom: u(44) }}
-          contentContainerStyle={{ paddingHorizontal: u(20), paddingVertical: u(8) }}>
-          {page && (
-            <Pressable onPress={back} accessibilityRole="button" style={{ marginBottom: u(12) }}>
-              <Text style={valueStyle}>‹  {t(`system.${page}`)}</Text>
-              {scope && <Text style={[body, { marginTop: u(20) }]}>{t('system.scope')}</Text>}
-            </Pressable>
-          )}
-          {rows.map(({ label, value, hint, run }, i) => (
-            <Pressable key={(page || section) + '-' + i} ref={node => { rightRefs.current[i] = node; }}
-              accessibilityRole={run ? 'button' : 'text'}
-              onHoverIn={() => { setRight(true); setIndex(i); }}
-              onPress={() => { setRight(true); setIndex(i); activate(i); }}
-              style={{ marginHorizontal: -u(14), paddingHorizontal: u(14), justifyContent: 'center' }}>
-              {right && index === i && focus}
-              <View style={{ minHeight: u(98), flexDirection: 'row', alignItems: 'center', gap: u(24),
-                borderBottomWidth: i < rows.length - 1 ? Math.max(1, u(1.6)) : 0, borderColor: 'rgba(255,255,255,0.07)' }}>
-                <View style={{ flex: 1, paddingVertical: u(10) }}>
-                  <Text style={body}>{label}</Text>
-                  {hint && <Text style={valueStyle}>{hint}</Text>}
-                </View>
-                {!!value && <Text style={[valueStyle, { maxWidth: '62%', textAlign: 'right' }]}>{value}</Text>}
-              </View>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-    </View>
+    <SettingsColumns nav={nav} s={s} visible={visible} title={title} sections={sections} rows={pageRows()}
+      status={mode === 'network' ? device.status : undefined}
+      pageLabel={page ? t(`system.${page}`) : undefined}
+      pageHint={page === 'save' || page === 'restore' || page === 'reset' ? t('system.scope') : undefined} />
   );
 }
