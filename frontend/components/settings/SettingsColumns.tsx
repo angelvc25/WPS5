@@ -5,7 +5,7 @@ import { useTranslation } from '@/contexts/LanguageContext';
 import { soundService } from '@/services/soundService';
 import { AnimatedSpinningBorderSettings as Border } from '../AnimatedSpinningBorders';
 
-export type Row = { label: string; value?: string; run?: (rowIndex: number) => void; hint?: string; toggle?: boolean };
+export type Row = { label: string; value?: string; run?: (rowIndex: number) => void; hint?: string; toggle?: boolean; leading?: React.ReactNode };
 
 export function useSettingsNavigation<Page extends string>(onBack: () => void, initialSection = 0) {
   const [section, setSection] = useState(initialSection);
@@ -17,6 +17,10 @@ export function useSettingsNavigation<Page extends string>(onBack: () => void, i
     setStack([...stack, { page: next, previous }]);
     setIndex(Math.max(0, selected));
     setRight(true);
+  };
+  const replacePage = (next: Page) => {
+    setStack(stack.map((item, i) => i === stack.length - 1 ? { ...item, page: next } : item));
+    setIndex(0);
   };
   const back = () => {
     if (!right) return onBack();
@@ -34,10 +38,10 @@ export function useSettingsNavigation<Page extends string>(onBack: () => void, i
     }
     setRight(enter);
   };
-  return { section, right, index, page, open, back, selectSection, setRight, setIndex };
+  return { section, right, index, page, open, replacePage, back, selectSection, setRight, setIndex };
 }
 
-export function SettingsColumns<P extends string>({ nav, s, visible, title, sections, rows, pageLabel, pageHint, status, children }: {
+export function SettingsColumns<P extends string>({ nav, s, visible, title, sections, rows, pageLabel, pageHint, status, beforeRows, children }: {
   nav: ReturnType<typeof useSettingsNavigation<P>>;
   s: (px: number) => number;
   visible: boolean;
@@ -47,6 +51,7 @@ export function SettingsColumns<P extends string>({ nav, s, visible, title, sect
   pageLabel?: string;
   pageHint?: string;
   status?: readonly { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; value: string }[];
+  beforeRows?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const { section, right, index, page, back, selectSection, setRight, setIndex } = nav;
@@ -69,6 +74,14 @@ export function SettingsColumns<P extends string>({ nav, s, visible, title, sect
   useEffect(() => {
     if (!visible || typeof window === 'undefined') return;
     function keydown(e: KeyboardEvent) {
+      if (e.target instanceof HTMLElement && e.target.matches('input, textarea')) {
+        if (e.key === 'Escape' || e.key === 'Enter') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          e.target.blur();
+        }
+        return;
+      }
       if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','b','B','Backspace'].includes(e.key)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -144,7 +157,8 @@ export function SettingsColumns<P extends string>({ nav, s, visible, title, sect
               {pageHint && <Text style={[body, { marginTop: u(20) }]}>{pageHint}</Text>}
             </Pressable>
           )}
-          {rows.map(({ label, value, hint, run, toggle }, i) => (
+          {beforeRows}
+          {rows.map(({ label, value, hint, run, toggle, leading }, i) => (
             <Pressable key={(page || section) + '-' + i} ref={node => { rightRefs.current[i] = node; }}
               accessibilityRole={toggle !== undefined ? 'switch' : run ? 'button' : 'text'}
               accessibilityState={toggle !== undefined ? { checked: toggle } : undefined}
@@ -154,6 +168,7 @@ export function SettingsColumns<P extends string>({ nav, s, visible, title, sect
               {right && index === i && focus}
               <View style={{ minHeight: u(98), flexDirection: 'row', alignItems: 'center', gap: u(24),
                 borderBottomWidth: i < rows.length - 1 ? Math.max(1, u(1.6)) : 0, borderColor: 'rgba(255,255,255,0.07)' }}>
+                {leading}
                 <View style={{ flex: 1, paddingVertical: u(10) }}>
                   <Text style={body}>{label}</Text>
                   {hint && <Text style={valueStyle}>{hint}</Text>}

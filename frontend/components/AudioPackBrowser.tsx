@@ -60,10 +60,12 @@ function isElectron(): boolean {
 export default function AudioPackBrowser({
   active,
   gamepadConnected,
+  onExit,
 }: {
   active: boolean;
   /** Hay un mando conectado. El teclado virtual solo se muestra si es true. */
   gamepadConnected: boolean;
+  onExit?: () => void;
 }) {
   const { t } = useTranslation();
   const {
@@ -405,6 +407,12 @@ export default function AudioPackBrowser({
         if (e.key === 'Escape') (target as HTMLElement)?.blur?.();
         return;
       }
+      if (onExit && (e.key === 'b' || e.key === 'B' || (e.key === 'Escape' && st.zone === 'pills'))) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onExit();
+        return;
+      }
       if (
         e.key !== 'ArrowLeft' &&
         e.key !== 'ArrowRight' &&
@@ -540,7 +548,7 @@ export default function AudioPackBrowser({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, isDownloadedTab, items, downloaded, pills, pillIndex, pagerIndex, modalActions, downloadingId, showVK, gamepadConnected]);
+  }, [tab, isDownloadedTab, items, downloaded, pills, pillIndex, pagerIndex, modalActions, downloadingId, showVK, gamepadConnected, onExit]);
 
   const goGrid = () => setZone('grid');
 
@@ -770,47 +778,47 @@ function createStyles(s: ScaleFn) {
       backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: s(16),
       paddingHorizontal: s(10), paddingVertical: s(6), maxWidth: '48%',
     },
-    currentText: { color: '#FFF', fontSize: s(12), fontFamily: 'SSTMedium', flex: 1 },
+    currentText: { color: '#FFF', fontSize: s(18), fontFamily: 'SSTLight', flex: 1 },
     clearBtn: { padding: s(2) },
     pillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: s(8), marginBottom: s(12) },
     pill: {
-      paddingHorizontal: s(12), paddingVertical: s(7), borderRadius: s(14),
+      paddingHorizontal: s(12), paddingVertical: s(10), borderRadius: s(5),
       borderWidth: 2, borderColor: 'rgba(255,255,255,0.12)',
       backgroundColor: 'rgba(255,255,255,0.04)',
     },
     pillSelected: { borderColor: 'rgba(255,255,255,0.45)', backgroundColor: 'rgba(255,255,255,0.1)' },
     pillFocused: { borderColor: '#FFF' },
-    pillText: { color: 'rgba(255,255,255,0.6)', fontSize: s(12), fontFamily: 'SSTMedium' },
+    pillText: { color: 'rgba(255,255,255,0.6)', fontSize: s(18), fontFamily: 'SSTLight' },
     pillTextSelected: { color: '#FFF' },
     searchRow: {
       flexDirection: 'row', alignItems: 'center', gap: s(8),
       backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: s(8),
       paddingHorizontal: s(12), paddingVertical: s(9), marginBottom: s(12),
     },
-    searchInput: { flex: 1, color: '#FFF', fontSize: s(14), fontFamily: 'SSTLight', outlineStyle: 'none' as any },
-    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: s(12) },
+    searchInput: { flex: 1, color: '#FFF', fontSize: s(20), fontFamily: 'SSTLight', outlineStyle: 'none' as any },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', columnGap: '2%', rowGap: s(20) },
     card: {
-      width: s(220), borderRadius: s(8), overflow: 'hidden',
+      width: '32%', borderRadius: s(5), overflow: 'hidden',
       backgroundColor: 'rgba(255,255,255,0.05)',
       borderWidth: 3, borderColor: 'transparent',
     },
     cardFocused: { borderColor: 'rgba(255,255,255,0.6)' },
     cardApplied: { borderColor: 'rgba(76,217,100,0.7)' },
-    cardImage: { width: '100%', height: s(150) },
+    cardImage: { width: '100%', aspectRatio: 16 / 9 },
     cardImageFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.04)' },
     cardBody: { padding: s(8), gap: s(2) },
-    cardTitle: { color: '#FFF', fontSize: s(13), fontFamily: 'SSTMedium' },
-    cardAuthor: { color: 'rgba(255,255,255,0.5)', fontSize: s(11), fontFamily: 'SSTLight' },
-    cardMeta: { color: 'rgba(255,255,255,0.45)', fontSize: s(11), fontFamily: 'SSTLight' },
+    cardTitle: { color: '#FFF', fontSize: s(19), fontFamily: 'SSTLight' },
+    cardAuthor: { color: 'rgba(255,255,255,0.5)', fontSize: s(17), fontFamily: 'SSTLight' },
+    cardMeta: { color: 'rgba(255,255,255,0.45)', fontSize: s(17), fontFamily: 'SSTLight' },
     appliedBadge: { position: 'absolute', top: s(6), right: s(6) },
     loadingWrap: { alignItems: 'center', paddingVertical: s(30) },
     emptyWrap: { alignItems: 'center', paddingVertical: s(30), gap: s(10) },
-    emptyText: { color: 'rgba(255,255,255,0.45)', fontSize: s(13), fontFamily: 'SSTLight', textAlign: 'center' },
+    emptyText: { color: 'rgba(255,255,255,0.45)', fontSize: s(19), fontFamily: 'SSTLight', textAlign: 'center' },
     pagerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: s(12), marginTop: s(14) },
     pagerBtn: { paddingHorizontal: s(14), paddingVertical: s(8), borderRadius: s(6), borderWidth: 2, borderColor: 'rgba(255,255,255,0.12)' },
     pagerBtnFocused: { borderColor: '#FFF' },
-    pagerText: { color: '#FFF', fontSize: s(13), fontFamily: 'SSTMedium' },
-    pageLabel: { color: 'rgba(255,255,255,0.55)', fontSize: s(13), fontFamily: 'SSTLight' },
+    pagerText: { color: '#FFF', fontSize: s(19), fontFamily: 'SSTLight' },
+    pageLabel: { color: 'rgba(255,255,255,0.55)', fontSize: s(19), fontFamily: 'SSTLight' },
     modalOverlay: {
       position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', zIndex: 50,

@@ -41,13 +41,15 @@ interface Props {
 
 function Logo({ service, size }: { service: Service; size: number }) {
   if (service === 'RetroAchievements') {
-    return <Image source={require('@/assets/images/retroAchievements.png')} contentFit="contain"
+    return <Image source={require('@/assets/icons/retroachievements.png')} contentFit="contain"
       style={{ width: size, height: size }} />;
   }
   const steam = service === 'Steam';
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: steam ? '#12385d' : '#101013' }}>
+    <View style={{
+      width: size, height: size, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: steam ? '#12385d' : '#101013'
+    }}>
       {steam ? <Ionicons name="logo-steam" color="white" size={size * 0.8} /> : (
         <Image source={require('@/assets/images/Epicico.png')} contentFit="contain"
           style={{ width: '70%', height: '70%' }} />
@@ -82,16 +84,18 @@ export function LinkedServicesScreen({
     icon: React.ComponentProps<typeof Ionicons>['name'];
     action: () => void;
   }[] = [
-    { label: t('profile.editProfile'), icon: 'person-outline', action: onEditProfile },
-    online
-      ? { label: t('account.logout'), icon: 'log-out-outline', action: () => {
-          void logoutOnlineAccount();
-          onSignedOut();
-          setAccountRow(0);
-          soundService.playBack();
-        } }
-      : { label: t('account.login'), icon: 'log-in-outline', action: () => onSignIn('account') },
-  ];
+      { label: t('profile.editProfile'), icon: 'person-outline', action: onEditProfile },
+      online
+        ? {
+          label: t('account.logout'), icon: 'log-out-outline', action: () => {
+            void logoutOnlineAccount();
+            onSignedOut();
+            setAccountRow(0);
+            soundService.playBack();
+          }
+        }
+        : { label: t('account.login'), icon: 'log-in-outline', action: () => onSignIn('account') },
+    ];
   const [loginRow, setLoginRow] = useState(0);
   const [auto, setAuto] = useState(() => !!userId && automaticProfile() === userId);
   const [pinAction, setPinAction] = useState<PinAction | null>(null);
@@ -229,8 +233,10 @@ export function LinkedServicesScreen({
               return (
                 <Pressable key={label} onPress={() => { setSection(i); setPage('list'); }}
                   onHoverIn={() => { setSection(i); setPage('section'); }}
-                  style={{ padding: s(26), borderRadius: s(6),
-                    backgroundColor: selected ? 'rgba(255,255,255,0.045)' : 'transparent' }}>
+                  style={{
+                    padding: s(26), borderRadius: s(6),
+                    backgroundColor: selected ? 'rgba(255,255,255,0.045)' : 'transparent'
+                  }}>
                   {selected && page === 'section' && <Border size={s(220)} spread={1.5} borderRadius={s(6)} />}
                   <Text style={[body, { opacity: selected ? 1 : 0.78 }]}>{label}</Text>
                 </Pressable>
@@ -258,12 +264,16 @@ export function LinkedServicesScreen({
                 return (
                   <Pressable key={icon} onPress={action} accessibilityRole="button"
                     onHoverIn={() => { setPage('list'); setAccountRow(i); }}
-                    style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: s(16), gap: s(24),
-                      backgroundColor: selected ? '#ffffff10' : 'transparent' }}>
+                    style={{
+                      flexDirection: 'row', alignItems: 'center', paddingHorizontal: s(16), gap: s(24),
+                      backgroundColor: selected ? '#ffffff10' : 'transparent'
+                    }}>
                     {selected && <Border size={s(240)} spread={1.5} borderRadius={s(5)} />}
                     <Ionicons name={icon} size={s(34)} color="#eee" />
-                    <View style={{ flex: 1, height: s(98), justifyContent: 'center',
-                      borderBottomWidth: 1, borderBottomColor: '#ffffff19' }}>
+                    <View style={{
+                      flex: 1, height: s(98), justifyContent: 'center',
+                      borderBottomWidth: 1, borderBottomColor: '#ffffff19'
+                    }}>
                       <Text style={body}>{label}</Text>
                     </View>
                   </Pressable>
@@ -283,8 +293,10 @@ export function LinkedServicesScreen({
               {loginOptions.map((label, i) => (
                 <Pressable key={label} onPress={() => selectLogin(i)}
                   onHoverIn={() => { setPage('list'); setLoginRow(i); }}
-                  style={{ flexDirection: 'row', alignItems: 'center', minHeight: s(98), paddingHorizontal: s(16),
-                    borderBottomWidth: 1, borderBottomColor: '#ffffff19' }}>
+                  style={{
+                    flexDirection: 'row', alignItems: 'center', minHeight: s(98), paddingHorizontal: s(16),
+                    borderBottomWidth: 1, borderBottomColor: '#ffffff19'
+                  }}>
                   {page === 'list' && loginRow === i && <Border size={s(240)} spread={1.5} borderRadius={s(5)} />}
                   <Text style={[body, { flex: 1 }]}>{label}</Text>
                   {i === 0 && <View style={[styles.psSwitch, auto && styles.psSwitchActive]}>
@@ -302,12 +314,16 @@ export function LinkedServicesScreen({
                 return (
                   <Pressable key={item} onHoverIn={() => { setPage('list'); setService(item); }} onPress={() => open(item)}
                     onFocus={() => { setPage('list'); setService(item); }}
-                    style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: s(16), gap: s(20),
-                      backgroundColor: focused ? 'rgba(255,255,255,0.07)' : 'transparent' }}>
+                    style={{
+                      flexDirection: 'row', alignItems: 'center', paddingHorizontal: s(16), gap: s(20),
+                      backgroundColor: focused ? 'rgba(255,255,255,0.07)' : 'transparent'
+                    }}>
                     {focused && <Border size={s(240)} spread={1.5} borderRadius={s(5)} />}
                     <Logo service={item} size={s(56)} />
-                    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', height: s(98),
-                      borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.11)' }}>
+                    <View style={{
+                      flex: 1, flexDirection: 'row', alignItems: 'center', height: s(98),
+                      borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.11)'
+                    }}>
                       <Text style={[body, { flex: 1 }]}>{item}</Text>
                       {item === 'Epic Games' && epic.loading ? <ActivityIndicator color="white" /> :
                         connected && <Text style={[body, { opacity: 0.75, fontSize: s(23) }]}>{t('settings.linked')}</Text>}
@@ -363,8 +379,10 @@ export function LinkedServicesScreen({
           </View>
           {(!linked || steam) && (
             <TouchableOpacity disabled={busy} onPress={activate}
-              style={{ alignSelf: 'center', marginVertical: s(34), width: '29%', height: s(72),
-                backgroundColor: '#efefef', borderRadius: s(40), alignItems: 'center', justifyContent: 'center' }}>
+              style={{
+                alignSelf: 'center', marginVertical: s(34), width: '29%', height: s(72),
+                backgroundColor: '#efefef', borderRadius: s(40), alignItems: 'center', justifyContent: 'center'
+              }}>
               <Border size={s(260)} spread={2} borderRadius={s(40)} />
               {busy ? <ActivityIndicator color="#111" /> : (
                 <Text style={[body, { fontFamily: 'SSTMedium', color: '#111' }]}>

@@ -872,7 +872,7 @@ export default function SettingsView({
       }
 
       // El perfil, los servicios vinculados y los temas gestionan su propio teclado.
-      if (currentScreen === 'profile' || currentScreen === 'profile_edit' || currentScreen === 'online_auth' || currentScreen === 'users_and_accounts' || currentScreen === 'themes' || ['system', 'network', 'sound', 'storage', 'notifications', 'captures'].includes(currentScreen)) return;
+      if (currentScreen === 'profile' || currentScreen === 'profile_edit' || currentScreen === 'online_auth' || currentScreen === 'users_and_accounts' || ['system', 'network', 'sound', 'storage', 'notifications', 'captures', 'themes', 'emulation'].includes(currentScreen)) return;
 
       if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
         if (!isInput) {
@@ -2277,7 +2277,7 @@ export default function SettingsView({
             />
           )}
           {currentScreen === 'emulation' && (
-            <EmulationView
+            <EmulationView s={s} visible={visible}
               activeUser={activeUser}
               updateUser={updateUser}
               libraryGames={libraryGames}
@@ -2304,15 +2304,7 @@ export default function SettingsView({
               onReset={() => updateUser({ settings: { ...activeUser?.settings, capturePath: '' } })} />
           )}
           {currentScreen === 'themes' && (
-            <View style={styles.contentWrapper}>
-              {/* ThemeSettingsView dibuja su propio encabezado y gestiona su navegación (menú → lista/preview, acento, audio). */}
-              <ThemeSettingsView
-                gamepadConnected={gamepadConnected}
-                focused={true}
-                onExit={handleBack}
-                bleed={{ top: s(56), horizontal: s(72), bottom: s(60) }}
-              />
-            </View>
+            <ThemeSettingsView s={s} visible={visible} gamepadConnected={gamepadConnected} onExit={handleBack} />
           )}
         </View>
 
@@ -2340,7 +2332,7 @@ export default function SettingsView({
 
 
         {/* Control Prompt Bar at Bottom */}
-        {!['main', 'accessibility', 'system', 'sound', 'storage', 'network', 'notifications', 'captures'].includes(currentScreen) && (
+        {!['main', 'accessibility', 'system', 'sound', 'storage', 'network', 'notifications', 'captures', 'themes', 'emulation'].includes(currentScreen) && (
           <View style={styles.bottomControlBarContainer}>
             <View style={[styles.bottomControlBar, {}]}>
               <PSIcon
