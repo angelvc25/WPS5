@@ -1,4 +1,4 @@
-// xinput-watcher.cs — v3.0 (Universal: XInput + Legacy Joystick)
+// xinput-watcher.cs — v3.1 (Universal: XInput + Legacy Joystick)
 // Compatible con .NET Framework 4.0 (sin string interpolation ni value tuples)
 //
 // Modos de uso:
@@ -7,6 +7,7 @@
 //
 // Combos predefinidos:
 //   SELECT_START  Back+Start (XInput) / Share+Options (PS) [default]
+//   PS_START      Guide / PS (sin Start)
 //   L3_R3         LeftThumb+RightThumb
 //   L1_R1         LeftShoulder+RightShoulder
 //   L2_R2_START   L2+R2+Start (triggers)
@@ -84,6 +85,14 @@ namespace XInputWatcher {
         // ── winmm ────────────────────────────────────────────────────────────
         [DllImport("winmm.dll")] static extern int joyGetNumDevs();
         [DllImport("winmm.dll")] static extern int joyGetPosEx(int uJoyID, ref JOYINFOEX pji);
+        // Only the vendor ID is needed from JOYCAPSW.
+        [StructLayout(LayoutKind.Explicit, Size = 728)]
+        struct JoyCaps {
+            [FieldOffset(0)] public ushort vendor;
+        }
+        [DllImport("winmm.dll", EntryPoint = "joyGetDevCapsW")]
+        static extern int joyGetDevCaps(UIntPtr id, out JoyCaps caps, uint size);
+
         const int JOY_RETURNBUTTONS = 0x00000080;
         const int JOYERR_NOERROR   = 0;
 
@@ -111,6 +120,7 @@ namespace XInputWatcher {
         const byte TRIGGER_THRESHOLD = 80;
 
         // ── Combos predefinidos (indices Gamepad API) ─────────────────────────
+        static readonly int[] COMBO_GUIDE = { 16 };
         static readonly int[] COMBO_SELECT_START  = { 8, 9 };
         static readonly int[] COMBO_L3_R3         = { 10, 11 };
         static readonly int[] COMBO_L1_R1         = { 4, 5 };
@@ -263,7 +273,24 @@ namespace XInputWatcher {
         // ─────────────────────────────────────────────────────────────────────
         // Modo normal (monitoreo continuo)
         // ─────────────────────────────────────────────────────────────────────
-        static void RunWatchMode(int[] comboIndices, bool useTriggerFallback, StreamWriter stdout) {
+        // Windows exposes the PS button as button 13 (index 12) on
+        // native Sony HID pads, unlike XInput / Chromium's index 16.
+        static bool LegacyMatches(int id, HashSet<int> pressed, int[] combo) {
+            if (combo == COMBO_GUIDE && pressed.Contains(12)) {
+                JoyCaps caps;
+                if (joyGetDevCaps((UIntPtr)(uint)id, out caps, (uint)Marshal.SizeOf(typeof(JoyCaps))) == 0
+                    && caps.vendor == 0x054c) return true;
+            }
+            return ComboMatches(pressed, combo);
+        }
+
+        static bool RisingEdge(bool match, ref bool previous) {
+            bool fire = match && !previous;
+            previous = match;
+            return fire;
+        }
+
+        static void RunWatchMode(int[] comboIndices, StreamWriter stdout) {
             bool wasMatch = false;
 
             while (true) {
@@ -272,18 +299,7 @@ namespace XInputWatcher {
                 // XInput
                 for (int i = 0; i < 4; i++) {
                     HashSet<int> pressed = GetXInputPressed(i);
-                    bool isMatch;
-                    if (useTriggerFallback) {
-                        XINPUT_STATE st = new XINPUT_STATE();
-                        TryXInputGetState(i, ref st);
-                        bool l2    = st.Gamepad.bLeftTrigger  > TRIGGER_THRESHOLD;
-                        bool r2    = st.Gamepad.bRightTrigger > TRIGGER_THRESHOLD;
-                        bool start = (st.Gamepad.wButtons & 0x0010) != 0;
-                        isMatch    = l2 && r2 && start;
-                    } else {
-                        isMatch = ComboMatches(pressed, comboIndices);
-                    }
-                    if (isMatch) { anyMatch = true; break; }
+                    if (ComboMatches(pressed, comboIndices)) { anyMatch = true; break; }
                 }
 
                 // Legacy
@@ -291,27 +307,31 @@ namespace XInputWatcher {
                     int numJoy = joyGetNumDevs();
                     for (int j = 0; j < numJoy; j++) {
                         HashSet<int> pressed = GetLegacyPressed(j);
-                        if (pressed.Count > 0 && ComboMatches(pressed, comboIndices)) {
+                        if (pressed.Count > 0 && LegacyMatches(j, pressed, comboIndices)) {
                             anyMatch = true;
                             break;
                         }
                     }
                 }
 
-                if (anyMatch && !wasMatch) {
-                    wasMatch = true;
-                    stdout.WriteLine("OVERLAY_TRIGGER");
-                } else if (!anyMatch) {
-                    wasMatch = false;
-                }
-
-                Thread.Sleep(40);
+                if (RisingEdge(anyMatch, ref wasMatch)) stdout.WriteLine("OVERLAY_TRIGGER");
+                Thread.Sleep(25);
             }
         }
 
         // ─────────────────────────────────────────────────────────────────────
         // Entry point
         // ─────────────────────────────────────────────────────────────────────
+        static int[] ResolveCombo(string name) {
+            switch (name.ToUpperInvariant()) {
+                case "PS_START": return COMBO_GUIDE;
+                case "L3_R3": return COMBO_L3_R3;
+                case "L1_R1": return COMBO_L1_R1;
+                case "L2_R2_START": return COMBO_L2_R2_START;
+                default: return ParseCustomCombo(name) ?? COMBO_SELECT_START;
+            }
+        }
+
         static void Main(string[] args) {
             StreamWriter stdout = new StreamWriter(Console.OpenStandardOutput());
             stdout.AutoFlush = true;
@@ -324,27 +344,7 @@ namespace XInputWatcher {
                 return;
             }
 
-            int[] comboIndices    = null;
-            bool useTriggerFallback = false;
-
-            if (!string.IsNullOrEmpty(arg0)) {
-                comboIndices = ParseCustomCombo(arg0);
-            }
-
-            if (comboIndices == null) {
-                if (arg0.Equals("L3_R3", StringComparison.OrdinalIgnoreCase))
-                    comboIndices = COMBO_L3_R3;
-                else if (arg0.Equals("L1_R1", StringComparison.OrdinalIgnoreCase))
-                    comboIndices = COMBO_L1_R1;
-                else if (arg0.Equals("L2_R2_START", StringComparison.OrdinalIgnoreCase)) {
-                    comboIndices = COMBO_L2_R2_START;
-                    useTriggerFallback = true;
-                } else {
-                    comboIndices = COMBO_SELECT_START;
-                }
-            }
-
-            RunWatchMode(comboIndices, useTriggerFallback, stdout);
+            RunWatchMode(ResolveCombo(arg0), stdout);
         }
     }
 }

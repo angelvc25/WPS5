@@ -87,7 +87,7 @@ function registerOverlayIpc(ctx) {
   });
 
   ipcMain.handle('toggle-overlay', async () => {
-    toggleOverlay(true);
+    toggleOverlay('renderer');
     return { success: true };
   });
 
@@ -145,6 +145,7 @@ function registerOverlayIpc(ctx) {
 
   ipcMain.handle('set-overlay-settings', async (_event, settings) => {
     if (settings) {
+      if (settings.combo) state.overlayCombo = settings.combo;
       if (typeof settings.enabled === 'boolean') {
         state.overlayEnabled = settings.enabled;
         if (!state.overlayEnabled) {
@@ -159,13 +160,7 @@ function registerOverlayIpc(ctx) {
           enableOverlayHotkey();
           startGamepadOverlayListener();
         }
-      }
-      if (settings.combo) {
-        state.overlayCombo = settings.combo;
-        if (state.overlayEnabled) {
-          startGamepadOverlayListener();
-        }
-      }
+      } else if (settings.combo && state.overlayEnabled) startGamepadOverlayListener();
     }
     return { success: true, enabled: state.overlayEnabled, combo: state.overlayCombo };
   });

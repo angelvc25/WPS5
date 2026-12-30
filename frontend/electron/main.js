@@ -348,10 +348,11 @@ let gameBackgrounded = false;
 // En Windows, 'F12' está reservado por el sistema/depurador para RegisterHotKey.
 // Usamos F10 como atajo principal y combinaciones adicionales como alternativa:
 const OVERLAY_HOTKEYS = ['F10', 'Alt+F12'];
-let activeHidDevice = null;
-let hidCheckInterval = null;
+let watcherRestartTimer = null;
+let watchedCombo = null;
 let xinputWatcherChild = null;
 let lastGamepadToggleTime = 0;
+let lastGamepadSource = null;
 const activeGameWatchers = new Map(); // id -> intervalId (vigilancia de juegos lanzados por protocolo, ej. steam://)
 
 const WINDOWS_MEDIA_SESSIONS_PATH = path.join(__dirname, '..', 'node_modules', 'windows-media-sessions');
@@ -1572,12 +1573,15 @@ function isOverlayVisible() {
   return !!(overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible());
 }
 
-function toggleOverlay(fromGamepad = false) {
+function toggleOverlay(gamepadSource = null) {
   if (!overlayEnabled) return;
   // XInput and navigator.getGamepads can report the same physical press.
-  if (fromGamepad) {
+  if (gamepadSource) {
     const now = Date.now();
-    if (now - lastGamepadToggleTime < 600) return;
+    // The native watcher already waits for release between presses.
+    const delay = gamepadSource === 'native' && lastGamepadSource === 'native' ? 120 : 600;
+    if (now - lastGamepadToggleTime < delay) return;
+    lastGamepadSource = gamepadSource;
     lastGamepadToggleTime = now;
   }
   if (isOverlayVisible()) dismissOverlay();
@@ -1659,75 +1663,43 @@ function resolveHelperPath(filename) {
 }
 
 function startGamepadOverlayListener() {
+  if (overlayEnabled && xinputWatcherChild && watchedCombo === overlayCombo) return;
   stopGamepadOverlayListener();
-  if (!overlayEnabled) return;
-
-  // Monitoreo universal de mandos: XInput (Xbox/DS4Windows/Steam Input) y
-  // Legacy Joystick API (mandos PlayStation/genéricos HID sin driver extra).
-  // xinput-watcher.exe acepta tanto combos predefinidos (SELECT_START, L3_R3,
-  // L1_R1, L2_R2_START) como combos personalizados en formato RAW:<b0>,<b1>,...
-  // donde los índices corresponden al orden estándar de la Gamepad API.
-  if (process.platform === 'win32') {
-    const xinputExe = resolveXinputWatcherPath();
-
-    if (xinputExe) {
-      try {
-        console.log('[GamepadListener] Iniciando xinput-watcher desde:', xinputExe, '- combo:', overlayCombo);
-        xinputWatcherChild = spawn(xinputExe, [overlayCombo], {
-          windowsHide: true,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-
-        xinputWatcherChild.stdout.on('data', (data) => {
-          if (data && data.toString().includes('OVERLAY_TRIGGER')) {
-            toggleOverlay(true);
-          }
-        });
-
-        xinputWatcherChild.stderr?.on('data', (data) => {
-          console.warn('[GamepadListener] xinput-watcher stderr:', data.toString());
-        });
-
-        xinputWatcherChild.on('error', (err) => {
-          console.error('[GamepadListener] xinput-watcher no pudo iniciarse desde', xinputExe, '-', err.message);
-          xinputWatcherChild = null;
-        });
-
-        xinputWatcherChild.on('exit', (code, signal) => {
-          if (code !== 0 && code !== null) {
-            console.warn('[GamepadListener] xinput-watcher terminó con código', code, 'señal', signal);
-          }
-          xinputWatcherChild = null;
-        });
-      } catch (err) {
-        console.warn('[GamepadListener] No se pudo iniciar xinput-watcher:', err.message);
-      }
-    } else {
-      console.warn(
-        '[GamepadListener] No se encontró xinput-watcher.exe en ninguna ruta candidata. ' +
-        'Revisa que electron-builder incluya la carpeta bin/ vía extraResources o asarUnpack.'
-      );
-    }
+  if (!overlayEnabled || process.platform !== 'win32') return;
+  const file = resolveXinputWatcherPath();
+  if (!file) {
+    console.warn('[GamepadListener] No se encontró xinput-watcher.exe');
+    return;
   }
+
+  const child = spawn(file, [overlayCombo], {
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  xinputWatcherChild = child;
+  watchedCombo = overlayCombo;
+  const lines = require('node:readline').createInterface({ input: child.stdout });
+  lines.on('line', line => {
+    if (child === xinputWatcherChild && line === 'OVERLAY_TRIGGER') toggleOverlay('native');
+  });
+  child.stderr.on('data', data => console.warn('[GamepadListener]', data.toString()));
+  child.on('error', err => console.warn('[GamepadListener]', err.message));
+  child.once('close', code => {
+    // A previous watcher can finish after the replacement has started.
+    if (child !== xinputWatcherChild) return;
+    xinputWatcherChild = null;
+    console.warn('[GamepadListener] Detector detenido, reintentando', code);
+    watcherRestartTimer = setTimeout(startGamepadOverlayListener, 2000);
+  });
 }
 
 function stopGamepadOverlayListener() {
-  if (hidCheckInterval) {
-    clearInterval(hidCheckInterval);
-    hidCheckInterval = null;
-  }
-  if (activeHidDevice) {
-    try {
-      activeHidDevice.close();
-    } catch (_) { }
-    activeHidDevice = null;
-  }
-  if (xinputWatcherChild) {
-    try {
-      xinputWatcherChild.kill();
-    } catch (_) { }
-    xinputWatcherChild = null;
-  }
+  clearTimeout(watcherRestartTimer);
+  watcherRestartTimer = null;
+  const child = xinputWatcherChild;
+  xinputWatcherChild = null;
+  watchedCombo = null;
+  child?.kill();
 }
 
 // Mata el proceso (o árbol de procesos) del juego activo.
