@@ -1,3 +1,4 @@
+import { useControlBar } from './ControlPanel';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   View,
@@ -7,7 +8,6 @@ import {
   ScrollView,
   Pressable,
   Platform,
-  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -62,11 +62,12 @@ function formatRelativeTime(timestamp: number): string {
 
 export default function MusicExpandedCard({ isOpen, onClose }: MusicExpandedCardProps) {
   const { t } = useTranslation();
-  const { width: winW, height: winH } = useWindowDimensions();
+  const bar = useControlBar();
   const { nowPlaying } = useSystemMedia();
 
-  const EXPANDED_W = Math.round(Math.min(Math.max(winW * 0.36, 400), 580));
-  const EXPANDED_H = Math.round(Math.min(Math.max(winH * 0.62, 420), 660));
+  const EXPANDED_W = 580;
+  const EXPANDED_H = 660;
+  const musicScale = bar.scale * 700 / EXPANDED_W;
 
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [historyList, setHistoryList] = useState<HistoryTrackItem[]>(() => musicHistoryService.getHistory());
@@ -206,7 +207,8 @@ export default function MusicExpandedCard({ isOpen, onClose }: MusicExpandedCard
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }, backdropStyle]} />
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 
-      <View style={styles.centerContainer} pointerEvents="box-none">
+      <View style={{ position: 'absolute', ...bar.panel(4, EXPANDED_W),
+        transformOrigin: 'center bottom', transform: [{ scale: musicScale }] }} pointerEvents="box-none">
         <Animated.View style={[styles.card, { width: EXPANDED_W, height: EXPANDED_H }, cardAnimStyle]}>
           {/* Header Superior */}
           <View style={styles.header}>
@@ -343,11 +345,6 @@ export default function MusicExpandedCard({ isOpen, onClose }: MusicExpandedCard
 }
 
 const styles = StyleSheet.create({
-  centerContainer: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   card: {
     backgroundColor: 'rgba(31, 32, 36, 1)',
     borderRadius: 12,

@@ -1,3 +1,5 @@
+import { ControlPanel, PanelFocus, panelRow, panelHeader, panelTitle } from './ControlPanel';
+import { useTravel } from './FocusMotion';
 import { DownloadProgressFill } from './DownloadProgressFill';
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -6,20 +8,17 @@ import { useEpicInstalls } from '@/hooks/useEpicInstalls';
 import { useSteamDownloads } from '@/hooks/useSteamDownloads';
 import { soundService } from '@/services/soundService';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     Platform,
-    Pressable,
     ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
-    useWindowDimensions,
     View,
 } from 'react-native';
 import Animated, {
     Easing,
-    runOnJS,
     useAnimatedStyle,
     useSharedValue,
     withRepeat,
@@ -27,7 +26,6 @@ import Animated, {
     withTiming,
 } from 'react-native-reanimated';
 import PSIcon from './PSIcon';
-import { SpinningBorderSearch } from './SpinningBorderSearch';
 
 interface DownloadsExpandedCardProps {
   isOpen: boolean;
@@ -99,7 +97,6 @@ export default function DownloadsExpandedCard({
   onClose,
   epicInstalls: epicInstallsProp,
 }: DownloadsExpandedCardProps) {
-  const { width: winW, height: winH } = useWindowDimensions();
   const { t } = useTranslation();
   const { downloads, completedDownloads, dismissCompletion } = useSteamDownloads(2000);
   const { downloads: epicInstallsFromHook } = useEpicInstalls();
@@ -111,57 +108,19 @@ export default function DownloadsExpandedCard({
     : null;
   const [focusedRow, setFocusedRow] = useState(0);
 
-  const scrollRef = useRef<ScrollView>(null);
-
-  const CARD_W = Math.round(Math.min(Math.max(winW * 0.24, 380), 480));
-  const CARD_MAX_H = Math.round(Math.min(Math.max(winH * 0.62, 380), 760));
-
-  const backdropOpacity = useSharedValue(0);
-  const cardOpacity = useSharedValue(0);
-  const cardTranslateY = useSharedValue(16);
-  const cardScale = useSharedValue(0.96);
-  const [shouldRender, setShouldRender] = useState(isOpen);
-
-  useEffect(() => {
-    if (isOpen) setShouldRender(true);
-  }, [isOpen]);
-
+  const direction = useTravel(focusedRow);
   useEffect(() => {
     if (isOpen) {
-      backdropOpacity.value = withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) });
-      cardOpacity.value = withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) });
-      cardTranslateY.value = withTiming(0, { duration: 300, easing: Easing.out(Easing.cubic) });
-      cardScale.value = withTiming(1, { duration: 300, easing: Easing.out(Easing.cubic) });
       setFocusedRow(0);
       setSelectedDownloadId(null);
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) });
-      cardOpacity.value = withTiming(0, { duration: 160, easing: Easing.in(Easing.cubic) });
-      cardTranslateY.value = withTiming(16, { duration: 180, easing: Easing.in(Easing.cubic) });
-      cardScale.value = withTiming(0.97, { duration: 180, easing: Easing.in(Easing.cubic) }, (finished) => {
-        if (finished) runOnJS(setShouldRender)(false);
-      });
     }
   }, [isOpen]);
-
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdropOpacity.value }));
-  const cardAnimStyle = useAnimatedStyle(() => ({
-    opacity: cardOpacity.value,
-    transform: [{ translateY: cardTranslateY.value }, { scale: cardScale.value }],
-  }));
 
   const totalRows = selectedDownload ? 1 : downloads.length + epicInstalls.length + completedDownloads.length;
 
   useEffect(() => {
     if (focusedRow > totalRows - 1) setFocusedRow(Math.max(0, totalRows - 1));
   }, [totalRows, focusedRow]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const rowH = selectedDownload ? 0 : 92;
-    const idx = Math.max(0, focusedRow);
-    scrollRef.current?.scrollTo({ y: idx * rowH, animated: true });
-  }, [focusedRow, isOpen, selectedDownload]);
 
   const activateFocusedRow = () => {
     if (selectedDownloadId) return;
@@ -196,7 +155,7 @@ export default function DownloadsExpandedCard({
         e.preventDefault();
         e.stopPropagation();
         if (!selectedDownload) {
-          setFocusedRow((prev) => Math.min(prev + 1, totalRows - 1));
+          setFocusedRow((prev) => Math.max(0, Math.min(prev + 1, totalRows - 1)));
           soundService.playNavigation();
         }
       } else if (e.key === 'ArrowUp') {
@@ -216,320 +175,265 @@ export default function DownloadsExpandedCard({
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, totalRows, focusedRow, downloads, selectedDownload]);
 
-  if (!shouldRender) return null;
-
   if (selectedDownload) {
     const bytesRemaining = selectedDownload.bytesToDownload - selectedDownload.bytesDownloaded;
     const timeRemaining = formatTimeRemaining(bytesRemaining, selectedDownload.downloadSpeed);
 
     return (
-      <View style={[StyleSheet.absoluteFill, { zIndex: 50 }]} pointerEvents={isOpen ? 'auto' : 'none'}>
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }, backdropStyle]} />
-        <Pressable style={StyleSheet.absoluteFill} onPress={handleBackFromDetail} />
-
-        <View style={styles.centerContainer} pointerEvents="box-none">
-          <Animated.View
-            style={[
-              styles.card,
-              {
-                width: CARD_W,
-                maxHeight: CARD_MAX_H,
-                boxShadow: '0 24px 60px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.06)',
-              },
-              cardAnimStyle,
-            ]}
-          >
-            <View style={styles.detailHeader}>
-              <View style={styles.platformBadge}>
-                <Text style={styles.platformBadgeText}>Steam</Text>
-              </View>
-              <Text style={styles.detailHeaderTitle} numberOfLines={1}>{selectedDownload.name}</Text>
+      <ControlPanel open={isOpen} index={5} onClose={handleBackFromDetail}>
+        <View style={{ paddingHorizontal: 20 }}>
+          <View style={styles.detailHeader}>
+            <View style={styles.platformBadge}>
+              <Text style={styles.platformBadgeText}>Steam</Text>
             </View>
+            <Text style={styles.detailHeaderTitle} numberOfLines={1}>{selectedDownload.name}</Text>
+          </View>
 
-            <View style={styles.detailBody}>
-              <View style={styles.detailCard}>
-                <View style={styles.detailCardInner}>
-                  <View style={[styles.detailIcon, styles.detailIconFallback]}>
-                    <Ionicons name="game-controller" size={28} color="rgba(255,255,255,0.6)" />
-                  </View>
+          <View style={styles.detailBody}>
+            <View style={styles.detailCard}>
+              <View style={styles.detailCardInner}>
+                <View style={[styles.detailIcon, styles.detailIconFallback]}>
+                  <Ionicons name="game-controller" size={28} color="rgba(255,255,255,0.6)" />
+                </View>
 
-                  <View style={styles.detailMeta}>
-                    <Text style={styles.detailTitle} numberOfLines={1}>{selectedDownload.name}</Text>
-                    <Text style={styles.detailSubtitle}>
-                      {selectedDownload.estimated ? t('downloads.estimate') + ' · ' : ''}{t('downloads.installTime', {
-                        time: timeRemaining,
-                        downloaded: formatBytes(selectedDownload.bytesDownloaded),
-                        total: formatBytes(selectedDownload.bytesToDownload),
-                      })}
+                <View style={styles.detailMeta}>
+                  <Text style={styles.detailTitle} numberOfLines={1}>{selectedDownload.name}</Text>
+                  <Text style={styles.detailSubtitle}>
+                    {selectedDownload.estimated ? t('downloads.estimate') + ' · ' : ''}{t('downloads.installTime', {
+                      time: timeRemaining,
+                      downloaded: formatBytes(selectedDownload.bytesDownloaded),
+                      total: formatBytes(selectedDownload.bytesToDownload),
+                    })}
+                  </Text>
+                  {selectedDownload.downloadSpeed > 0 && (
+                    <Text style={styles.detailSpeed}>
+                      {formatSpeed(selectedDownload.downloadSpeed)}
                     </Text>
-                    {selectedDownload.downloadSpeed > 0 && (
-                      <Text style={styles.detailSpeed}>
-                        {formatSpeed(selectedDownload.downloadSpeed)}
-                      </Text>
-                    )}
-                  </View>
+                  )}
                 </View>
-
-                <View style={styles.progressBarContainer}>
-                  <View style={styles.progressBarTrack}>
-                    <DownloadProgressFill percent={selectedDownload.percent} paused={selectedDownload.paused} />
-                  </View>
-                </View>
-
-                {selectedDownload.validating && (
-                  <View style={styles.statusRow}>
-                    <Ionicons name="checkmark-circle" size={14} color="#4CD964" />
-                    <Text style={styles.statusText}>{t('downloads.validating') || 'Validando...'}</Text>
-                  </View>
-                )}
-                {selectedDownload.paused && (
-                  <View style={styles.statusRow}>
-                    <Ionicons name="pause-circle" size={14} color="#FF9500" />
-                    <Text style={styles.statusText}>{t('downloads.paused') || 'Pausado'}</Text>
-                  </View>
-                )}
               </View>
-            </View>
 
-            <View style={styles.footerHints}>
-              <TouchableOpacity style={styles.hintItem} activeOpacity={0.7} onPress={handleBackFromDetail}>
-                <PSIcon char={PSIcons.circle} size={16} color="rgba(255,255,255,0.9)" />
-                <Text style={styles.hintText}>{t('downloads.back')}</Text>
-              </TouchableOpacity>
+              <View style={styles.progressBarContainer}>
+                <View style={styles.progressBarTrack}>
+                  <DownloadProgressFill percent={selectedDownload.percent} paused={selectedDownload.paused} />
+                </View>
+              </View>
+
+              {selectedDownload.validating && (
+                <View style={styles.statusRow}>
+                  <Ionicons name="checkmark-circle" size={14} color="#4CD964" />
+                  <Text style={styles.statusText}>{t('downloads.validating') || 'Validando...'}</Text>
+                </View>
+              )}
+              {selectedDownload.paused && (
+                <View style={styles.statusRow}>
+                  <Ionicons name="pause-circle" size={14} color="#FF9500" />
+                  <Text style={styles.statusText}>{t('downloads.paused') || 'Pausado'}</Text>
+                </View>
+              )}
             </View>
-          </Animated.View>
+          </View>
+
+          <View style={styles.footerHints}>
+            <TouchableOpacity style={styles.hintItem} activeOpacity={0.7} onPress={handleBackFromDetail}>
+              <PSIcon char={PSIcons.circle} size={16} color="rgba(255,255,255,0.9)" />
+              <Text style={styles.hintText}>{t('downloads.back')}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
+      </ControlPanel>
     );
   }
 
   return (
-    <View style={[StyleSheet.absoluteFill, { zIndex: 50 }]} pointerEvents={isOpen ? 'auto' : 'none'}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }, backdropStyle]} />
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-
-      <View style={styles.centerContainer} pointerEvents="box-none">
-        <Animated.View
-          style={[
-            styles.card,
-            {
-              width: CARD_W,
-              maxHeight: CARD_MAX_H,
-              boxShadow: '0 24px 60px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.06)',
-            },
-            cardAnimStyle,
-          ]}
-        >
-          <View style={styles.header}>
-            <Text style={styles.headerTitle}>{t('downloads.title')}</Text>
-          </View>
-
-          {downloads.length > 0 && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>{t('downloads.activeDownloads')}</Text>
-              {downloads.map((item, idx) => {
-                const isFocused = focusedRow === idx;
-                const bytesRemaining = item.bytesToDownload - item.bytesDownloaded;
-                const timeRemaining = formatTimeRemaining(bytesRemaining, item.downloadSpeed);
-                return (
-                  <TouchableOpacity
-                    key={item.appId}
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      setFocusedRow(idx);
-                      setSelectedDownloadId(item.appId);   // antes: setSelectedDownload(item)
-                      soundService.playActivation?.();
-                    }}
-                    style={[styles.downloadCard, isFocused && styles.downloadCardFocused]}
-                  >
-                    {isFocused && <SpinningBorderSearch size={50} spread={1} borderRadius={2} />}
-                    <View style={styles.downloadCardInner}>
-                      <View style={[styles.downloadIcon, styles.downloadIconFallback]}>
-                        <Ionicons name="game-controller" size={18} color="rgba(255,255,255,0.6)" />
-                      </View>
-
-                      <View style={styles.downloadMeta}>
-                        <View style={styles.downloadTopRow}>
-                          <Text style={styles.downloadTitle} numberOfLines={1}>{item.name}</Text>
-                          <View style={styles.downloadInfoRight}>
-                            <View style={styles.platformBadgeSmall}>
-                              <Text style={styles.platformBadgeSmallText}>Steam</Text>
-                            </View>
-                            <Text style={styles.downloadTime}>
-                              {item.paused ? t('downloads.paused') : item.validating ? t('downloads.validating') :
-                                item.staging ? t('downloads.installing') :
-                                (item.estimated ? '≈ ' : '') + Math.min(item.estimated ? 99 : 100, Math.round(item.percent)) + '%' +
-                                (item.downloadSpeed ? ' · ' + timeRemaining : '')}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.progressBarContainer}>
-                          <View style={styles.progressBarTrack}>
-                            <DownloadProgressFill percent={item.percent} paused={item.paused} />
-                          </View>
-                        </View>
-
-                        {item.downloadSpeed > 0 && (
-                          <Text style={styles.downloadSpeed}>{formatSpeed(item.downloadSpeed)}</Text>
-                        )}
-                      </View>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          {epicInstalls.length > 0 && (
-            <View style={styles.section}>
-              {downloads.length === 0 && (
-                <Text style={styles.sectionTitle}>{t('downloads.activeDownloads')}</Text>
-              )}
-              {epicInstalls.map((item, idx) => {
-                const rowIndex = downloads.length + idx;
-                const isFocused = focusedRow === rowIndex;
-                return (
-                  <TouchableOpacity
-                    key={item.appName}
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      setFocusedRow(rowIndex);
-                      soundService.playNavigation?.();
-                    }}
-                    style={[styles.downloadCard, isFocused && styles.downloadCardFocused]}
-                  >
-                    {isFocused && <SpinningBorderSearch size={50} spread={1} borderRadius={2} />}
-                    <View style={styles.downloadCardInner}>
-                      <View style={[styles.downloadIcon, styles.downloadIconFallback]}>
-                        <Ionicons name="game-controller" size={18} color="rgba(255,255,255,0.6)" />
-                      </View>
-
-                      <View style={styles.downloadMeta}>
-                        <View style={styles.downloadTopRow}>
-                          <Text style={styles.downloadTitle} numberOfLines={1}>{item.title}</Text>
-                          <View style={styles.downloadInfoRight}>
-                            <View style={styles.platformBadgeSmall}>
-                              <Text style={styles.platformBadgeSmallText}>Epic</Text>
-                            </View>
-                            <Text style={styles.downloadTime}>
-                              {item.estimated ? '≈ ' : ''}{item.percent === -1 ? '...' : `${item.percent.toFixed(0)}%`}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.progressBarContainer}>
-                          <View style={styles.progressBarTrack}>
-                            {item.percent === -1 ? (
-                              <IndeterminateBar />
-                            ) : (
-                              <DownloadProgressFill percent={item.percent} />
-                            )}
-                          </View>
-                        </View>
-                      </View>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          {downloads.length === 0 && epicInstalls.length === 0 && completedDownloads.length === 0 && (
-            <View style={styles.emptyWrap}>
-              <Ionicons name="cloud-download-outline" size={30} color="rgba(255,255,255,0.2)" />
-              <Text style={styles.emptyText}>{t('downloads.noDownloads')}</Text>
-              <Text style={styles.emptySubText}>{t('downloads.noDownloadsSub')}</Text>
-            </View>
-          )}
-
-          {completedDownloads.length > 0 && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>{t('downloads.recentlyInstalled')}</Text>
-              {completedDownloads.map((item, idx) => {
-                const rowIndex = downloads.length + epicInstalls.length + idx;
-                const isFocused = focusedRow === rowIndex;
-                return (
-                  <TouchableOpacity
-                    key={item.appId}
-                    activeOpacity={0.85}
-                    onPress={() => setFocusedRow(rowIndex)}
-                    style={[styles.completedRow, isFocused && styles.completedRowFocused]}
-                  >
-                    {isFocused && <SpinningBorderSearch size={50} spread={1} borderRadius={2} />}
-                    <View style={[styles.completedIcon, styles.completedIconFallback]}>
-                      <Ionicons name="checkmark-circle" size={18} color="#4CD964" />
-                    </View>
-
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.completedTopRow}>
-                        <Text style={styles.completedTitle} numberOfLines={1}>{item.name}</Text>
-                        <View style={styles.platformBadgeSmall}>
-                          <Text style={styles.platformBadgeSmallText}>Steam</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.completedStatus}>{t('downloads.completed')}</Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          <View style={styles.footerHints}>
-            {(downloads.length > 0 || epicInstalls.length > 0) && (
-              <TouchableOpacity style={styles.hintItem} activeOpacity={0.7} onPress={activateFocusedRow}>
-                <PSIcon char={PSIcons.cross} size={16} color="rgba(255,255,255,0.9)" />
-                <Text style={styles.hintText}>{t('downloads.viewDetails')}</Text>
-              </TouchableOpacity>
-            )}
-            <View style={styles.hintItem}>
-              <PSIcon char={PSIcons.circle} size={16} color="rgba(255,255,255,0.9)" />
-              <Text style={styles.hintText}>{t('downloads.back')}</Text>
-            </View>
-          </View>
-        </Animated.View>
+    <ControlPanel open={isOpen} index={5} onClose={onClose}>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>{t('downloads.title')}</Text>
       </View>
-    </View>
+
+      <ScrollView style={{ flexGrow: 0, flexShrink: 1, maxHeight: 620 }} showsVerticalScrollIndicator={false}>
+        {downloads.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{t('downloads.activeDownloads')}</Text>
+            {downloads.map((item, idx) => {
+              const isFocused = focusedRow === idx;
+              const bytesRemaining = item.bytesToDownload - item.bytesDownloaded;
+              const timeRemaining = formatTimeRemaining(bytesRemaining, item.downloadSpeed);
+              return (
+                <TouchableOpacity
+                  key={item.appId}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setFocusedRow(idx);
+                    setSelectedDownloadId(item.appId);   // antes: setSelectedDownload(item)
+                    soundService.playActivation?.();
+                  }}
+                  style={[styles.downloadCard, isFocused && styles.downloadCardFocused]}
+                >
+                  {isFocused && <PanelFocus direction={direction} />}
+                  <View style={styles.downloadCardInner}>
+                    <View style={[styles.downloadIcon, styles.downloadIconFallback]}>
+                      <Ionicons name="game-controller" size={18} color="rgba(255,255,255,0.6)" />
+                    </View>
+
+                    <View style={styles.downloadMeta}>
+                      <View style={styles.downloadTopRow}>
+                        <Text style={styles.downloadTitle} numberOfLines={1}>{item.name}</Text>
+                        <View style={styles.downloadInfoRight}>
+                          <View style={styles.platformBadgeSmall}>
+                            <Text style={styles.platformBadgeSmallText}>Steam</Text>
+                          </View>
+                          <Text style={styles.downloadTime}>
+                            {item.paused ? t('downloads.paused') : item.validating ? t('downloads.validating') :
+                              item.staging ? t('downloads.installing') :
+                              (item.estimated ? '≈ ' : '') + Math.min(item.estimated ? 99 : 100, Math.round(item.percent)) + '%' +
+                              (item.downloadSpeed ? ' · ' + timeRemaining : '')}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.progressBarContainer}>
+                        <View style={styles.progressBarTrack}>
+                          <DownloadProgressFill percent={item.percent} paused={item.paused} />
+                        </View>
+                      </View>
+
+                      {item.downloadSpeed > 0 && (
+                        <Text style={styles.downloadSpeed}>{formatSpeed(item.downloadSpeed)}</Text>
+                      )}
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
+        {epicInstalls.length > 0 && (
+          <View style={styles.section}>
+            {downloads.length === 0 && (
+              <Text style={styles.sectionTitle}>{t('downloads.activeDownloads')}</Text>
+            )}
+            {epicInstalls.map((item, idx) => {
+              const rowIndex = downloads.length + idx;
+              const isFocused = focusedRow === rowIndex;
+              return (
+                <TouchableOpacity
+                  key={item.appName}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setFocusedRow(rowIndex);
+                    soundService.playNavigation?.();
+                  }}
+                  style={[styles.downloadCard, isFocused && styles.downloadCardFocused]}
+                >
+                  {isFocused && <PanelFocus direction={direction} />}
+                  <View style={styles.downloadCardInner}>
+                    <View style={[styles.downloadIcon, styles.downloadIconFallback]}>
+                      <Ionicons name="game-controller" size={18} color="rgba(255,255,255,0.6)" />
+                    </View>
+
+                    <View style={styles.downloadMeta}>
+                      <View style={styles.downloadTopRow}>
+                        <Text style={styles.downloadTitle} numberOfLines={1}>{item.title}</Text>
+                        <View style={styles.downloadInfoRight}>
+                          <View style={styles.platformBadgeSmall}>
+                            <Text style={styles.platformBadgeSmallText}>Epic</Text>
+                          </View>
+                          <Text style={styles.downloadTime}>
+                            {item.estimated ? '≈ ' : ''}{item.percent === -1 ? '...' : `${item.percent.toFixed(0)}%`}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.progressBarContainer}>
+                        <View style={styles.progressBarTrack}>
+                          {item.percent === -1 ? (
+                            <IndeterminateBar />
+                          ) : (
+                            <DownloadProgressFill percent={item.percent} />
+                          )}
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
+        {downloads.length === 0 && epicInstalls.length === 0 && completedDownloads.length === 0 && (
+          <View style={styles.emptyWrap}>
+            <Ionicons name="cloud-download-outline" size={30} color="rgba(255,255,255,0.2)" />
+            <Text style={styles.emptyText}>{t('downloads.noDownloads')}</Text>
+            <Text style={styles.emptySubText}>{t('downloads.noDownloadsSub')}</Text>
+          </View>
+        )}
+
+        {completedDownloads.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{t('downloads.recentlyInstalled')}</Text>
+            {completedDownloads.map((item, idx) => {
+              const rowIndex = downloads.length + epicInstalls.length + idx;
+              const isFocused = focusedRow === rowIndex;
+              return (
+                <TouchableOpacity
+                  key={item.appId}
+                  activeOpacity={0.85}
+                  onPress={() => setFocusedRow(rowIndex)}
+                  style={[styles.completedRow, isFocused && styles.completedRowFocused]}
+                >
+                  {isFocused && <PanelFocus direction={direction} />}
+                  <View style={[styles.completedIcon, styles.completedIconFallback]}>
+                    <Ionicons name="checkmark-circle" size={18} color="#4CD964" />
+                  </View>
+
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.completedTopRow}>
+                      <Text style={styles.completedTitle} numberOfLines={1}>{item.name}</Text>
+                      <View style={styles.platformBadgeSmall}>
+                        <Text style={styles.platformBadgeSmallText}>Steam</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.completedStatus}>{t('downloads.completed')}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
+      </ScrollView>
+      <View style={styles.footerHints}>
+        {(downloads.length > 0 || epicInstalls.length > 0) && (
+          <TouchableOpacity style={styles.hintItem} activeOpacity={0.7} onPress={activateFocusedRow}>
+            <PSIcon char={PSIcons.cross} size={16} color="rgba(255,255,255,0.9)" />
+            <Text style={styles.hintText}>{t('downloads.viewDetails')}</Text>
+          </TouchableOpacity>
+        )}
+        <View style={styles.hintItem}>
+          <PSIcon char={PSIcons.circle} size={16} color="rgba(255,255,255,0.9)" />
+          <Text style={styles.hintText}>{t('downloads.back')}</Text>
+        </View>
+      </View>
+    </ControlPanel>
   );
 }
 
 const styles = StyleSheet.create({
-  centerContainer: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  card: {
-    backgroundColor: 'rgba(18, 21, 26, 1)',
-    borderRadius: 10,
-    overflow: 'hidden',
-    borderWidth: 0,
-    paddingTop: 18,
-    paddingHorizontal: 15,
-    paddingBottom: 14,
-  } as any,
-  header: { marginBottom: 14 },
-  headerTitle: { color: '#ffffffb9', fontSize: 18, fontFamily: 'SSTLight', letterSpacing: 0.2 },
+  header: panelHeader,
+  headerTitle: panelTitle,
   section: { marginBottom: 14 },
   sectionTitle: {
     color: 'rgba(255, 255, 255, 0.5)',
-    fontSize: 14,
+    fontSize: 17,
     fontFamily: 'SSTLight',
     marginBottom: 10,
-    marginLeft: 4,
+    marginLeft: 20,
   },
-  downloadCard: {
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0)',
-    padding: 14,
-    marginBottom: 10,
-  },
-  downloadCardFocused: {
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-  },
+  downloadCard: { ...panelRow, flexDirection: 'column', alignItems: 'stretch' },
+  downloadCardFocused: { backgroundColor: '#ffffff0b' },
   downloadCardInner: {
     flexDirection: 'row',
     gap: 12,
@@ -553,7 +457,7 @@ const styles = StyleSheet.create({
   },
   downloadTitle: {
     color: '#ffffffce',
-    fontSize: 16,
+    fontSize: 21,
     fontFamily: 'SSTLight',
     flex: 1,
     marginRight: 8,
@@ -565,12 +469,12 @@ const styles = StyleSheet.create({
   },
   downloadTime: {
     color: 'rgba(255, 255, 255, 0.67)',
-    fontSize: 13,
+    fontSize: 16,
     fontFamily: 'SSTLight',
   },
   downloadSpeed: {
     color: 'rgba(255, 255, 255, 0.4)',
-    fontSize: 12,
+    fontSize: 15,
     fontFamily: 'SSTLight',
     marginTop: 4,
   },
@@ -582,7 +486,7 @@ const styles = StyleSheet.create({
   },
   platformBadgeText: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 15,
     fontFamily: 'SSTBold',
   },
   platformBadgeSmall: {
@@ -593,7 +497,7 @@ const styles = StyleSheet.create({
   },
   platformBadgeSmallText: {
     color: '#fff',
-    fontSize: 11,
+    fontSize: 14,
     fontFamily: 'SSTBold',
   },
   progressBarContainer: { marginTop: 4 },
@@ -603,17 +507,8 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     overflow: 'hidden',
   },
-  completedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 4,
-    borderRadius: 4,
-  },
-  completedRowFocused: {
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-  },
+  completedRow: { ...panelRow, gap: 12 },
+  completedRowFocused: { backgroundColor: '#ffffff0b' },
   completedIcon: {
     width: 44,
     height: 44,
@@ -631,14 +526,14 @@ const styles = StyleSheet.create({
   },
   completedTitle: {
     color: '#ffffffce',
-    fontSize: 15,
+    fontSize: 20,
     fontFamily: 'SSTLight',
     flex: 1,
     marginRight: 8,
   },
   completedStatus: {
     color: 'rgba(255, 255, 255, 0.4)',
-    fontSize: 12,
+    fontSize: 15,
     fontFamily: 'SSTLight',
     marginTop: 2,
   },
@@ -650,12 +545,12 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     color: 'rgba(255, 255, 255, 0.86)',
-    fontSize: 15,
+    fontSize: 20,
     fontFamily: 'SSTRg',
   },
   emptySubText: {
     color: 'rgba(255, 255, 255, 0.4)',
-    fontSize: 13,
+    fontSize: 16,
     fontFamily: 'SSTLight',
     textAlign: 'center',
   },
@@ -667,7 +562,7 @@ const styles = StyleSheet.create({
   },
   detailHeaderTitle: {
     color: '#ffffffce',
-    fontSize: 18,
+    fontSize: 23,
     fontFamily: 'SSTLight',
     flex: 1,
   },
@@ -700,18 +595,18 @@ const styles = StyleSheet.create({
   detailMeta: { flex: 1, justifyContent: 'center' },
   detailTitle: {
     color: '#ffffffce',
-    fontSize: 17,
+    fontSize: 22,
     fontFamily: 'SSTLight',
     marginBottom: 6,
   },
   detailSubtitle: {
     color: 'rgba(255, 255, 255, 0.67)',
-    fontSize: 14,
+    fontSize: 17,
     fontFamily: 'SSTLight',
   },
   detailSpeed: {
     color: 'rgba(255, 255, 255, 0.4)',
-    fontSize: 13,
+    fontSize: 16,
     fontFamily: 'SSTLight',
     marginTop: 4,
   },
@@ -723,10 +618,11 @@ const styles = StyleSheet.create({
   },
   statusText: {
     color: 'rgba(255, 255, 255, 0.67)',
-    fontSize: 13,
+    fontSize: 16,
     fontFamily: 'SSTLight',
   },
   footerHints: {
+    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 20,
@@ -736,5 +632,5 @@ const styles = StyleSheet.create({
     borderTopColor: 'rgba(255,255,255,0.06)',
   },
   hintItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  hintText: { color: 'rgba(255,255,255,0.85)', fontSize: 15, fontFamily: 'SSTMedium' },
+  hintText: { color: 'rgba(255,255,255,0.85)', fontSize: 20, fontFamily: 'SSTMedium' },
 });

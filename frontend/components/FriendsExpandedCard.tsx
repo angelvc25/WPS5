@@ -1,3 +1,5 @@
+import { ControlPanel, PanelFocus, panelRow, panelHeader, panelTitle } from './ControlPanel';
+import { useTravel } from './FocusMotion';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   View,
@@ -8,20 +10,11 @@ import {
   Pressable,
   Platform,
   TextInput,
-  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import PSIcon from './PSIcon';
 import { PSIcons } from '@/constants/psIcons';
-import SpinningBorderNoticias from './SpinningborderNoticias';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  Easing,
-  runOnJS,
-} from 'react-native-reanimated';
 import { useUser } from '@/contexts/UserContext';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { fetchSteamFriends, SteamFriend } from '@/services/steamFriendsService';
@@ -32,7 +25,6 @@ import { openWebLink } from '@/services/linkService';
 import { toastService } from '@/services/toastService';
 import { buildSteamRunUrl } from '@/services/steamLaunchService';
 import { soundService } from '@/services/soundService';
-import SpinningborderDiscover from './SpinningborderDiscover';
 
 interface FriendsExpandedCardProps {
   isOpen: boolean;
@@ -82,14 +74,9 @@ function getWps5StatusText(user: OnlineUser, t: (k: any, p?: any) => string) {
 export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpandedCardProps) {
   const { t } = useTranslation();
   const { activeUser } = useUser();
-  const { width: winW, height: winH } = useWindowDimensions();
   const steamId = activeUser?.settings?.steamId;
 
-  // responsive sizing – coherente con ControlCenterCards.tsx:209-210
-  const EXPANDED_W = Math.round(Math.min(Math.max(winW * 0.32, 340), 560));
-  const EXPANDED_H = Math.round(Math.min(Math.max(winH * 0.6, 420), 640));
-  // sidebar idéntico al diseño: ~68px
-  const SIDEBAR_W = 64;
+  const SIDEBAR_W = 78;
 
   const [friends, setFriends] = useState<SteamFriend[]>([]);
   const [loadingFriends, setLoadingFriends] = useState(false);
@@ -102,43 +89,16 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
   const [hasOnlineSession, setHasOnlineSession] = useState(false);
   const [wps5ProfileUsername, setWps5ProfileUsername] = useState<string | null>(null);
 
-  const scrollRef = useRef<ScrollView>(null);
   const searchInputRef = useRef<TextInput>(null);
 
-  // animation values
-  const backdropOpacity = useSharedValue(0);
-  const cardOpacity = useSharedValue(0);
-  const cardTranslateY = useSharedValue(24);
-  const cardScale = useSharedValue(0.96);
-
-  const [shouldRender, setShouldRender] = useState(isOpen);
-
-  useEffect(() => {
-    if (isOpen) setShouldRender(true);
-  }, [isOpen]);
-
+  const direction = useTravel(focusedIndex);
   useEffect(() => {
     if (isOpen) {
-      backdropOpacity.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
-      cardOpacity.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
-      cardTranslateY.value = withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) });
-      cardScale.value = withTiming(1, { duration: 320, easing: Easing.out(Easing.cubic) });
       setFocusedIndex(0);
     } else {
-      backdropOpacity.value = withTiming(0, { duration: 200, easing: Easing.in(Easing.cubic) });
-      cardOpacity.value = withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) });
-      cardTranslateY.value = withTiming(16, { duration: 200, easing: Easing.in(Easing.cubic) });
-      cardScale.value = withTiming(0.97, { duration: 200, easing: Easing.in(Easing.cubic) }, (finished) => {
-        if (finished) runOnJS(setShouldRender)(false);
-      });
+      setWps5ProfileUsername(null);
     }
   }, [isOpen]);
-
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdropOpacity.value }));
-  const cardAnimStyle = useAnimatedStyle(() => ({
-    opacity: cardOpacity.value,
-    transform: [{ translateY: cardTranslateY.value }, { scale: cardScale.value }],
-  }));
 
   // fetch friends – misma lógica que WelcomeWidgets.tsx:122-147
   useEffect(() => {
@@ -226,16 +186,9 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
     if (focusedIndex > Math.max(0, displayedRows.length - 1)) setFocusedIndex(0);
   }, [displayedRows.length, focusedIndex, sourceTab]);
 
-  // auto-scroll al amigo enfocado
-  useEffect(() => {
-    if (!isOpen) return;
-    const rowH = 64; // altura aprox fila + separador
-    scrollRef.current?.scrollTo({ y: focusedIndex * rowH, animated: true });
-  }, [focusedIndex, isOpen]);
-
   // teclado / mando cuando está abierto
   useEffect(() => {
-    if (!isOpen || Platform.OS !== 'web') return;
+    if (!isOpen || wps5ProfileUsername || Platform.OS !== 'web') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
         e.preventDefault(); e.stopPropagation();
@@ -243,7 +196,7 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
         onClose();
       } else if (e.key === 'ArrowDown') {
         e.preventDefault(); e.stopPropagation();
-        setFocusedIndex((prev) => Math.min(prev + 1, Math.max(0, filteredFriends.length - 1)));
+        setFocusedIndex((prev) => Math.min(prev + 1, Math.max(0, displayedRows.length - 1)));
         soundService.playNavigation();
       } else if (e.key === 'ArrowUp') {
         e.preventDefault(); e.stopPropagation();
@@ -260,7 +213,7 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, displayedRows, focusedIndex, searchQuery, onClose]);
+  }, [isOpen, wps5ProfileUsername, displayedRows, focusedIndex, searchQuery, onClose]);
 
   const openWps5Profile = (username: string) => {
     soundService.playActivation?.();
@@ -314,30 +267,10 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
     if (!ok) toastService.show('No se pudo abrir Steam.', { source: 'steam' });
   };
 
-  if (!shouldRender) return null;
-
   return (
-    <View style={[StyleSheet.absoluteFill, { zIndex: 50 }]} pointerEvents={isOpen ? 'auto' : 'none'}>
-      {/* Backdrop oscurecido tal cual diseño – cubre todo */}
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.78)' }, backdropStyle]} />
-      {/* Click en backdrop para cerrar */}
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-
-      {/* Card centrada */}
-      <View style={styles.centerWrap} pointerEvents="box-none">
-        <Animated.View
-          style={[
-            styles.card,
-            {
-              width: EXPANDED_W,
-              height: EXPANDED_H,
-              // sombra
-              // @ts-ignore web shadow
-              boxShadow: '0 24px 60px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.06)',
-            },
-            cardAnimStyle,
-          ]}
-        >
+    <>
+      <ControlPanel open={isOpen} onClose={onClose} index={3}>
+        <View style={styles.card}>
           {/* Sidebar izquierda – diseño: 64px oscuro con 2 iconos */}
           <View style={[styles.sidebar, { width: SIDEBAR_W }]}>
             <TouchableOpacity
@@ -505,14 +438,7 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
                           )}
                           <Ionicons name="chevron-forward" size={14} color={isFocused ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.22)'} />
                           {isFocused && (
-                            <SpinningborderDiscover
-                              {...({
-                                width: '100%',
-                                height: '100%',
-                                borderRadius: 12,
-                                id: `wps5-${idx}`,
-                              } as any)}
-                            />
+                            <PanelFocus direction={direction} />
                           )}
                         </TouchableOpacity>
                       );
@@ -539,7 +465,6 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
                 </View>
               ) : (
                 <ScrollView
-                  ref={scrollRef}
                   style={{ flex: 1 }}
                   contentContainerStyle={{ paddingBottom: 8 }}
                   showsVerticalScrollIndicator={false}
@@ -591,14 +516,7 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
                         )}
                         <Ionicons name="chevron-forward" size={14} color={isFocused ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.22)'} />
                         {isFocused && (
-                          <SpinningborderDiscover
-                            {...({
-                              width: '100%',
-                              height: '100%',
-                              borderRadius: 12,
-                              id: `friends-${idx}`,
-                            } as any)}
-                          />
+                          <PanelFocus direction={direction} />
                         )}
                       </TouchableOpacity>
                     );
@@ -646,51 +564,21 @@ export default function FriendsExpandedCard({ isOpen, onClose }: FriendsExpanded
               )}
             </View>
           </View>
-        </Animated.View>
-      </View>
-
-      {/* overlay gradient sutil dentro de card como otras cards (opcional) */}
-      {Platform.OS === 'web' && (
-        // @ts-ignore div web
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            pointerEvents: 'none',
-            background: 'radial-gradient(600px 400px at 70% 20%, rgba(255,255,255,0.04), transparent 60%)',
-            zIndex: 1,
-          }}
-        />
-      )}
+        </View>
+      </ControlPanel>
       {/* Perfil online WPS5 del amigo seleccionado */}
-      {wps5ProfileUsername && (
+      {isOpen && wps5ProfileUsername && (
         <OnlineUserFullProfile
           username={wps5ProfileUsername}
           onClose={() => setWps5ProfileUsername(null)}
         />
       )}
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  centerWrap: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingBottom: 72, // deja espacio para FloatingSystemNav pill abajo
-    paddingHorizontal: 16,
-  },
-  card: {
-    flexDirection: 'row',
-    backgroundColor: '#222227',
-    borderRadius: 14,
-    overflow: 'hidden',
-    //borderWidth: 1,
-    //borderColor: 'rgba(255,255,255,0.06)',
-    // @ts-ignore
-    elevation: 20,
-  },
+  card: { flexDirection: 'row', height: 714 },
   sidebar: {
     backgroundColor: '#0f0f1296',
     alignItems: 'center',
@@ -725,24 +613,12 @@ const styles = StyleSheet.create({
   },
   main: {
     flex: 1,
-    backgroundColor: '#252529',
-    paddingTop: 18,
+    paddingTop: 0,
     paddingHorizontal: 18,
     paddingBottom: 10,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  headerTitle: {
-    color: '#fff',
-    fontSize: 17,
-    fontFamily: 'SSTLight',
-    //fontWeight: '600',
-    letterSpacing: 0.2,
-  },
+  header: { ...panelHeader, paddingHorizontal: 0 },
+  headerTitle: panelTitle,
   headerClose: {
     width: 28,
     height: 28,
@@ -857,23 +733,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: 'SSTBold',
   },
-  friendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    borderBottomWidth: 1.5,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
-    gap: 12,
-    borderRadius: 0,
-    marginBottom: 2,
-  },
-  friendRowFocused: {
-    //backgroundColor: 'rgba(255,255,255,0.08)',
-    //borderBottomColor: 'transparent',
-    // @ts-ignore web
-    //boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.1)',
-  },
+  friendRow: { ...panelRow, paddingHorizontal: 14, gap: 16 },
+  friendRowFocused: { backgroundColor: '#ffffff0b' },
   avatarWrap: {
     width: 40,
     height: 40,
@@ -904,17 +765,17 @@ const styles = StyleSheet.create({
   },
   friendName: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 22,
     fontFamily: 'SSTLight',
-    lineHeight: 16,
+    lineHeight: 28,
   },
   friendNameOffline: {
     color: 'rgba(255, 255, 255, 0.91)',
   },
   friendStatus: {
-    fontSize: 13,
+    fontSize: 17,
     fontFamily: 'SSTRg',
-    lineHeight: 16,
+    lineHeight: 22,
   },
   friendStatusOnline: {
     color: '#8ef0a0',

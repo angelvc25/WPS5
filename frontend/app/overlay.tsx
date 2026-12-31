@@ -94,11 +94,6 @@ export default function OverlayScreen() {
         watchAchievementsEnabled: true,
     });
 
-    // Ancla para posicionar NotificationsExpandedCard justo encima del icono
-    // de campana (mismo patrón que FloatingSystemNav.tsx).
-    const notificationsBtnRef = useRef<any>(null);
-    const [notificationsAnchor, setNotificationsAnchor] = useState({ top: 0, left: 0 });
-
     useGamepadInput({
         onInputModeChange: () => { },
         onGamepadChange: () => { },
@@ -205,16 +200,6 @@ export default function OverlayScreen() {
         soundService.playBack?.();
         setIsDownloadsOpen(false);
     }, []);
-
-    // Mide la posición del botón de notificaciones (campana) para anclar su
-    // card justo encima, igual que en FloatingSystemNav.tsx.
-    useEffect(() => {
-        if (isNotificationsOpen) {
-            notificationsBtnRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
-                setNotificationsAnchor({ top: y, left: x + width / 2 });
-            });
-        }
-    }, [isNotificationsOpen]);
 
     // Activa (o alterna) la card expandida correspondiente al índice de nav
     // dado, cerrando cualquier otra card abierta — mismo comportamiento que
@@ -507,8 +492,6 @@ export default function OverlayScreen() {
             <NotificationsExpandedCard
                 isOpen={isNotificationsOpen}
                 onClose={handleCloseNotifications}
-                anchorLeft={notificationsAnchor.left}
-                anchorTop={notificationsAnchor.top}
             />
             <AccessoryStatus open={accessoriesOpen} onClose={() => setAccessoriesOpen(false)} />
             <SoundExpandedCard isOpen={isSoundOpen} onClose={() => setIsSoundOpen(false)} />
@@ -643,16 +626,15 @@ export default function OverlayScreen() {
                         const navIdx = i + 2; // home=0, game=1, rest start at 2
                         const isFocused = !cardsFocused && focusedNavIndex === navIdx;
                         // Muestra el anillo de foco también si la card correspondiente está abierta
-                        const isActive = isFocused
-                            || (navIdx === 2 && isNotificationsOpen)
+                        const isPanelOpen = (navIdx === 2 && isNotificationsOpen)
                             || (navIdx === 3 && isFriendsOpen)
                             || (navIdx === 4 && isMusicOpen)
                             || (navIdx === 5 && isDownloadsOpen)
-                            || (navIdx === 6 && isSoundOpen);
+                            || (navIdx === 6 && isSoundOpen)
+                            || (navIdx === 8 && accessoriesOpen);
                         return (
                             <TouchableOpacity
                                 key={i}
-                                ref={navIdx === 2 ? notificationsBtnRef : undefined}
                                 activeOpacity={0.7}
                                 style={[styles.iconButton, bar.button]}
                                 onPress={() => {
@@ -663,9 +645,9 @@ export default function OverlayScreen() {
                                     }
                                 }}
                             >
-                                {((navIdx === 6 && isSoundOpen) || (navIdx === 8 && accessoriesOpen)) ? (
+                                {isPanelOpen ? (
                                     <OpenPanelIcon icon={item.icon} />
-                                ) : isActive ? (
+                                ) : isFocused ? (
                                     <RadarFocusWrapper id={`overlay-nav-${navIdx}`} isFocused size={58} innerSize={0}>
                                         <Ionicons
                                             name={item.icon}

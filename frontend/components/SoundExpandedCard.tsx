@@ -1,4 +1,4 @@
-import { ControlPanel, panelRow } from './ControlPanel';
+import { ControlPanel, panelRow, panelHeader, panelTitle } from './ControlPanel';
 import { Sweep, useTravel, type Direction } from './FocusMotion';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
@@ -604,7 +604,7 @@ export default function SoundExpandedCard({
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, height: 68 },
+  header: panelHeader,
   pickerHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -620,7 +620,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
   },
-  headerTitle: { fontSize: 24, fontFamily: 'SSTLight', color: '#d7d9df', flexShrink: 1 },
+  headerTitle: panelTitle,
   headerCloseBtn: {
     width: 28,
     height: 28,

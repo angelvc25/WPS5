@@ -835,7 +835,7 @@ export default function ConsoleHome() {
     deleteConfirmItem,
     selectedMediaIndex,
     isSystemNavCardExpanded,
-    quickPanelOpen: accessoriesOpen || isSoundCardOpen,
+    quickPanelOpen: accessoriesOpen || isSoundCardOpen || isDownloadsCardOpen || isMusicCardOpen,
     isFriendsCardOpen,
     isNotificationsCardOpen,
     isUserModalVisible,

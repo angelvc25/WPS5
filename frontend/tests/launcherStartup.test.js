@@ -536,13 +536,67 @@ test('Control center panels stay centered over their slots at different resoluti
   for (const [w, h] of [[1280, 720], [1920, 1080], [3440, 1440], [3840, 2160]]) {
     const m = controlMetrics(w, h);
     const step = (m.button.width + 2 * m.button.marginHorizontal) * m.bar.transform[0].scale;
-    for (const [index, width] of [[6, 700], [8, 576]]) {
+    for (const [index, width] of [[2, 700], [3, 700], [4, 580], [5, 700], [6, 700], [8, 576]]) {
       const panel = m.panel(index, width);
       const center = panel.left + width / 2;
       assert.ok(Math.abs(center - (w / 2 + (index - 5) * step)) < .01);
-      assert.ok(center + width * m.scale / 2 < w);
+      const visibleWidth = (index === 4 ? 700 : width) * m.scale;
+      assert.ok(center + visibleWidth / 2 < w && center - visibleWidth / 2 > 0);
+      assert.ok(panel.bottom + 800 * m.scale < h);
       assert.ok(panel.bottom > m.bottom + m.bar.height / 2 + step / 2);
     }
+  }
+});
+
+test('Notifications, Friends and Downloads share Sound panel styling and motion', () => {
+  const { JSDOM } = require('jsdom');
+  const native = { ...require('react-native-web'), useWindowDimensions: () => ({ width: 1920, height: 1080 }) };
+  const mocks = {
+    'react-native': native, '@expo/vector-icons': { Ionicons: () => null },
+    './PSIcon': () => null, '@/constants/psIcons': { PSIcons: {} },
+    'expo-image': { Image: () => null },
+    '@/contexts/UserContext': { useUser: () => ({ activeUser: null }) },
+    '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
+    '@/services/toastService': { toastService: { getHistory: () => [] } },
+    '@/hooks/useEpicInstalls': { useEpicInstalls: () => ({ downloads: [] }) },
+    '@/hooks/useSteamDownloads': { useSteamDownloads: () => ({ downloads: [], completedDownloads: [] }) },
+  };
+  mocks['./FocusMotion'] = load('../components/FocusMotion.tsx', mocks);
+  mocks['./ControlPanel'] = load('../components/ControlPanel.tsx', mocks);
+  for (const [name, index] of [['Notifications', 2], ['Friends', 3], ['Downloads', 5]]) {
+    const Card = load('../components/' + name + 'ExpandedCard.tsx', mocks).default;
+    const render = isOpen => renderToStaticMarkup(React.createElement(Card, { isOpen, onClose() {}, notifications: [] }));
+    const doc = new JSDOM(render(true)).window.document;
+    const panel = doc.querySelector('[role=dialog]');
+    assert.equal(panel.style.width, '700px');
+    assert.equal(panel.style.left, (610 + (index - 5) * 88) + 'px');
+    assert.match(panel.firstChild.style.animation, /controlRise 300ms.*controlFade 250ms/);
+    assert.doesNotMatch(render(false), /role="dialog"/);
+  }
+});
+
+test('Music scales its original 580 by 660 layout as a unit', () => {
+  const { JSDOM } = require('jsdom');
+  const native = require('react-native-web');
+  const { controlMetrics } = load('../components/ControlPanel.tsx');
+  for (const width of [1280, 1920, 3840]) {
+    const metrics = controlMetrics(width, width * 9 / 16);
+    const Music = load('../components/MusicExpandedCard.tsx', {
+      'react-native': native,
+      'react-native-reanimated': { View: native.View, useSharedValue: value => ({ value }), useAnimatedStyle: fn => fn() },
+      './ControlPanel': { useControlBar: () => metrics },
+      '@expo/vector-icons': { Ionicons: () => null },
+      './PSIcon': () => null, '@/constants/psIcons': { PSIcons: {} },
+      '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
+      '@/hooks/useSystemMedia': { useSystemMedia: () => ({ nowPlaying: null }) },
+      '@/services/musicHistoryService': { musicHistoryService: { getHistory: () => [] } },
+      '@/services/systemMediaService': { getAppIconName: () => ({}) },
+    }).default;
+    const html = renderToStaticMarkup(React.createElement(Music, { isOpen: true, onClose() {} }));
+    const card = new JSDOM(html).window.document.querySelector('[style*="height:660px"]');
+    assert.equal(card.style.width, '580px');
+    assert.equal(card.parentElement.style.transform, 'scale(' + metrics.scale * 700 / 580 + ')');
+    assert.match(html, /musicExpanded.recentlyPlayed/);
   }
 });
 

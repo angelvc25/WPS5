@@ -103,10 +103,6 @@ export default function FloatingSystemNav({
   const bar = useControlBar();
   const [isRendered, setIsRendered] = useState(isFocused);
 
-  const notificationsBtnRef = useRef<any>(null);
-  const [notificationsAnchor, setNotificationsAnchor] = useState({ top: 0, left: 0 });
-
-
   const powerBtnRef = useRef<any>(null);
   const [powerAnchor, setPowerAnchor] = useState({ top: 0, left: 0 });
 
@@ -178,15 +174,6 @@ export default function FloatingSystemNav({
   }, [isFocused]);
 
   useEffect(() => {
-    if (isNotificationsOpen) {
-      notificationsBtnRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
-        setNotificationsAnchor({ top: y, left: x + width / 2 });
-      });
-    }
-  }, [isNotificationsOpen]);
-
-
-  useEffect(() => {
     if (isPowerOpen) {
       powerBtnRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
         setPowerAnchor({ top: y, left: x + width / 2 });
@@ -195,63 +182,7 @@ export default function FloatingSystemNav({
   }, [isPowerOpen]);
 
   const handlePressItem = (index: number) => {
-    if (index === 2) {
-      if (isFriendsOpen) setIsFriendsOpen(false);
-      if (isMusicOpen) setIsMusicOpen(false);
-      if (isDownloadsOpen) setIsDownloadsOpen(false);
-      if (isSoundOpen) setIsSoundOpen(false);
-      if (isPowerOpen) setIsPowerOpen(false);
-      if (!isNotificationsOpen) {
-        setIsNotificationsOpen(true);
-        soundService.playActivation?.();
-      } else {
-        soundService.playNavigation();
-      }
-      return;
-    }
-    if (index === 3) {
-      if (isNotificationsOpen) setIsNotificationsOpen(false);
-      if (isMusicOpen) setIsMusicOpen(false);
-      if (isDownloadsOpen) setIsDownloadsOpen(false);
-      if (isSoundOpen) setIsSoundOpen(false);
-      if (isPowerOpen) setIsPowerOpen(false);
-      if (!isFriendsOpen) {
-        setIsFriendsOpen(true);
-        soundService.playActivation?.();
-      } else {
-        soundService.playNavigation();
-      }
-      return;
-    }
-    if (index === 4) {
-      if (isNotificationsOpen) setIsNotificationsOpen(false);
-      if (isFriendsOpen) setIsFriendsOpen(false);
-      if (isDownloadsOpen) setIsDownloadsOpen(false);
-      if (isSoundOpen) setIsSoundOpen(false);
-      if (isPowerOpen) setIsPowerOpen(false);
-      if (!isMusicOpen) {
-        setIsMusicOpen(true);
-        soundService.playActivation?.();
-      } else {
-        soundService.playNavigation();
-      }
-      return;
-    }
-    if (index === 5) {
-      if (isNotificationsOpen) setIsNotificationsOpen(false);
-      if (isFriendsOpen) setIsFriendsOpen(false);
-      if (isMusicOpen) setIsMusicOpen(false);
-      if (isSoundOpen) setIsSoundOpen(false);
-      if (isPowerOpen) setIsPowerOpen(false);
-      if (!isDownloadsOpen) {
-        setIsDownloadsOpen(true);
-        soundService.playActivation?.();
-      } else {
-        soundService.playNavigation();
-      }
-      return;
-    }
-    if (index === 6 || index === 8) {
+    if ([2, 3, 4, 5, 6, 8].includes(index)) {
       onPressItem(index);
       return;
     }
@@ -363,8 +294,6 @@ export default function FloatingSystemNav({
       <NotificationsExpandedCard
         isOpen={isNotificationsOpen}
         onClose={handleCloseNotifications}
-        anchorLeft={notificationsAnchor.left}
-        anchorTop={notificationsAnchor.top}
       />
       <MusicExpandedCard isOpen={isMusicOpen} onClose={handleCloseMusic} />
       <DownloadsExpandedCard isOpen={isDownloadsOpen} onClose={handleCloseDownloads} />
@@ -408,16 +337,17 @@ export default function FloatingSystemNav({
             const isDownloadsActive = isDownloadsOpen && index === 5;
             const isSoundActive = isSoundOpen && index === 6;
             const isPowerActive = isPowerOpen && index === 10;
-            const showActiveRing = isActive || isFriendsActive || isNotificationsActive || isMusicActive || isDownloadsActive || isSoundActive || isPowerActive;
+            const panelOpen = isSoundActive || isNotificationsActive || isFriendsActive || isDownloadsActive || isMusicActive || (index === 8 && accessoriesOpen);
+            const showActiveRing = isActive || isPowerActive;
             return (
               <TouchableOpacity
                 key={index}
-                ref={index === 2 ? notificationsBtnRef : index === 10 ? powerBtnRef : undefined}
+                ref={index === 10 ? powerBtnRef : undefined}
                 activeOpacity={0.7}
                 onPress={() => handlePressItem(index)}
                 style={[styles.iconButton, bar.button]}
               >
-                {(isSoundActive || (index === 8 && accessoriesOpen)) ? (
+                {panelOpen ? (
                   <OpenPanelIcon icon={item.icon} />
                 ) : showActiveRing ? (
                   <RadarFocusWrapper id={`sys-nav-${index}`} isFocused={showActiveRing} size={58} innerSize={0}>
@@ -444,7 +374,7 @@ export default function FloatingSystemNav({
                     />
                   </View>
                 )}
-                {isActive && !isSoundOpen && !accessoriesOpen && (
+                {isActive && !panelOpen && (
                   <View style={styles.tooltip}>
                     <Text style={styles.tooltipText}>{t(item.labelKey)}</Text>
                   </View>

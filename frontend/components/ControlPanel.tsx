@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Sweep, type Direction } from './FocusMotion';
 import { useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -39,8 +40,25 @@ export const panelRow = {
   transition: 'background-color 180ms ease',
 } as const;
 
+export const panelHeader = {
+  flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+  paddingHorizontal: 20, height: 68,
+} as const;
+export const panelTitle = { fontSize: 24, fontFamily: 'SSTLight', color: '#d7d9df', flexShrink: 1 };
+
+// Rows can wrap or grow when an invitation or a progress bar is present.
+export function PanelFocus({ direction }: { direction: Direction }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, []);
+  return <div ref={ref} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 10 }}>
+    <Sweep direction={direction} outline />
+  </div>;
+}
+
 export function ControlPanel({ open, onClose, index, children }: {
-  open: boolean; onClose: () => void; index: 6 | 8; children: React.ReactNode;
+  open: boolean; onClose: () => void; index: 2 | 3 | 5 | 6 | 8; children: React.ReactNode;
 }) {
   const metrics = useControlBar();
   const [visible, setVisible] = useState(open);
@@ -62,9 +80,10 @@ export function ControlPanel({ open, onClose, index, children }: {
     <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'linear-gradient(#0008 75%, #0007 85%, transparent 94%)',
       animation: open ? 'controlFade 250ms both' : 'controlDimOut 180ms both' }} />
     <div role="dialog" aria-modal="true" style={{ position: 'absolute',
-      ...metrics.panel(index, index === 6 ? 700 : 576),
+      ...metrics.panel(index, index === 8 ? 576 : 700),
       transformOrigin: 'center bottom', transform: 'scale(' + metrics.scale + ')' }}>
       <div style={{ padding: '6px 3px 16px', borderRadius: 12, overflow: 'hidden',
+        display: 'flex', flexDirection: 'column', maxHeight: 790,
         background: 'radial-gradient(ellipse at bottom left,#222528,#14171e)',
         boxShadow: '0 16px 44px #0006',
         animation: open
