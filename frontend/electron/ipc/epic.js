@@ -224,7 +224,7 @@ function registerEpicIpc(ctx) {
   });
 
   ipcMain.handle('get-epic-install-progress', () => {
-    return getEpicInstallTrackers();
+    return getEpicInstallTrackers(epicLocalService, ctx.state?.mainWindow);
   });
 }
 

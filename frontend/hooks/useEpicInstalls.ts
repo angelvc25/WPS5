@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Platform } from 'react-native';
 
 export interface EpicInstallItem {
   appName: string;
   title: string;
   percent: number;
+  estimated?: boolean;
   isComplete: boolean;
   installSize: number;
   bytesDownloaded: number;
@@ -21,77 +22,37 @@ const hasElectronAPI = (): boolean =>
 export function useEpicInstalls() {
   const [downloadsByAppName, setDownloadsByAppName] = useState<Map<string, EpicInstallItem>>(new Map());
   const [completedInstalls, setCompletedInstalls] = useState<EpicInstallCompletion[]>([]);
-  const mountedRef = useRef(true);
-
-  // Seed from main process on mount
   useEffect(() => {
-    mountedRef.current = true;
     if (!hasElectronAPI()) return;
-
-    (window as any).electronAPI
-      .getEpicInstallProgress()
-      .then((result: Record<string, EpicInstallItem> | null) => {
-        if (!mountedRef.current) return;
-        if (!result || typeof result !== 'object') return;
-        const entries = Object.values(result) as EpicInstallItem[];
-        if (entries.length === 0) return;
-        setDownloadsByAppName((prev) => {
-          const next = new Map(prev);
-          entries.forEach((item) => next.set(item.appName, item));
-          return next;
+    const api = (window as any).electronAPI;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const data: Record<string, EpicInstallItem> = await api.getEpicInstallProgress();
+        if (!live || !data) return;
+        const entries = Object.values(data);
+        setDownloadsByAppName(prev => {
+          if (prev.size === entries.length && entries.every(item => {
+            const old = prev.get(item.appName);
+            return old && old.percent === item.percent && old.estimated === item.estimated &&
+              old.bytesDownloaded === item.bytesDownloaded && old.installSize === item.installSize && old.title === item.title;
+          })) return prev;
+          return new Map(entries.map(item => [item.appName, item]));
         });
-      })
-      .catch(() => { /* noop — no hay installs activas */ });
-
+      } catch { /* Retry after a transient read error. */ }
+      finally { if (live) timer = setTimeout(refresh, 3000); }
+    }
+    void refresh();
+    const unsubscribe = api.onEpicInstallCompleted((item: EpicInstallCompletion) => {
+      if (live) setCompletedInstalls(prev => [...prev.filter(p => p.appName !== item.appName), item]);
+    });
     return () => {
-      mountedRef.current = false;
+      live = false;
+      clearTimeout(timer);
+      unsubscribe?.();
     };
   }, []);
-
-  const handleProgress = useCallback((data: EpicInstallItem) => {
-    if (!mountedRef.current) return;
-    setDownloadsByAppName((prev) => {
-      const next = new Map(prev);
-      if (data.isComplete) {
-        // Mantener 3 s y luego eliminar
-        setTimeout(() => {
-          setDownloadsByAppName((m) => {
-            const updated = new Map(m);
-            updated.delete(data.appName);
-            return updated;
-          });
-        }, 3000);
-        next.set(data.appName, data);
-      } else {
-        next.set(data.appName, data);
-      }
-      return next;
-    });
-  }, []);
-
-  const handleCompleted = useCallback((data: { appName: string }) => {
-    if (!mountedRef.current) return;
-    // Buscar el título en el estado actual
-    setDownloadsByAppName((prev) => {
-      const item = prev.get(data.appName);
-      if (item) {
-        setCompletedInstalls((c) => [...c, { appName: data.appName, title: item.title }]);
-      }
-      return prev;
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!hasElectronAPI()) return;
-
-    const removeProgress = (window as any).electronAPI.onEpicInstallProgress(handleProgress);
-    const removeCompleted = (window as any).electronAPI.onEpicInstallCompleted(handleCompleted);
-
-    return () => {
-      if (typeof removeProgress === 'function') removeProgress();
-      if (typeof removeCompleted === 'function') removeCompleted();
-    };
-  }, [handleProgress, handleCompleted]);
 
   const downloads: EpicInstallItem[] = Array.from(downloadsByAppName.values());
 

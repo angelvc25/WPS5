@@ -63,9 +63,23 @@ function createGameFocus({ spawn, executable, onPauseFailed }) {
 
   function focus(win, overlay, info) {
     const id = transition(overlay ? 'overlay' : 'home', info);
-    const attempt = () => {
+    let acquired = false;
+    const attempt = (allowFallback = false) => {
       if (revision !== id || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return;
       if (!win.isFocused()) {
+        if (overlay && acquired) return;
+        // Windows may deny activation by a background process. Only if
+        // normal focus has failed and the game still owns the foreground,
+        // minimize that game. The usual dismiss path restores it.
+        if (overlay && info && allowFallback) {
+          pending = run('yield', info);
+          const helper = pending;
+          helper?.once('close', () => {
+            if (pending !== helper) return;
+            pending = null;
+            if (revision === id) attempt();
+          });
+        }
         if (process.platform === 'win32' && !win.isAlwaysOnTop()) {
           win.setAlwaysOnTop(true, 'screen-saver');
           win.moveTop();
@@ -73,10 +87,11 @@ function createGameFocus({ spawn, executable, onPauseFailed }) {
         }
         win.focus();
       }
+      if (win.isFocused()) acquired = true;
       if (!win.webContents.isFocused()) win.webContents.focus();
     };
     attempt();
-    for (const ms of [80, 220, 500]) setTimeout(attempt, ms);
+    for (const ms of [80, 220, 500]) setTimeout(() => attempt(ms === 220), ms);
   }
 
   return { focus, transition, hold, release };

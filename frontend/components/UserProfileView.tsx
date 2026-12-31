@@ -24,6 +24,7 @@ import {
   type TrophyGameSummary,
 } from '../services/onlineTrophiesService';
 import { fetchOnlineFriends } from '../services/onlineFriendsService';
+import { MonthlyRecap } from './MonthlyRecap';
 import { formatPlaytime } from '../services/playtimeService';
 import { fetchSteamGridAssets } from '../services/steamGridService';
 import type { SteamGridAsset } from '../services/steamGridService';
@@ -59,7 +60,7 @@ type ProfileTab = (typeof PROFILE_TABS)[number];
 // Las verticales (gamesList, about) se recorren con ↑/↓ item por item; la
 // horizontal ('cards': las 4 tarjetas del Overview) se recorre con ←/→ y ↑/↓
 // cambia de sección. Dentro de la tarjeta de "recientes" ↑/↓ recorre sus juegos.
-type ProfileSectionId = 'cards' | 'gamesList' | 'about' | 'friends';
+type ProfileSectionId = 'month' | 'cards' | 'gamesList' | 'about' | 'friends';
 type ProfileSection = { id: ProfileSectionId; count: number; horizontal?: boolean };
 
 // Gris base del perfil: el banner se funde hacia este color.
@@ -484,6 +485,8 @@ export default function UserProfileView({
   // e item dentro de esa sección (fila en listas verticales, columna en la
   // biblioteca horizontal).
   const [profileSectionIndex, setProfileSectionIndex] = useState(0);
+  const [showSessions, setShowSessions] = useState(false);
+  const [monthOffset, setMonthOffset] = useState(0);
   const [profileItemIndex, setProfileItemIndex] = useState(0);
   // Juego enfocado dentro de la tarjeta "recientes" (lista vertical de 3).
   const [profileRecentIndex, setProfileRecentIndex] = useState(0);
@@ -568,9 +571,10 @@ export default function UserProfileView({
     // "Acerca de" va arriba de las tarjetas, así que es la primera sección.
     const list: ProfileSection[] = [];
     if (activeUser?.about) list.push({ id: 'about', count: 1 });
+    if (activeUser?.id) list.push({ id: 'month', count: 1 });
     list.push({ id: 'cards', count: PROFILE_CARD_COUNT, horizontal: true });
     return list;
-  }, [profileActiveTab, profileLibraryGames, activeUser?.about, friendsGrid.count]);
+  }, [profileActiveTab, profileLibraryGames, activeUser?.about, activeUser?.id, friendsGrid.count]);
 
   // Refs de cada item enfocable ("seccion:indice") y del ScrollView de la
   // página, para seguir el foco lógico con scroll automático.
@@ -702,12 +706,6 @@ export default function UserProfileView({
       return;
     }
     if (!focusedProfileSectionId) return;
-    if (focusedProfileSectionId === 'cards' && !activeUser?.about) {
-      // Sin "Acerca de" la fila de tarjetas cabe en pantalla: se queda mostrando el banner.
-      // Con "Acerca de" arriba las tarjetas bajan, así que se centra la tarjeta enfocada.
-      profileScrollRef.current?.scrollTo({ y: 0, animated: true });
-      return;
-    }
 
     let cancelled = false;
     (async () => {
@@ -1246,6 +1244,13 @@ export default function UserProfileView({
         // Al entrar a una sección desde arriba se empieza por su primer item;
         // desde abajo, por el último (el más cercano a donde veníamos) salvo
         // que sea horizontal, que siempre arranca en el primero.
+        if (section.id === 'month' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          stop();
+          const step = e.key === 'ArrowLeft' ? 1 : -1;
+          setMonthOffset(value => Math.min(11, Math.max(0, value + step)));
+          soundService.playNavigation();
+          return;
+        }
         const itemOnEnter = (target: ProfileSection, from: 'above' | 'below') =>
           target.horizontal || from === 'above' ? 0 : target.count - 1;
 
@@ -1302,7 +1307,10 @@ export default function UserProfileView({
           }
         } else if (e.key === 'Enter') {
           stop();
-          if (section.id === 'cards') {
+          if (section.id === 'month') {
+            setShowSessions(value => !value);
+            soundService.playActivation?.();
+          } else if (section.id === 'cards') {
             if (profileItemIndex === PROFILE_CARD_RECENT) {
               // Lanza el juego enfocado dentro de la tarjeta de recientes.
               const recent =
@@ -1691,6 +1699,14 @@ export default function UserProfileView({
                     </View>
                   </View>
 
+                  {activeUser?.id && (
+                    <View ref={setItemRef('month', 0)} style={[{ borderWidth: 2, borderColor: 'transparent', borderRadius: s(16) }, isFocused('month', 0) && styles.profileItemFocused]}>
+                      <MonthlyRecap showSessions={showSessions} showTrophies={activeUser.settings?.sessionRecap?.trophies !== false}
+                        toggleSessions={() => { focusItem('month', 0); setShowSessions(value => !value); }}
+                        key={activeUser.id} profile={activeUser.id} s={s} offset={monthOffset}
+                        setOffset={value => { focusItem('month', 0); setMonthOffset(value); }} />
+                    </View>
+                  )}
                   {/* 4 tarjetas: trofeos · recientes · biblioteca · amigos */}
                   <View style={styles.profileCardsRow}>
                     {/* 1) Trofeos (recuento real) */}

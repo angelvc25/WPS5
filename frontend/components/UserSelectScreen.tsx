@@ -47,6 +47,7 @@ export interface UserThemeSettings {
 }
 
 export interface UserSettings {
+  sessionRecap?: import('../services/sessionRecap').RecapSettings;
   theme?: UserThemeSettings;
   autoPlayVideo?: boolean;
   syncPreferences?: SyncPreferences;

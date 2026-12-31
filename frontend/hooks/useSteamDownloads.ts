@@ -14,6 +14,8 @@ export interface SteamDownloadItem {
   paused: boolean;
   percent: number;
   downloadSpeed: number;
+  staging?: boolean;
+  estimated?: boolean;
 }
 
 // Apps de Steam que nunca deben mostrarse como descarga.
@@ -27,9 +29,7 @@ export interface DownloadCompletion {
   name: string;
 }
 
-// Compara dos listas de descargas por valor (no por referencia): el contenido
-// que pinta la UI es appId + estado + porcentaje redondeado. La velocidad
-// cruda (downloadSpeed) fluctúa en cada poll y no debe invalidar el estado.
+// Quantize progress and speed to avoid repainting Home for tiny changes.
 function areDownloadListsEqual(a: SteamDownloadItem[], b: SteamDownloadItem[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
@@ -41,6 +41,8 @@ function areDownloadListsEqual(a: SteamDownloadItem[], b: SteamDownloadItem[]): 
       x.downloading !== y.downloading ||
       x.validating !== y.validating ||
       x.paused !== y.paused ||
+      x.staging !== y.staging || x.estimated !== y.estimated ||
+      Math.round(x.downloadSpeed / 100000) !== Math.round(y.downloadSpeed / 100000) ||
       Math.round(x.percent) !== Math.round(y.percent)
     ) {
       return false;
@@ -94,7 +96,14 @@ export function useSteamDownloads(pollIntervalMs: number = 2000) {
         }
 
         if (completions.length > 0) {
-          setCompletedDownloads((prev) => [...prev, ...completions]);
+          // Losing a manifest (cancel, partial write) isn't proof of completion.
+          (window as any).electronAPI.getSteamInstalledApps().then(({ appIds: ids }: { appIds: string[] }) => {
+            if (!mountedRef.current || !Array.isArray(ids)) return;
+            const installed = new Set(ids.map(String));
+            const confirmed = completions.filter(c => installed.has(c.appId) && !prevDownloadsRef.current.has(c.appId));
+            if (confirmed.length) setCompletedDownloads(prev => [...prev, ...confirmed]);
+          }).catch(() => {});
+
         }
 
         prevDownloadsRef.current = new Map(list.map((d) => [d.appId, d]));
@@ -104,7 +113,6 @@ export function useSteamDownloads(pollIntervalMs: number = 2000) {
       });
   }, []);
 
-  // resto del hook igual...
 
   const dismissCompletion = useCallback((appId: string): void => {
     setCompletedDownloads((prev) => prev.filter((c) => c.appId !== appId));
@@ -119,7 +127,8 @@ export function useSteamDownloads(pollIntervalMs: number = 2000) {
 
     if (hasIpc) {
       removeListener = (window as any).electronAPI.onSteamDownloadUpdated(fetchDownloads);
-    } else {
+    }
+    if (!hasIpc || window.location.pathname.includes('overlay')) {
       intervalRef.current = setInterval(fetchDownloads, pollIntervalMs);
     }
 

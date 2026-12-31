@@ -12,6 +12,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Animated, {
+  FadeIn,
   useSharedValue,
   useAnimatedStyle,
   withTiming,
@@ -29,6 +30,9 @@ import SpinningBorder from './Spinningborder';
 import SpinningBorderNoticias from './SpinningborderNoticias';
 import SpinningborderDiscover from './SpinningborderDiscover';
 import { fetchSteamNewsByName, formatSteamDate, SteamNewsItem } from '../services/steamNewsService';
+import type { Recap } from '@/services/sessionRecap';
+import { formatPlaytime } from '@/services/playtimeService';
+import { monthlyActivity, readSessions } from '@/services/monthlyActivity';
 import { useUser } from '../contexts/UserContext';
 import { openWebLink } from '@/services/linkService';
 import { useSystemMedia } from '@/hooks/useSystemMedia';
@@ -56,7 +60,8 @@ interface CardData {
   icon: keyof typeof Ionicons.glyphMap;
   imageUri?: string;
   bgColor?: string;
-  type: 'news' | 'capture' | 'discover' | 'addGame' | 'nowPlaying';
+  recap?: Recap;
+  type: 'session' | 'news' | 'capture' | 'discover' | 'addGame' | 'nowPlaying';
   mediaSession?: SystemMediaSession;
 }
 
@@ -91,6 +96,7 @@ const MOCK_CARDS: CardData[] = [
 ];
 
 interface ControlCenterCardsProps {
+  sessionCard?: Recap;
   isFocusedLayer: boolean;
   focusedIndex: number;
   onPressCard: (index: number) => void;
@@ -516,7 +522,10 @@ function AnimatedCard({
         style={[styles.card, { width: '100%', height: '100%' }]}
       >
         <View style={styles.cardClip}>
-          {card.type === 'nowPlaying' && card.mediaSession ? (
+          {card.type === 'session' && card.recap ? (
+            <SessionCardBody session={card.recap} expanded={expanded} onClose={onCloseExpanded}
+              trophies={activeUser?.settings?.sessionRecap?.trophies !== false} />
+          ) : card.type === 'nowPlaying' && card.mediaSession ? (
             <NowPlayingCardBody
               session={card.mediaSession}
               isExpanded={isExpanded}
@@ -1666,8 +1675,76 @@ function NewsRow({ title, desc, tag, date, imageUri, icon, color, enterDelay, is
   );
 }
 
+function SessionCardBody({ session, expanded, onClose, trophies }: {
+  session: Recap; expanded: boolean; onClose?: () => void; trophies: boolean;
+}) {
+  const { t, language } = useTranslation();
+  const time = (ms: number) => formatPlaytime(Math.max(1, Math.round(ms / 60000)), t);
+  const duration = time(session.end - session.start);
+  const progress = trophies ? session.progress : undefined;
+  const platinum = trophies && session.platinum;
+  const accent = platinum ? '#ffda87' : '#a8dfff';
+  const date = new Date(session.end);
+  const monthly = React.useMemo(() => expanded
+    ? monthlyActivity(readSessions(session.profile), new Date(session.end)) : null,
+    [expanded, session.profile, session.end]);
+  const detail = (label: string, value: string) => (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+      <Text style={styles.cardSubtitle}>{label}</Text>
+      <Text style={styles.cardTitle}>{value}</Text>
+    </View>
+  );
+  return (
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: '#151b26' }]}>
+      {session.cover && <Image source={session.cover} contentFit="cover" style={[StyleSheet.absoluteFill, { opacity: expanded ? .14 : .54 }]} />}
+      {platinum && <Animated.View pointerEvents="none" entering={FadeIn.duration(550)}
+        style={[StyleSheet.absoluteFill, { borderRadius: 16, borderWidth: 2, borderColor: accent, backgroundColor: '#ffc35110' }]} />}
+      {expanded ? (
+        <>
+          <View style={styles.expandedHeader}>
+            <View style={styles.iconCircle}><Ionicons name={platinum ? 'trophy' : 'time-outline'} size={23} color={accent} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.expandedTitle}>{t('recap.last')}</Text>
+              <Text style={styles.expandedSubtitle}>{date.toLocaleDateString(language)} · {date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}</Text>
+            </View>
+            <TouchableOpacity style={styles.closeBtn} onPress={onClose}><Ionicons name="close" color="#fff" size={20} /></TouchableOpacity>
+          </View>
+          <View style={{ padding: 22, gap: 14, flex: 1, justifyContent: 'center' }}>
+            <Text numberOfLines={2} style={[styles.expandedTitle, { fontSize: 23, lineHeight: 28 }]}>{session.title}</Text>
+            {detail(t('recap.played'), duration)}
+            {trophies && session.gained != null && detail(t('recap.gained'), String(session.gained))}
+            {platinum && <Text style={[styles.cardTitle, { color: accent }]}>★ {t('settings.trophyRarity.platinum')}</Text>}
+            {progress && <>
+              {detail(t('profile.trophies'), progress.unlocked + '/' + progress.total + ' · ' + Math.round(100 * progress.unlocked / progress.total) + '%')}
+              <View style={{ backgroundColor: '#ffffff25', borderRadius: 5 }}>
+                <View style={{ height: 6, borderRadius: 5, backgroundColor: accent, width: `${100 * progress.unlocked / progress.total}%` }} />
+              </View>
+            </>}
+            {monthly && <View style={{ borderTopWidth: 1, borderColor: '#ffffff30', paddingTop: 14, gap: 6 }}>
+              {detail(t('profile.month'), time(monthly.total))}
+              <Text style={styles.cardSubtitle}>{monthly.sessions} {t('profile.sessions')} · {monthly.days} {t('profile.days')}</Text>
+            </View>}
+          </View>
+        </>
+      ) : (
+        <View style={styles.cardContent} pointerEvents="none">
+          <View style={styles.cardTopBar}>
+            <View style={[styles.smallIcon, { backgroundColor: accent }]}><Ionicons name={platinum ? 'trophy' : 'time'} color="#111" size={14} /></View>
+          </View>
+          <View style={{ backgroundColor: '#10151ad9', margin: -14, padding: 14 }}>
+            <Text style={styles.cardSubtitle}>{t('recap.last')}</Text>
+            <Text numberOfLines={2} style={styles.cardTitle}>{session.title}</Text>
+            <Text style={[styles.cardTitle, { color: accent, marginTop: 5 }]}>{duration}{trophies && !!session.gained && <>   ·   <Ionicons name="trophy" size={13} /> +{session.gained}</>}</Text>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
 // ─── Main export ──────────────────────────────────────────────────────────────
 export default function ControlCenterCards({
+  sessionCard,
   isFocusedLayer,
   focusedIndex,
   onPressCard,
@@ -1725,6 +1802,10 @@ export default function ControlCenterCards({
 
     const cards: CardData[] = [];
     if (nowPlayingCard) cards.push(nowPlayingCard);
+    if (sessionCard) cards.push({
+      id: 'session-recap', type: 'session', icon: 'time', recap: sessionCard,
+      title: sessionCard.title, subtitle: t('recap.last'),
+    });
 
     const translatedMockCards = MOCK_CARDS.map(card => {
       if (card.id === 'c1') return { ...card, title: t('cc.officialNews'), subtitle: t('cc.newsSubtitle') };
@@ -1734,7 +1815,7 @@ export default function ControlCenterCards({
     });
 
     return [...cards, ...translatedMockCards];
-  }, [activeNavIndex, nowPlaying, t]);
+  }, [activeNavIndex, nowPlaying, t, sessionCard]);
 
   useEffect(() => {
     onCardsCountChange?.(Math.max(0, cardsToShow.length - 1));

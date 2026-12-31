@@ -57,6 +57,26 @@ export function SettingsSystemScreen({ s, mode = 'system', initialSection = 0, v
   const [now, setNow] = useState(new Date());
   const [gpu, setGpu] = useState<any>();
   const [display, setDisplay] = useState<any>();
+  const [startup, setStartup] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (mode !== 'system' || !visible || !api?.consoleStartup) return;
+    let live = true;
+    api.consoleStartup().then((value: boolean | null) => {
+      if (live) setStartup(value);
+    }).catch(() => recordSystemError('interface'));
+    return () => { live = false; };
+  }, [api, mode, visible]);
+
+  async function toggleStartup() {
+    try {
+      const value = await api.consoleStartup(!startup);
+      setStartup(value);
+      if (value !== !startup) throw Error();
+    } catch {
+      toastService.show(t('system.failed'));
+    }
+  }
+
   const [checking, setChecking] = useState(false);
   const [release, setRelease] = useState<{ version: string; link: string }>();
 
@@ -132,6 +152,8 @@ export function SettingsSystemScreen({ s, mode = 'system', initialSection = 0, v
   type Section = { label: string; rows: Row[] };
   const systemSections: Section[] = [
     { label: t('settings.systemSoftware'), rows: [
+      ...(startup === null ? [] : [{ label: t('system.consoleStartup'), toggle: startup,
+        run: toggleStartup, hint: t('system.consoleHint') }]),
       link('info'), link('updates'), link('history'), link('backup'), link('reset'),
     ] },
     { label: t('system.display'), rows: [

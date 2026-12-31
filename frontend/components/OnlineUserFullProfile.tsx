@@ -14,6 +14,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { sharedTrophies } from '../services/sharedTrophies';
 import { getOnlineSession } from '../services/onlineAccountService';
 import {
   fetchOnlineFriendRequests,
@@ -101,9 +102,8 @@ const TIER_ICONS = {
 } as const;
 
 /** Pestañas y tarjetas navegables del perfil. */
-const TAB_KEYS = ['overview', 'games', 'friends'] as const;
-type TabKey = (typeof TAB_KEYS)[number];
-const TAB_IDS: string[] = TAB_KEYS.map((k) => `tab:${k}`);
+const ALL_TABS = ['overview', 'games', 'friends', 'compare'] as const;
+type TabKey = (typeof ALL_TABS)[number];
 const CARD_IDS: string[] = ['card:trophies', 'card:top', 'card:games', 'card:friends'];
 
 /** Normaliza títulos para detectar juegos en común entre bibliotecas. */
@@ -135,7 +135,7 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
   const [profile, setProfile] = useState<UserProfileResult | null>(null);
   const [incomingRequestId, setIncomingRequestId] = useState<string | null>(null);
   const [friendshipId, setFriendshipId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'overview' | 'games' | 'friends'>('overview');
+  const [tab, setTab] = useState<TabKey>('overview');
   const [games, setGames] = useState<LibraryGameView[]>([]);
   const [libraryState, setLibraryState] = useState<'idle' | 'loading' | 'hidden' | 'error' | 'ready'>('idle');
   const [trophies, setTrophies] = useState<TrophyGameSummary[]>([]);
@@ -264,6 +264,24 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
   };
 
   const session = getOnlineSession();
+  const myId = session?.user.id;
+  const canCompare = !!myId && !!profile && !profile.isSelf && trophiesState === 'ready';
+  const TAB_KEYS = useMemo(() => canCompare ? ALL_TABS : ALL_TABS.slice(0, 3), [canCompare]);
+  const [mine, setMine] = useState<TrophyGameSummary[] | 'error' | null>(null);
+  useEffect(() => {
+    setMine(null);
+    if (tab !== 'compare' || !canCompare || !myId) return;
+    let live = true;
+    fetchUserTrophies(myId).then(result => {
+      if (live) setMine(result.visible ? result.trophies : 'error');
+    }).catch(() => { if (live) setMine('error'); });
+    return () => { live = false; };
+  }, [myId, canCompare, tab, username]);
+
+  const comparisons = useMemo(() => {
+    if (!Array.isArray(mine) || !canCompare) return [];
+    return sharedTrophies(mine, trophies);
+  }, [mine, trophies, canCompare]);
   const totalMinutes = games.reduce((acc, g) => acc + g.playtimeMinutes, 0);
   const playedGames = games.filter((g) => g.playtimeMinutes > 0);
   const averageMinutes = playedGames.length ? Math.round(totalMinutes / playedGames.length) : 0;
@@ -289,10 +307,11 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
   const rows = useMemo(() => {
     const r: string[][] = [['back']];
     if (actionIds.length > 0) r.push(actionIds);
-    r.push(TAB_IDS);
+    r.push(TAB_KEYS.map(key => 'tab:' + key));
+    if (tab === 'compare') comparisons.forEach((_, i) => r.push(['score:' + i]));
     if (tab === 'overview') r.push(CARD_IDS);
     return r;
-  }, [actionIds, tab]);
+  }, [actionIds, tab, comparisons, TAB_KEYS]);
 
   const moveFocus = (id: string) => {
     if (id.startsWith('card:')) lastCardRef.current = id;
@@ -322,6 +341,9 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
       soundService.playNavigation?.();
       setTab(id.slice(4) as TabKey);
       setFocusId(id);
+    } else if (id === 'card:trophies' && canCompare) {
+      setTab('compare');
+      setFocusId('tab:compare');
     } else if (id === 'card:games' || id === 'card:friends') {
       // Las tarjetas de "en común" abren su pestaña completa.
       soundService.playActivation?.();
@@ -329,7 +351,6 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
       setTab(key);
       setFocusId(`tab:${key}`);
     }
-    // card:trophies y card:top: solo enfocables, sin acción.
   };
 
   useEffect(() => {
@@ -400,7 +421,7 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
     window.addEventListener('keydown', handleKey as any, true);
     return () => window.removeEventListener('keydown', handleKey as any, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [username, focusId, rows, tab]);
+  }, [username, focusId, rows, tab, TAB_KEYS]);
 
   // Mantiene visible el elemento enfocado dentro del ScrollView.
   useEffect(() => {
@@ -715,7 +736,7 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
                     {/* 4 tarjetas: trofeos · más jugados · juegos en común · amigos en común */}
                     <View style={styles.profileCardsRow}>
                       {/* 1) Trofeos */}
-                      <View ref={setFocusRefById('card:trophies')} style={cardStyle('card:trophies')}>
+                      <TouchableOpacity disabled={!canCompare} onPress={() => focusRunnerRef.current('card:trophies')} ref={setFocusRefById('card:trophies')} style={cardStyle('card:trophies')}>
                         <View style={styles.profileCardBody}>
                           {trophiesState === 'loading' ? (
                             <ActivityIndicator color="#FFF" />
@@ -752,7 +773,7 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
                           <Text style={styles.profileCardLabel}>{tr('onlineProfile.trophiesWon', 'Trophies won')}:</Text>
                           <Text style={styles.profileCardValue}>{trophiesState === 'ready' ? trophyTotals.unlocked : '--'}</Text>
                         </View>
-                      </View>
+                      </TouchableOpacity>
 
                       {/* 2) Más jugados */}
                       <View ref={setFocusRefById('card:top')} style={cardStyle('card:top')}>
@@ -853,6 +874,30 @@ export const OnlineUserFullProfile = ({ username, onClose, onChanged }: OnlineUs
                 )}
 
                 {/* ── Games (biblioteca completa, lista vertical) ── */}
+                {tab === 'compare' && canCompare && (
+                  <View style={{ gap: s(12) }}>
+                    {mine === null ? <ActivityIndicator color="#fff" /> :
+                      mine === 'error' ? <Text style={styles.error}>{t('onlineProfile.errorLoad')}</Text> :
+                      !comparisons.length ? <Text style={styles.profileCardLabel}>{t('profile.noShared')}</Text> :
+                      comparisons.map(({ own, other }, i) => (
+                        <View key={other.gameId} ref={setFocusRefById('score:' + i)}
+                          style={{ padding: s(20), gap: s(12), borderRadius: s(14), borderWidth: 2,
+                            borderColor: focusId === 'score:' + i ? '#fff' : 'transparent', backgroundColor: '#152034dd' }}>
+                          <Text style={{ color: '#fff', fontSize: s(22) }}>{other.gameName}</Text>
+                          {[own, other].map((g, idx) => {
+                            const pct = Math.min(100, Math.round(g.unlocked * 100 / g.total));
+                            return <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: s(16) }}>
+                              <Text numberOfLines={1} style={{ color: '#fff', width: s(210), fontSize: s(18) }}>{idx ? profile.user.username : t('profile.mine')}</Text>
+                              <View style={{ flex: 1, backgroundColor: '#ffffff20', borderRadius: 5 }}>
+                                <View style={{ width: `${pct}%`, height: s(8), borderRadius: 5, backgroundColor: idx ? '#d6b5ff' : '#72d6ff' }} />
+                              </View>
+                              <Text style={{ color: '#fff', fontSize: s(18), minWidth: s(160), textAlign: 'right' }}>{g.unlocked}/{g.total} · {pct}%</Text>
+                            </View>;
+                          })}
+                        </View>
+                      ))}
+                  </View>
+                )}
                 {tab === 'games' && (
                   <View style={styles.profileSection}>
                     <View style={styles.profileSectionHeader}>

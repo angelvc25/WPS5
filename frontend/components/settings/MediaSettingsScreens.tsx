@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Image } from 'react-native';
 import { useTranslation } from '@/contexts/LanguageContext';
+import { useUser } from '@/contexts/UserContext';
+import type { RecapSettings } from '@/services/sessionRecap';
 import { toastService } from '@/services/toastService';
 import { SettingsColumns, useSettingsNavigation, type Row } from './SettingsColumns';
 
@@ -16,6 +18,11 @@ type Picker = keyof typeof options;
 
 export function NotificationsSettingsScreen({ language, ...props }: Props & { language: string }) {
   const { t } = useTranslation();
+  const { activeUser, updateUser } = useUser();
+  const recap = activeUser?.settings?.sessionRecap ?? {};
+  const patch = (change: RecapSettings) => updateUser({
+    settings: { ...activeUser?.settings, sessionRecap: { ...recap, ...change } },
+  });
   const nav = useSettingsNavigation<Picker>(props.onBack);
   const [config, setConfig] = useState(defaults);
   const [busy, setBusy] = useState(true);
@@ -76,6 +83,23 @@ export function NotificationsSettingsScreen({ language, ...props }: Props & { la
       label: format(page, value), value: config[page] === value ? '✓' : '',
       run: () => { if (!busy) { save({ [page]: value }); nav.back(); } },
     }));
+  } else if (nav.section === 2) {
+    const enabled = recap.enabled !== false;
+    const popup = recap.popup !== false;
+    const minimum = recap.minimum ?? 5;
+    const seconds = recap.seconds ?? 4;
+    rows = [{ label: t('recap.title'), hint: t('recap.card'), toggle: enabled, run: () => patch({ enabled: !enabled }) }];
+    if (enabled) {
+      rows.push(
+        { label: t('recap.minimum'), value: minimum + ' min', run: () => patch({ minimum: minimum === 5 ? 15 : minimum === 15 ? 30 : 5 }) },
+        { label: t('profile.trophies'), toggle: recap.trophies !== false, run: () => patch({ trophies: recap.trophies === false }) },
+        { label: t('recap.popup'), toggle: popup, run: () => patch({ popup: !popup }) },
+      );
+      if (popup) rows.push(
+        { label: t('recap.duration'), value: seconds + ' s', run: () => patch({ seconds: seconds === 4 ? 5 : seconds === 5 ? 8 : 4 }) },
+        { label: t('recap.sound'), toggle: !!recap.sound, run: () => patch({ sound: !recap.sound }) },
+      );
+    }
   } else if (nav.section === 1) {
     rows = (['bronze', 'silver', 'gold', 'platinum'] as const).map(rarity => ({
       label: t(`settings.trophyRarity.${rarity}`), run: () => preview(rarity),
@@ -88,7 +112,7 @@ export function NotificationsSettingsScreen({ language, ...props }: Props & { la
   }
   return (
     <SettingsColumns {...props} nav={nav} title={t('device.notifications')} rows={rows}
-      sections={[{ label: t('profile.trophies') }, { label: t('settings.trophyTest') }]}
+      sections={[{ label: t('profile.trophies') }, { label: t('settings.trophyTest') }, { label: t('recap.title') }]}
       pageLabel={page ? titles[page] : undefined} />
   );
 }

@@ -27,6 +27,8 @@ import { useGamepadInput } from '@/hooks/useGamepadInput';
 import MusicExpandedCard from '@/components/MusicExpandedCard';
 import FriendsExpandedCard from '@/components/FriendsExpandedCard';
 import NotificationsExpandedCard from '@/components/NotificationsExpandedCard';
+import { AccessoryStatus } from '@/components/AccessoryStatus';
+import SoundExpandedCard from '@/components/SoundExpandedCard';
 import DownloadsExpandedCard from '@/components/DownloadsExpandedCard';
 import ConsoleNotificationsHost from '@/components/ConsoleNotificationsHost';
 import { useConsoleNotifications } from '@/hooks/useConsoleNotifications';
@@ -75,6 +77,7 @@ export default function OverlayScreen() {
     const [isMusicOpen, setIsMusicOpen] = useState(false);
     const [isFriendsOpen, setIsFriendsOpen] = useState(false);
     const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+    const [isSoundOpen, setIsSoundOpen] = useState(false);
     const [isDownloadsOpen, setIsDownloadsOpen] = useState(false);
 
     // Notificaciones estilo consola mientras se juega: amigo jugando,
@@ -119,6 +122,7 @@ export default function OverlayScreen() {
         setIsFriendsOpen(false);
         setIsNotificationsOpen(false);
         setIsDownloadsOpen(false);
+        setIsSoundOpen(false);
         refreshActiveGame();
 
         const offFailure = Platform.OS === 'web' && (window as any).electronAPI?.onOverlayPauseFailed?.(() => {
@@ -140,6 +144,7 @@ export default function OverlayScreen() {
                 setIsFriendsOpen(false);
                 setIsNotificationsOpen(false);
                 setIsDownloadsOpen(false);
+                setIsSoundOpen(false);
                 refreshActiveGame();
             });
         }
@@ -193,6 +198,15 @@ export default function OverlayScreen() {
     // dado, cerrando cualquier otra card abierta — mismo comportamiento que
     // FloatingSystemNav.handlePressItem para notificaciones/amigos/música/descargas.
     const handleNavIconActivate = useCallback((navIdx: number) => {
+        setIsSoundOpen(navIdx === 6);
+        if (navIdx === 6) {
+            setIsNotificationsOpen(false);
+            setIsMusicOpen(false);
+            setIsFriendsOpen(false);
+            setIsDownloadsOpen(false);
+            soundService.playActivation?.();
+            return;
+        }
         if (navIdx === 2) { // Notificaciones
             if (isFriendsOpen) setIsFriendsOpen(false);
             if (isMusicOpen) setIsMusicOpen(false);
@@ -311,6 +325,8 @@ export default function OverlayScreen() {
                 e.preventDefault();
             }
 
+            // Sound sliders consume Left/Right themselves.
+            if (isSoundOpen) return;
             const isExpandedCardOpen = isMusicOpen || isFriendsOpen || isNotificationsOpen || isDownloadsOpen;
             if (isExpandedCardOpen) {
                 if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
@@ -381,7 +397,7 @@ export default function OverlayScreen() {
                     void handleReturnHome();
                 } else if (focusedNavIndex === GAME_ICON_INDEX) {
                     handleGameIconPress();
-                } else if ([2, 3, 4, 5].includes(focusedNavIndex)) {
+                } else if ([2, 3, 4, 5, 6].includes(focusedNavIndex)) {
                     handleNavIconActivate(focusedNavIndex);
                 }
                 // Other items are visual-only in the overlay context
@@ -399,6 +415,7 @@ export default function OverlayScreen() {
         isFriendsOpen,
         isNotificationsOpen,
         isDownloadsOpen,
+        isSoundOpen,
         handleGameIconPress,
         handleMenuAction,
         handleNavIconActivate,
@@ -456,6 +473,8 @@ export default function OverlayScreen() {
                 anchorLeft={notificationsAnchor.left}
                 anchorTop={notificationsAnchor.top}
             />
+            {focusedNavIndex === 8 && !gameMenuOpen && <AccessoryStatus />}
+            <SoundExpandedCard isOpen={isSoundOpen} onClose={() => setIsSoundOpen(false)} />
             <DownloadsExpandedCard isOpen={isDownloadsOpen} onClose={handleCloseDownloads} />
 
             {/* Notificaciones estilo consola (esquina superior del overlay) */}
@@ -592,7 +611,8 @@ export default function OverlayScreen() {
                             || (navIdx === 2 && isNotificationsOpen)
                             || (navIdx === 3 && isFriendsOpen)
                             || (navIdx === 4 && isMusicOpen)
-                            || (navIdx === 5 && isDownloadsOpen);
+                            || (navIdx === 5 && isDownloadsOpen)
+                            || (navIdx === 6 && isSoundOpen);
                         return (
                             <TouchableOpacity
                                 key={i}
@@ -601,7 +621,7 @@ export default function OverlayScreen() {
                                 style={styles.iconButton}
                                 onPress={() => {
                                     setFocusedNavIndex(navIdx);
-                                    if ([2, 3, 4, 5].includes(navIdx)) {
+                                    if ([2, 3, 4, 5, 6].includes(navIdx)) {
                                         handleNavIconActivate(navIdx);
                                     }
                                 }}

@@ -8,6 +8,7 @@ using System.Threading;
 class GameFocus {
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
@@ -90,6 +91,10 @@ class GameFocus {
             IntPtr window = game.MainWindowHandle;
             switch (args[0]) {
                 case "pause": return Pause(game);
+                case "yield":
+                    // Do not disturb an Alt+Tab to a third application.
+                    if (GetForegroundWindow() == window) ShowWindowAsync(window, 6);
+                    break;
                 case "home": ShowWindowAsync(window, 6); break;
                 case "game":
                     if (IsIconic(window)) {

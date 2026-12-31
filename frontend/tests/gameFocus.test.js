@@ -100,3 +100,25 @@ test('Back preserves the origin, Resume explicitly requests the game and ignores
   assert.equal((await handlers['resume-game']()).success, false);
   assert.equal(dismissOverlay.mock.callCount(), 2);
 });
+
+test('a game that keeps focus yields once per opening and is restored on dismissal', t => {
+  const { controller, win, children } = setup(t);
+  const game = { nativePid: 456 };
+  for (let i = 0; i < 3; i++) {
+    controller.focus(win, true, game);
+    t.mock.timers.tick(240);
+    assert.equal(children.at(-1).args[0], 'yield');
+    controller.transition('game', game);
+    t.mock.timers.tick(1000);
+  }
+  assert.deepEqual(children.map(child => child.args[0]), ['yield', 'game', 'yield', 'game', 'yield', 'game']);
+});
+
+test('a focused overlay never minimizes the game, even after Alt+Tab', t => {
+  const { controller, win, children } = setup(t);
+  win.isFocused = () => true;
+  controller.focus(win, true, { nativePid: 456 });
+  win.isFocused = () => false;
+  t.mock.timers.tick(1000);
+  assert.deepEqual(children, []);
+});

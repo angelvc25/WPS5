@@ -8,6 +8,7 @@ import FriendsExpandedCard from './FriendsExpandedCard';
 import NotificationsExpandedCard from './NotificationsExpandedCard';
 import MusicExpandedCard from './MusicExpandedCard';
 import DownloadsExpandedCard from './DownloadsExpandedCard';
+import { AccessoryStatus } from '@/components/AccessoryStatus';
 import SoundExpandedCard from './SoundExpandedCard';
 import PowerExpandedCard, { type PowerAction } from './PowerExpandedCard';
 import RadarFocusWrapper from './RadarFocusWrapper';
@@ -35,6 +36,7 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 interface FloatingSystemNavProps {
+  sessionCard?: import('@/services/sessionRecap').Recap;
   focusedIndex: number;
   isFocused: boolean;
   onPressItem: (index: number) => void;
@@ -63,6 +65,7 @@ interface FloatingSystemNavProps {
 }
 
 export default function FloatingSystemNav({
+  sessionCard,
   focusedIndex,
   isFocused,
   onPressItem,
@@ -378,6 +381,7 @@ export default function FloatingSystemNav({
       />
       <MusicExpandedCard isOpen={isMusicOpen} onClose={handleCloseMusic} />
       <DownloadsExpandedCard isOpen={isDownloadsOpen} onClose={handleCloseDownloads} />
+      {isFocused && navLevel === 0 && focusedIndex === 8 && <AccessoryStatus />}
       <SoundExpandedCard
         isOpen={isSoundOpen}
         onClose={handleCloseSound}
@@ -403,6 +407,7 @@ export default function FloatingSystemNav({
             onPressCard={onPressCard}
             isExpanded={isCardExpanded}
             onCloseExpanded={onCloseExpanded}
+            sessionCard={sessionCard}
             activeNavIndex={focusedIndex}
             onRefreshApps={onRefreshApps}
             onCardsCountChange={onCardsCountChange}

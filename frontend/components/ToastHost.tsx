@@ -99,7 +99,7 @@ export default function ToastHost() {
   }, []);
 
   const show = useCallback((payload: { message: string; options?: ToastOptions }) => {
-    soundService.playNotification();
+    if (!payload.options?.silent) soundService.playNotification();
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setToasts((prev) => [
       ...prev,

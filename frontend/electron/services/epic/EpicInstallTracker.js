@@ -1,207 +1,109 @@
 'use strict';
 
-const fs = require('fs');
+const fs = require('fs').promises;
 const path = require('path');
+const tracked = new Map();
+let pending;
+let lastScan = 0;
+let directoryCache;
+let snapshot = {};
 
-// Map de seguimiento de instalaciones activas: appName → tracker info
-const epicInstallTrackers = new Map();
+function startEpicInstallTracker(appName, title) {
+  const key = appName.toLowerCase();
+  if (!tracked.has(key)) tracked.set(key, { appName, title, requested: Date.now() });
+  lastScan = 0;
+}
 
-const MAX_POLL_DURATION_MS = 7200000; // 2 horas
-
-/**
- * Calcula de forma recursiva el tamaño en bytes de una carpeta.
- * No lanza excepciones: errores individuales de archivo se silencian.
- */
-function getFolderSizeBytes(folderPath) {
+// Only count files produced by the patcher, never the existing game or
+// the compressed chunk cache. Abort large scans instead of blocking Electron.
+async function stagingBytes(root, deadline) {
+  const entries = await fs.readdir(root, { withFileTypes: true });
   let total = 0;
-  try {
-    const entries = fs.readdirSync(folderPath, { withFileTypes: true });
-    for (const entry of entries) {
-      const full = path.join(folderPath, entry.name);
-      if (entry.isDirectory()) {
-        total += getFolderSizeBytes(full);
-      } else {
-        try { total += fs.statSync(full).size; } catch { /* noop */ }
-      }
-    }
-  } catch { /* noop */ }
+  for (const entry of entries) {
+    if (Date.now() > deadline) throw Error('scan budget');
+    const file = path.join(root, entry.name);
+    if (entry.isDirectory()) total += await stagingBytes(file, deadline);
+    else if (entry.isFile()) total += (await fs.stat(file)).size;
+  }
   return total;
 }
 
-/**
- * Lee el archivo .item del Manifests de Epic para el appName dado.
- * Devuelve null si no se encuentra o no se puede parsear.
- */
-function readManifestItem(manifestsPath, appName) {
-  try {
-    if (!fs.existsSync(manifestsPath)) return null;
-    const files = fs.readdirSync(manifestsPath);
+async function measureEpic(manifest) {
+  const total = Number(manifest.DownloadSize);
+  const done = Number(manifest.BytesDownloaded);
+  if (total > 0 && Number.isFinite(done) && done >= 0 && done <= total) {
+    return { installSize: total, bytesDownloaded: done, percent: Math.min(99, Math.floor(done * 100 / total)), estimated: false };
+  }
+  const installSize = Number(manifest.InstallSize) || 0;
+  if (manifest.InstallLocation && installSize > 0) {
+    try {
+      const bytes = await stagingBytes(path.join(manifest.InstallLocation, '.egstore', 'bps', 'Install'), Date.now() + 750);
+      if (bytes > 0 && bytes <= installSize) {
+        return { installSize, bytesDownloaded: bytes, percent: Math.min(99, Math.floor(bytes * 100 / installSize)), estimated: true };
+      }
+    } catch { /* missing, locked or too many files */ }
+  }
+  return { installSize, bytesDownloaded: 0, percent: -1, estimated: false };
+}
+
+async function scan(local, win) {
+  const manifests = new Map();
+  let errors = false;
+  // Resolving EGL v2 paths may query the Windows registry synchronously.
+  if (!directoryCache || Date.now() > directoryCache.until || directoryCache.local !== local) {
+    directoryCache = { local, dirs: local.getManifestDirectories(), until: Date.now() + 60000 };
+  }
+  for (const dir of directoryCache.dirs) {
+    let files;
+    try { files = await fs.readdir(dir); } catch { errors = true; continue; }
     for (const file of files) {
       if (!file.endsWith('.item')) continue;
       try {
-        const content = fs.readFileSync(path.join(manifestsPath, file), 'utf8');
-        const data = JSON.parse(content);
-        if (data.AppName === appName || data.appName === appName) {
-          return data;
-        }
-      } catch { /* noop */ }
-    }
-  } catch { /* noop */ }
-  return null;
-}
-
-/**
- * Inicia el seguimiento de una instalación de Epic Games.
- *
- * @param {string} appName       - El appName del juego que se está instalando
- * @param {string} title         - El título del juego (para las notificaciones)
- * @param {object} epicLocalService  - Instancia de EpicLocalService
- * @param {object} epicLibraryService - Instancia de EpicLibraryService
- * @param {object} mainWindow    - La ventana principal de Electron
- */
-function startEpicInstallTracker(appName, title, epicLocalService, epicLibraryService, mainWindow) {
-  // Cancelar cualquier tracker previo para el mismo appName
-  if (epicInstallTrackers.has(appName)) {
-    const existing = epicInstallTrackers.get(appName);
-    clearInterval(existing.intervalId);
-    clearTimeout(existing.timeoutId);
-    epicInstallTrackers.delete(appName);
-  }
-
-  const startedAt = Date.now();
-
-  const tracker = {
-    appName,
-    title,
-    percent: 0,
-    isComplete: false,
-    installSize: 0,
-    bytesDownloaded: 0,
-    knownInstallSize: 0,
-    intervalId: null,
-    timeoutId: null,
-    startedAt,
-  };
-  epicInstallTrackers.set(appName, tracker);
-
-  function broadcast(data) {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('epic-install-progress', data);
+        const item = JSON.parse(await fs.readFile(path.join(dir, file), 'utf8'));
+        if (local.isNonGameManifest(item)) continue;
+        const key = String(item.AppName).toLowerCase();
+        if (!manifests.has(key) || item.bIsIncompleteInstall === true) manifests.set(key, item);
+      } catch { errors = true; }
     }
   }
-
-  function finish() {
-    const t = epicInstallTrackers.get(appName);
-    if (!t) return;
-    clearInterval(t.intervalId);
-    clearTimeout(t.timeoutId);
-    epicInstallTrackers.delete(appName);
-
-    // Emitir estado final
-    broadcast({ appName, title, percent: 100, isComplete: true, installSize: t.installSize, bytesDownloaded: t.installSize });
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('epic:install-completed', { appName });
-    }
-
-    // Re-sync de librería en fire-and-forget
-    setTimeout(() => {
-      epicLibraryService.syncLibrary('default', {}).catch((err) => {
-        console.warn('[Epic] Auto-resync failed:', err.message);
-      });
-    }, 2000);
+  const now = Date.now();
+  for (const [key, item] of manifests) {
+    if (item.bIsIncompleteInstall !== true) continue;
+    const prev = tracked.get(key);
+    tracked.set(key, { appName: item.AppName, title: item.DisplayName || prev?.title || item.AppName,
+      seen: now, measurement: await measureEpic(item) });
   }
-
-  function poll() {
-    try {
-      // Paso 1: comprobar si ya aparece como instalado (sin bIsIncompleteInstall)
-      const installed = epicLocalService.getInstalledGames();
-      const foundInstalled = installed.find(
-        (g) => g.appName === appName || g.AppName === appName
-      );
-      if (foundInstalled && foundInstalled.installLocation) {
-        finish();
-        return;
+  const result = Object.create(null);
+  for (const [key, job] of tracked) {
+    const item = manifests.get(key);
+    const { appName, title } = job;
+    if (item?.bIsIncompleteInstall === false && item.InstallLocation) {
+      const installed = await fs.stat(item.InstallLocation).catch(() => null);
+      if (installed?.isDirectory() && job.seen) {
+        tracked.delete(key);
+        if (win && !win.isDestroyed()) win.webContents.send('epic:install-completed', { appName, title });
+        continue;
       }
-
-      // Paso 2: leer manifest .item para progreso en curso
-      const manifestsPath = epicLocalService.getManifestsPath();
-      const manifestData = readManifestItem(manifestsPath, appName);
-
-      if (!manifestData) {
-        // Todavía no hay manifest — instalación no ha comenzado o ya terminó sin manifest visible
-        // Verificar de nuevo en el próximo ciclo
-        broadcast({ appName, title, percent: 0, isComplete: false, installSize: 0, bytesDownloaded: 0 });
-        return;
-      }
-
-      const isIncomplete = manifestData.bIsIncompleteInstall === true;
-
-      if (!isIncomplete) {
-        // El manifest ya existe y no está marcado como incompleto → instalación terminada
-        finish();
-        return;
-      }
-
-      const installSize = Number(manifestData.InstallSize || 0);
-      const installLocation = manifestData.InstallLocation || manifestData.installLocation || '';
-
-      let bytesDownloaded = 0;
-      if (installLocation) {
-        bytesDownloaded = getFolderSizeBytes(installLocation);
-      }
-
-      // Keep the last known non-zero installSize so progress doesn't regress to 0
-      if (installSize > 0) tracker.knownInstallSize = installSize;
-      const effectiveInstallSize = tracker.knownInstallSize || 0;
-
-      const percent = effectiveInstallSize > 0
-        ? Math.min(99, Math.round((bytesDownloaded / effectiveInstallSize) * 100))
-        : -1; // -1 = indeterminate (size not yet known)
-
-      const t = epicInstallTrackers.get(appName);
-      if (t) {
-        t.installSize = installSize;
-        t.bytesDownloaded = bytesDownloaded;
-        t.percent = percent;
-      }
-
-      broadcast({ appName, title, percent, isComplete: false, installSize: effectiveInstallSize, bytesDownloaded });
-    } catch (err) {
-      console.warn('[EpicInstallTracker] Error en poll para', appName, err.message);
     }
+    // A missing manifest may mean cancellation or a transient rewrite.
+    if (now - (job.seen || job.requested) > (job.seen && !errors ? 15000 : 120000)) {
+      tracked.delete(key);
+      continue;
+    }
+    result[appName] = { appName, title, isComplete: false, percent: -1,
+      installSize: 0, bytesDownloaded: 0, ...job.measurement };
   }
-
-  tracker.intervalId = setInterval(poll, 5000);
-
-  // Límite máximo de 2 horas
-  tracker.timeoutId = setTimeout(() => {
-    const t = epicInstallTrackers.get(appName);
-    if (!t) return;
-    clearInterval(t.intervalId);
-    epicInstallTrackers.delete(appName);
-    console.warn('[EpicInstallTracker] Tiempo máximo de seguimiento alcanzado para', appName);
-  }, MAX_POLL_DURATION_MS);
-
-  // Poll inmediato inicial
-  poll();
-}
-
-/**
- * Devuelve un objeto serializable con todos los trackers activos, keyed by appName.
- */
-function getEpicInstallTrackers() {
-  const result = {};
-  epicInstallTrackers.forEach((tracker, appName) => {
-    result[appName] = {
-      appName: tracker.appName,
-      title: tracker.title,
-      percent: tracker.percent,
-      isComplete: tracker.isComplete,
-      installSize: tracker.installSize,
-      bytesDownloaded: tracker.bytesDownloaded,
-    };
-  });
+  snapshot = result;
+  lastScan = Date.now();
   return result;
 }
 
-module.exports = { startEpicInstallTracker, getEpicInstallTrackers };
+// Home, the downloads panel and the game overlay share one disk scan.
+function getEpicInstallTrackers(local, win) {
+  if (pending) return pending;
+  if (Date.now() - lastScan < 2200) return snapshot;
+  pending = scan(local, win).finally(() => { pending = undefined; });
+  return pending;
+}
+
+module.exports = { startEpicInstallTracker, getEpicInstallTrackers, measureEpic };

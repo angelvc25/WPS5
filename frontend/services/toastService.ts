@@ -14,6 +14,7 @@ export type ConsoleNotificationType =
   | 'system';
 
 export interface ToastOptions {
+  silent?: boolean;
   duration?: number;
   icon?: any;
   source?: string;
@@ -89,6 +90,10 @@ function flushQueue() {
 }
 
 export const toastService = {
+  showIfIdle(message: string, options: ToastOptions) {
+    if (visibleCount || queue.length) return;
+    this.show(message, { ...options, saveToHistory: false });
+  },
   show(message: string, options?: ToastOptions) {
     queue.push({ message, options });
     if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);

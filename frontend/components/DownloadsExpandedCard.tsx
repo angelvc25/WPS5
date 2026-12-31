@@ -255,7 +255,7 @@ export default function DownloadsExpandedCard({
                   <View style={styles.detailMeta}>
                     <Text style={styles.detailTitle} numberOfLines={1}>{selectedDownload.name}</Text>
                     <Text style={styles.detailSubtitle}>
-                      {t('downloads.installTime', {
+                      {selectedDownload.estimated ? t('downloads.estimate') + ' · ' : ''}{t('downloads.installTime', {
                         time: timeRemaining,
                         downloaded: formatBytes(selectedDownload.bytesDownloaded),
                         total: formatBytes(selectedDownload.bytesToDownload),
@@ -360,7 +360,10 @@ export default function DownloadsExpandedCard({
                               <Text style={styles.platformBadgeSmallText}>Steam</Text>
                             </View>
                             <Text style={styles.downloadTime}>
-                              {timeRemaining} restantes
+                              {item.paused ? t('downloads.paused') : item.validating ? t('downloads.validating') :
+                                item.staging ? t('downloads.installing') :
+                                (item.estimated ? '≈ ' : '') + Math.min(item.estimated ? 99 : 100, Math.round(item.percent)) + '%' +
+                                (item.downloadSpeed ? ' · ' + timeRemaining : '')}
                             </Text>
                           </View>
                         </View>
@@ -419,7 +422,7 @@ export default function DownloadsExpandedCard({
                               <Text style={styles.platformBadgeSmallText}>Epic</Text>
                             </View>
                             <Text style={styles.downloadTime}>
-                              {item.percent === -1 ? '...' : `${item.percent.toFixed(0)}%`}
+                              {item.estimated ? '≈ ' : ''}{item.percent === -1 ? '...' : `${item.percent.toFixed(0)}%`}
                             </Text>
                           </View>
                         </View>

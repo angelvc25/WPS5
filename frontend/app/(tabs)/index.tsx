@@ -9,6 +9,9 @@ import RandomSelectorView from '@/components/RandomSelectorView';
 import YoutubePlayer from '@/components/YoutubePlayer';
 import { PSIcons } from '@/constants/psIcons';
 import { useTheme } from '@/contexts/ThemeContext';
+import { recordSession, updateSessionTrophies } from '@/services/monthlyActivity';
+import { sessionTrophies } from '@/services/sessionRecap';
+import { useSessionRecap } from '@/hooks/useSessionRecap';
 import { useUser } from '@/contexts/UserContext';
 import { fetchAwGameAchievements, fetchPcGameAchievements } from '@/services/achievementWatcherService';
 import { isEpicGame, isEpicGameInstalled, resolveEpicInstallPath, resolveEpicUninstallPath } from '@/services/epicLaunchService';
@@ -702,6 +705,8 @@ export default function ConsoleHome() {
     _handleConfirmDeleteGame(deleteConfirmItem, setDeleteConfirmItem);
   }, [_handleConfirmDeleteGame, deleteConfirmItem]);
 
+  const { card: sessionCard, setSession } = useSessionRecap(isLaunching || !!backgroundedGame || isSettingsVisible || isUserModalVisible);
+  const sessionOwner = useRef(new Map<string, { profile: string; start: number; title: string }>());
   const launchStartTimeRef = useRef<Record<string, number>>({});
   const sessionPlaytimeRef = useRef<Record<string, number>>({});
   const initialUnlockedRef = useRef<Record<string, number>>({});
@@ -729,6 +734,9 @@ export default function ConsoleHome() {
   const [systemNavLevel, setSystemNavLevel] = useState(0); // 0 = menu, 1 = cards
   const [systemNavCardIndex, setSystemNavCardIndex] = useState(0);
   const [systemNavMaxCardIndex, setSystemNavMaxCardIndex] = useState(2);
+  useEffect(() => {
+    setSystemNavCardIndex(index => Math.min(index, systemNavMaxCardIndex));
+  }, [systemNavMaxCardIndex]);
   const [isSystemNavCardExpanded, setSystemNavCardExpanded] = useState(false);
   const [isFriendsCardOpen, setIsFriendsCardOpen] = useState(false);
   const [isNotificationsCardOpen, setIsNotificationsCardOpen] = useState(false);
@@ -1851,6 +1859,10 @@ export default function ConsoleHome() {
       setIsLibraryDetailVisible(false);
       doFadeThenLaunch(() => {
       (window as any).electronAPI.launchApp(targetItem.id, launchPath, targetItem.launchArgs).then((result: any) => {
+        if (result?.success === false) throw new Error(result.error || 'launch');
+        if (activeUser?.id && launchStartTimeRef.current[targetItem.id] && !launchPath.startsWith('steam://install/')) {
+          sessionOwner.current.set(targetItem.id, { profile: activeUser.id, start: Date.now(), title: targetItem.title });
+        }
         loadApps();
         console.log('Juego lanzado');
         soundService.stopBackground();
@@ -1987,6 +1999,21 @@ export default function ConsoleHome() {
             xboxGames.find(item => item.id === id) ||
             (lastPlayedGame && lastPlayedGame.id === id ? lastPlayedGame : null);
 
+          const owner = sessionOwner.current.get(id);
+          sessionOwner.current.delete(id);
+          const alreadyNotified = realtimeTrophiesNotifiedRef.current[id] ?? 0;
+          delete realtimeTrophiesNotifiedRef.current[id];
+          const prevUnlocked = initialUnlockedRef.current[id];
+          delete initialUnlockedRef.current[id];
+          const session = owner && {
+            game: id, title: owner.title || id, start: owner.start, end: Date.now(),
+            ...sessionTrophies(prevUnlocked, alreadyNotified),
+          };
+          if (owner && session) {
+            recordSession(owner.profile, session);
+            const image = trackedItem?.image;
+            setSession({ ...session, profile: owner.profile, cover: typeof image === 'string' ? { uri: image } : image });
+          }
           if (trackedItem) {
             const currentMinutes = Number(trackedItem.playtimeMinutes ?? trackedItem.playtime_forever ?? 0);
             const updatedMinutes = currentMinutes + elapsedMinutes;
@@ -1997,18 +2024,20 @@ export default function ConsoleHome() {
             const appId = extractTrophySteamAppId(trackedItem);
             const steamId = activeUser?.settings?.steamId;
             const apiKey = activeUser?.settings?.steamApiKey || process.env.EXPO_PUBLIC_STEAM_API_KEY || 'B1F361EA3C07B455DC8B0D06ED179B00';
-            const prevUnlocked = initialUnlockedRef.current[id];
-            delete initialUnlockedRef.current[id];
 
             const handleNewAchievements = async (summary: any) => {
               if (summary && typeof summary.unlocked === 'number') {
+                if (owner && session) {
+                  const stats = sessionTrophies(prevUnlocked, alreadyNotified, summary, session.start);
+                  updateSessionTrophies(owner.profile, { ...session, ...stats });
+                  setSession(current => current?.profile === owner.profile && current.start === session.start && current.game === id
+                    ? { ...current, ...stats } : current);
+                }
                 const newUnlocked = summary.unlocked;
                 if (typeof prevUnlocked === 'number' && newUnlocked > prevUnlocked) {
                   const diff = newUnlocked - prevUnlocked;
                   // Descuentar los trofeos ya notificados en tiempo real
                   // para no duplicar el popup al volver al launcher.
-                  const alreadyNotified = realtimeTrophiesNotifiedRef.current[id] ?? 0;
-                  delete realtimeTrophiesNotifiedRef.current[id];
                   const pendingDiff = diff - alreadyNotified;
 
                   if (pendingDiff > 0) {
@@ -2088,7 +2117,7 @@ export default function ConsoleHome() {
         (window as any).electronAPI?.removeGameClosedListener?.();
       };
     }
-  }, [games, steamGames, lastPlayedGame]);
+  }, [games, steamGames, epicGames, xboxGames, lastPlayedGame]);
 
   const handleAppPress = (index: number, item: ConsoleItem) => {
     setFocusArea('main_carousel');
@@ -3159,6 +3188,7 @@ export default function ConsoleHome() {
       />
 
       <FloatingSystemNav
+        sessionCard={sessionCard}
         focusedIndex={modalSelectedIndex}
         isFocused={focusArea === 'header_user'}
         onPressItem={(index) => {

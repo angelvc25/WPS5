@@ -38,8 +38,6 @@ function registerSystemIpc(ctx) {
     isExternalUrl,
     getEpicInstalledGames,
     getXboxInstalledGames,
-    epicLocalService,
-    epicLibraryService,
   } = ctx;
 
   const showOpenDialogWithParent = (options) => {
@@ -183,6 +181,17 @@ function registerSystemIpc(ctx) {
     if (process.platform !== 'win32') return false;
     await require('electron').shell.openExternal('ms-settings:dateandtime');
     return true;
+  });
+
+  // Use the installed executable only. Portable builds run from a temporary path.
+  ipcMain.handle('console-startup', (_event, enabled) => {
+    if (process.platform !== 'win32' || !app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) return null;
+    const options = { path: process.execPath, args: [] };
+    if (typeof enabled === 'boolean') {
+      app.setLoginItemSettings({ ...options, openAtLogin: enabled });
+    }
+    const state = app.getLoginItemSettings(options);
+    return state.openAtLogin && state.executableWillLaunchAtLogin !== false;
   });
 
   ipcMain.handle('get-display-info', async () => {
@@ -439,7 +448,7 @@ function registerSystemIpc(ctx) {
           if (appsMatch) {
             const appsPart = appsMatch[1];
             // Si tiene formato ns:catId:appName, el appName es el último segmento
-            const segments = appsPart.split(':');
+            const segments = decodeURIComponent(appsPart).split(':');
             const appName = segments[segments.length - 1];
             if (appName) {
               // Extraer el título del parámetro query &title=
@@ -452,9 +461,8 @@ function registerSystemIpc(ctx) {
                   if (decoded.trim()) gameTitle = decoded.trim();
                 }
               } catch (_) { /* noop */ }
-              const mainWindow = state.mainWindow;
               console.log('[Epic] Iniciando seguimiento de instalación para:', appName, '/ título:', gameTitle);
-              startEpicInstallTracker(appName, gameTitle, epicLocalService, epicLibraryService, mainWindow);
+              startEpicInstallTracker(appName, gameTitle);
             }
           }
         } catch (trackErr) {

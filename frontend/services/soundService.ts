@@ -41,6 +41,17 @@ class SoundService {
 
   constructor() {
     this.loadSavedVolumes();
+    // Electron's overlay and Home share storage but have separate audio services.
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('storage', event => {
+        if (event.key === 'wps5_launcher_volume' || event.key === 'wps5_game_volume') {
+          this.loadSavedVolumes();
+          this.applyVolumes();
+          if (this.currentGameAudioPlayer) this.currentGameAudioPlayer.volume = this.gameVolume;
+          this.notifyVolumeListeners();
+        }
+      });
+    }
   }
 
   private loadSavedVolumes() {

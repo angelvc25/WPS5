@@ -205,6 +205,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setInterfaceOnline: enabled => ipcRenderer.invoke('wps-interface-online', enabled),
   openDeviceSettings: page => ipcRenderer.invoke('wps-device-settings', page),
   openDateTimeSettings: () => ipcRenderer.invoke('open-date-time-settings'),
+  consoleStartup: (enabled) => ipcRenderer.invoke('console-startup', enabled),
   getDisplayInfo: () => ipcRenderer.invoke('get-display-info'),
   // Cambia el modo de alto refresco ('auto' | 'on' | 'off'). El switch de
   // Chromium solo se puede aplicar al arrancar: requiere reiniciar.

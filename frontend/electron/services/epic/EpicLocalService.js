@@ -522,7 +522,7 @@ class EpicLocalService {
     const gamesByAppName = new Map();
 
     for (const manifest of manifests) {
-      if (this.isNonGameManifest(manifest)) continue;
+      if (manifest.bIsIncompleteInstall === true || this.isNonGameManifest(manifest)) continue;
 
       const appName = String(manifest.AppName).trim();
       const matchedApp = appList.find(
@@ -736,7 +736,7 @@ class EpicLocalService {
             if (!content || !content.trim()) continue;
             const manifest = JSON.parse(content);
             if (
-              manifest &&
+              manifest && !manifest.bIsIncompleteInstall &&
               manifest.AppName &&
               String(manifest.AppName).toLowerCase() === lowerTarget &&
               manifest.InstallLocation &&

@@ -348,6 +348,7 @@ let gameBackgrounded = false;
 // En Windows, 'F12' está reservado por el sistema/depurador para RegisterHotKey.
 // Usamos F10 como atajo principal y combinaciones adicionales como alternativa:
 const OVERLAY_HOTKEYS = ['F10', 'Alt+F12'];
+let stopPsGuide = null;
 let watcherRestartTimer = null;
 let watchedCombo = null;
 let xinputWatcherChild = null;
@@ -1550,11 +1551,13 @@ function syncOverlayPause() {
 
 function showOverlay() {
   const win = createOverlayWindow();
+  if (win.isMinimized()) win.restore();
   win.setIgnoreMouseEvents(false);
   win.setAlwaysOnTop(true, 'screen-saver');
   win.show();
   win.moveTop();
-  gameFocus.focus(win, true);
+  const running = !gameBackgrounded && gameSessionManager.getActiveSession()?.status === 'running';
+  gameFocus.focus(win, true, running ? activeGameInfo : null);
   syncOverlayPause();
   win.webContents.send('overlay-shown');
   hideWindowsTaskbar();
@@ -1575,15 +1578,18 @@ function isOverlayVisible() {
 
 function toggleOverlay(gamepadSource = null) {
   if (!overlayEnabled) return;
-  // XInput and navigator.getGamepads can report the same physical press.
+  // HID, XInput and Chromium can all report one physical press.
   if (gamepadSource) {
     const now = Date.now();
-    // The native watcher already waits for release between presses.
-    const delay = gamepadSource === 'native' && lastGamepadSource === 'native' ? 120 : 600;
+    // A throttled renderer can deliver an old press after the game regains focus.
+    if (gamepadSource === 'renderer' && lastGamepadSource === 'sony-hid' &&
+        !mainWindow?.isFocused() && now - lastGamepadToggleTime < 1500) return;
+    const delay = gamepadSource === lastGamepadSource && gamepadSource !== 'renderer' ? 120 : 600;
     if (now - lastGamepadToggleTime < delay) return;
     lastGamepadSource = gamepadSource;
     lastGamepadToggleTime = now;
   }
+  console.log('[Overlay]', gamepadSource || 'keyboard', isOverlayVisible() ? 'dismiss' : 'show');
   if (isOverlayVisible()) dismissOverlay();
   else showOverlay();
 }
@@ -1666,6 +1672,14 @@ function startGamepadOverlayListener() {
   if (overlayEnabled && xinputWatcherChild && watchedCombo === overlayCombo) return;
   stopGamepadOverlayListener();
   if (!overlayEnabled || process.platform !== 'win32') return;
+  if (overlayCombo === 'PS_START') {
+    try {
+      const { listenPsGuide } = require('./services/psGuide');
+      stopPsGuide = listenPsGuide(require('node-hid'), require('./psBattery'), () => toggleOverlay('sony-hid'));
+    } catch (err) {
+      console.warn('[PS Guide]', err.message);
+    }
+  }
   const file = resolveXinputWatcherPath();
   if (!file) {
     console.warn('[GamepadListener] No se encontró xinput-watcher.exe');
@@ -1694,6 +1708,8 @@ function startGamepadOverlayListener() {
 }
 
 function stopGamepadOverlayListener() {
+  stopPsGuide?.();
+  stopPsGuide = null;
   clearTimeout(watcherRestartTimer);
   watcherRestartTimer = null;
   const child = xinputWatcherChild;
@@ -3038,11 +3054,18 @@ function getInstalledSteamAppsDetailed() {
 }
 
 // ── Steam download progress tracking (real-time via content_log.txt + fs.watch) ──
-const downloadInfoCache = new Map();
+const { parseSteamLog, steamProgress } = require('./services/steamProgress');
+let downloadInfoCache = new Map();
+let lastLogRead = 0;
+let lastLogStamp;
+let logLines = [];
 const downloadWatchers = [];
 const watchedDirs = new Set();
 
 function parseContentLogForDownloads() {
+  if (Date.now() - lastLogRead < 900) return;
+  lastLogRead = Date.now();
+  downloadInfoCache.clear();
   const steamPath = getSteamInstallPath();
   if (!steamPath) return;
 
@@ -3051,67 +3074,22 @@ function parseContentLogForDownloads() {
 
   try {
     const stat = fs.statSync(logPath);
+    if (Date.now() - stat.mtimeMs > 75000) return;
+    const stamp = stat.size + ':' + stat.mtimeMs;
+    if (stamp === lastLogStamp) {
+      downloadInfoCache = parseSteamLog(logLines, Date.now());
+      return;
+    }
     const readSize = Math.min(stat.size, 512 * 1024);
     const fd = fs.openSync(logPath, 'r');
     const buffer = Buffer.alloc(readSize);
-    fs.readSync(fd, buffer, 0, readSize, stat.size - readSize);
-    fs.closeSync(fd);
+    try { fs.readSync(fd, buffer, 0, readSize, stat.size - readSize); }
+    finally { fs.closeSync(fd); }
 
-    const lines = buffer.toString('utf8').split(/\r?\n/);
-    const now = Date.now();
-
-    const parseTs = (line) => {
-      const m = line.match(/^\[(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\]/);
-      return m ? new Date(`${m[1]}T${m[2]}`).getTime() : now; // hora local
-    };
-
-    // Última velocidad registrada (solo si es reciente, para no arrastrar
-    // una velocidad vieja cuando la descarga ya se detuvo)
-    let lastSpeed = 0;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const m = lines[i].match(/Current download rate:\s*([\d.]+)\s*Mbps/i);
-      if (m) {
-        lastSpeed = (now - parseTs(lines[i])) < 5 * 60 * 1000 ? parseFloat(m[1]) : 0;
-        break;
-      }
-    }
-    const speedBps = (lastSpeed * 1000000) / 8;
-
-    // Último "update started" por AppID
-    const appUpdates = new Map();
-    for (const line of lines) {
-      const m = line.match(/AppID\s+(\d+)\s+update started\s*:\s*download\s+(\d+)\/(\d+)/i);
-      if (!m || isIgnoredSteamApp(m[1])) continue;
-      appUpdates.set(m[1], {
-        downloaded: parseInt(m[2], 10),
-        total: parseInt(m[3], 10),
-        timestamp: parseTs(line),
-      });
-    }
-
-    for (const [appId, info] of appUpdates) {
-      const cached = downloadInfoCache.get(appId);
-      const isNewUpdate = !cached || cached.startTs !== info.timestamp || cached.total !== info.total;
-      if (isNewUpdate) {
-        const elapsed = Math.max(0, (now - info.timestamp) / 1000);
-        downloadInfoCache.set(appId, {
-          startTs: info.timestamp,
-          total: info.total,
-          downloaded: Math.min(info.total, info.downloaded + speedBps * elapsed),
-          speed: lastSpeed,
-          updated: now,
-        });
-      }
-    }
-
-    // Avanzar la estimación de todas las descargas conocidas
-    for (const [, c] of downloadInfoCache) {
-      if (c.updated === now) continue;
-      c.downloaded = Math.min(c.total, c.downloaded + speedBps * ((now - c.updated) / 1000));
-      c.speed = lastSpeed;
-      c.updated = now;
-    }
-  } catch { /* ignore */ }
+    lastLogStamp = stamp;
+    logLines = buffer.toString('utf8').split(/\r?\n/).filter(line => /AppID |Current download rate:/i.test(line));
+    downloadInfoCache = parseSteamLog(logLines, Date.now());
+  } catch { /* Steam may rotate the log while reading. */ }
 }
 
 function setupDownloadWatchers() {
@@ -3154,16 +3132,6 @@ function getSteamDownloadProgress() {
 
   parseContentLogForDownloads();
 
-  // Bits reales de StateFlags (EAppState de SteamKit)
-  const STATE_UPDATE_RUNNING = 0x100;
-  const STATE_UPDATE_PAUSED = 0x200;
-  const STATE_UPDATE_STARTED = 0x400;
-  const STATE_VALIDATING = 0x20000;
-  const STATE_PREALLOCATING = 0x80000;
-  const STATE_DOWNLOADING = 0x100000;
-  const STATE_STAGING = 0x200000;
-  const STATE_COMMITTING = 0x400000;
-
   for (const steamappsDir of libraryFolders) {
     if (!fs.existsSync(steamappsDir)) continue;
 
@@ -3187,58 +3155,10 @@ function getSteamDownloadProgress() {
 
           const name = get('name');
           if (isIgnoredSteamApp(appId, name)) continue;
-          const bytesToDownload = parseInt(get('BytesToDownload') || '0', 10) || 0;
-          const bytesDownloaded = parseInt(get('BytesDownloaded') || '0', 10) || 0;
-          const bytesToStage = parseInt(get('BytesToStage') || '0', 10) || 0;
-          const bytesStaged = parseInt(get('BytesStaged') || '0', 10) || 0;
-          const stateFlags = parseInt(get('StateFlags') || '0', 10) || 0;
-
-          const downloading = (stateFlags & (STATE_DOWNLOADING | STATE_PREALLOCATING | STATE_UPDATE_RUNNING | STATE_UPDATE_STARTED)) !== 0;
-          const validating = (stateFlags & STATE_VALIDATING) !== 0;
-          const paused = (stateFlags & STATE_UPDATE_PAUSED) !== 0;
-          const isStaging = (stateFlags & (STATE_STAGING | STATE_COMMITTING)) !== 0;
-
-          const downloadingFolder = path.join(steamappsDir, 'downloading', appId);
-          const hasDownloadingFolder = fs.existsSync(downloadingFolder);
-
-          const realTimeInfo = downloadInfoCache.get(appId);
-
-          // Datos reales del manifiesto
-          const manifestTotal = isStaging && bytesToStage > 0 ? bytesToStage : bytesToDownload;
-          const manifestDone = isStaging && bytesToStage > 0 ? bytesStaged : bytesDownloaded;
-          const manifestFrac = manifestTotal > 0 ? manifestDone / manifestTotal : 0;
-
-          // Estimación en vivo (solo mientras realmente descarga)
-          const rt = (!isStaging && !paused) ? realTimeInfo : null;
-          const estFrac = rt && rt.total > 0 ? rt.downloaded / rt.total : 0;
-
-          let frac;
-          if (manifestFrac > 0) {
-            // El manifiesto manda; la estimación solo lo "adelanta" hasta un 3 %
-            frac = rt ? Math.min(Math.max(manifestFrac, estFrac), manifestFrac + 0.03) : manifestFrac;
-          } else {
-            frac = estFrac;
-          }
-          frac = Math.min(1, Math.max(0, frac));
-
-          const total = manifestTotal > 0 ? manifestTotal : (rt?.total || realTimeInfo?.total || 0);
-          const downloaded = Math.round(total * frac);
-          const percent = frac * 100;
-          const downloadSpeed = paused ? 0 : (rt?.speed || 0);
-
-          const isActive = downloading || validating || paused || isStaging || hasDownloadingFolder;
-
-          if (isActive) {
+          const progress = steamProgress(get, downloadInfoCache.get(appId));
+          if (progress) {
             seenAppIds.add(appId);
-            downloads.push({
-              appId, name,
-              bytesToDownload: total,
-              bytesDownloaded: downloaded,
-              bytesToStage, bytesStaged,
-              stateFlags,
-              downloading: downloading || hasDownloadingFolder,
-              validating, paused, percent, downloadSpeed,
-            });
+            downloads.push({ appId, name, ...progress });
           }
         } catch { /* ignore malformed manifest */ }
       }
@@ -3285,7 +3205,7 @@ app.whenReady().then(async () => {
     }
   }
 
-  // Backup timer: re-parse content_log.txt every 4 seconds for smooth progress
+  // Refresh active downloads even when Steam has not rewritten a manifest.
   downloadParseInterval = setInterval(() => {
     broadcastDownloadProgress();
   }, 2000);

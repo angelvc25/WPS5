@@ -114,4 +114,4 @@ function getPsBatteries() {
   return out;
 }
 
-module.exports = { getPsBatteries };
+module.exports = { getPsBatteries, SONY, MODELS, isBluetoothPath };
