@@ -37,6 +37,7 @@ import Animated, { cancelAnimation, Easing, Extrapolation, FadeIn, FadeOut, inte
 // WPS5 UI Expansion Components
 import DeleteConfirmView from '@/components/DeleteConfirmView';
 import FloatingSystemNav from '@/components/FloatingSystemNav';
+import { MenuPresence } from '@/components/FocusMotion';
 import GameContextMenu from '@/components/GameContextMenu';
 import GameDetailView from '@/components/GameDetailView';
 import LibraryGrid, { LibraryGridHandle } from '@/components/LibraryGrid';
@@ -756,6 +757,7 @@ export default function ConsoleHome() {
   const [isNotificationsCardOpen, setIsNotificationsCardOpen] = useState(false);
   const [isMusicCardOpen, setIsMusicCardOpen] = useState(false);
   const [isDownloadsCardOpen, setIsDownloadsCardOpen] = useState(false);
+  const [accessoriesOpen, setAccessoriesOpen] = useState(false);
   const [isSoundCardOpen, setIsSoundCardOpen] = useState(false);
   const [isPowerCardOpen, setIsPowerCardOpen] = useState(false);
 
@@ -833,6 +835,7 @@ export default function ConsoleHome() {
     deleteConfirmItem,
     selectedMediaIndex,
     isSystemNavCardExpanded,
+    quickPanelOpen: accessoriesOpen || isSoundCardOpen,
     isFriendsCardOpen,
     isNotificationsCardOpen,
     isUserModalVisible,
@@ -1270,8 +1273,8 @@ export default function ConsoleHome() {
     if (activeCardRef.current) {
       activeCardRef.current.measureInWindow((x, y, width, height) => {
         setContextMenuCoords({
-          left: x,
-          top: y,
+          left: Math.min(windowWidth - 550 * homeScale, x + width + 11 * homeScale),
+          top: Math.max(0, y - 7 * homeScale),
         });
         setIsContextMenuOpen(true);
         setContextMenuFocusIndex(0);
@@ -1279,8 +1282,8 @@ export default function ConsoleHome() {
       });
     } else {
       setContextMenuCoords({
-        left: 335,
-        top: 250,
+        left: 357 * homeScale,
+        top: 119 * homeScale,
       });
       setIsContextMenuOpen(true);
       setContextMenuFocusIndex(0);
@@ -1400,6 +1403,11 @@ export default function ConsoleHome() {
   };
 
   const handleSystemNavAction = (idx: number) => {
+    if (idx === 8) {
+      setAccessoriesOpen(true);
+      soundService.playActivation?.();
+      return;
+    }
     if (idx === 0) {
       // Inicio
       setFocusArea('main_carousel');
@@ -2615,10 +2623,12 @@ export default function ConsoleHome() {
       )}
 
       {/* Absolutely positioned context menu rendered at root level */}
+      <MenuPresence>
       {isContextMenuOpen && (
         <View
           style={{
             position: 'absolute',
+            pointerEvents: 'auto',
             left: contextMenuCoords.left,
             top: contextMenuCoords.top,
             zIndex: 9999,
@@ -2673,6 +2683,8 @@ export default function ConsoleHome() {
           />
         </View>
       )}
+
+      </MenuPresence>
 
       {/* === HOME UI ELEMENTS WRAPPER (Contracts subtly on view transition, backgrounds stay fixed) === */}
       <Animated.View
@@ -3126,6 +3138,7 @@ export default function ConsoleHome() {
         focusedIndex={modalSelectedIndex}
         isFocused={focusArea === 'header_user'}
         onPressItem={(index) => {
+          setSystemNavLevel(0);
           setModalSelectedIndex(index);
           handleSystemNavAction(index);
         }}
@@ -3149,6 +3162,8 @@ export default function ConsoleHome() {
         onMusicOpenChange={setIsMusicCardOpen}
         isDownloadsOpen={isDownloadsCardOpen}
         onDownloadsOpenChange={setIsDownloadsCardOpen}
+        accessoriesOpen={accessoriesOpen}
+        onAccessoriesChange={setAccessoriesOpen}
         isSoundOpen={isSoundCardOpen}
         onSoundOpenChange={setIsSoundCardOpen}
         isPowerOpen={isPowerCardOpen}

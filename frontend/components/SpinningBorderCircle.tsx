@@ -1,3 +1,4 @@
+import { IdleShimmer } from './FocusMotion';
 import React from 'react';
 import { View, Platform } from 'react-native';
 
@@ -77,30 +78,6 @@ export const SpinningBorderCirle = ({ size, spread, borderRadius }: SpinningBord
                           border-radius: 50%;
                         }
 
-                          /* --- ANIMACIÓN 2: DESTELLO DIAGONAL MÁS LARGO Y SUAVE --- */
-                          @keyframes wc-content-shimmer {
-                            0% { transform: translate3d(-160%, -50%, 0) rotate(48deg); opacity: 0; }
-                            15% { opacity: 1; }
-                            50% { opacity: 1; }
-                            70% { transform: translate3d(130%, -50%, 0) rotate(48deg); opacity: 0; }
-                            100% { transform: translate3d(130%, -50%, 0) rotate(48deg); opacity: 0; }
-                          }
-                          .wc-shimmer-line2 {
-                            position: absolute;
-                            top: 50%;
-                            left: 50%;
-                            width: 160%; 
-                            height: 420%; 
-                            background: linear-gradient(
-                              to right,
-                              transparent 0%,
-                              rgba(255, 255, 255, 0.01) 20%,
-                              rgba(255, 255, 255, 0.18) 50%, 
-                              rgba(255, 255, 255, 0.01) 80%,
-                              transparent 100%
-                            );
-                            animation: wc-content-shimmer 5s cubic-bezier(0.42, 0, 0.58, 1) infinite;
-                          }
                       `}
             </style>
 
@@ -108,6 +85,7 @@ export const SpinningBorderCirle = ({ size, spread, borderRadius }: SpinningBord
                 {/* El gradiente cónico gira aquí adentro, siendo recortado perfectamente por el padre */}
                 <div className="wc-spinning-inner" />
             </div>
+            <div style={{ position: "absolute", inset: 0, overflow: "hidden", borderRadius: "50%" }}><IdleShimmer /></div>
         </>
     );
 };

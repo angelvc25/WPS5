@@ -1249,25 +1249,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               {getSize('controller') === 0 ? (
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: vs(10), justifyContent: 'space-between' }}>
@@ -1355,25 +1336,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               {getSize('trophies') === 0 ? (
                 <View style={{ flex: 1, justifyContent: 'space-around' }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: px(9) }}>
@@ -1533,25 +1495,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               {getSize('news') === 0 ? (
                 <>
                   <View style={{ flex: 1, marginRight: vs(10) }}>
@@ -1614,25 +1557,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View style={styles.widgetIconWrap}>
                   <Ionicons name="add" size={20} color="#FFF" />
@@ -1686,25 +1610,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               {getSize('recently_played') === 0 ? (
                 <>
                   <View style={{ flexDirection: 'column', alignItems: 'flex-start', gap: vs(5), marginBottom: vs(6), maxWidth: s(180) }}>
@@ -1773,25 +1678,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               {getSize('friends') === 0 ? (
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: vs(5), marginBottom: vs(6) }}>
@@ -1905,25 +1791,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               {getSize('storage') === 0 ? (
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
@@ -2005,25 +1872,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 }}>
                 <Ionicons name="shuffle" size={17} color="#ffffff" />
                 <Text style={styles.widgetTitle}>{t('widgets.surpriseMe')}</Text>
@@ -2073,25 +1921,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 />
               )}
 
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved) && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 1,
-                    right: 1,
-                    bottom: 0,
-                    borderRadius: 10,
-                    zIndex: 5,
-                    overflow: 'hidden',
-                  } as any}
-                  pointerEvents="none"
-                >
-                  {/* @ts-ignore */}
-                  <div className="wc-shimmer-line2" />
-                </View>
-              )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View style={styles.widgetIconWrap}>
                   <Image source={require('@/assets/images/cambioFondo.png')} contentFit="contain" style={{ width: 30, height: 30 }} />

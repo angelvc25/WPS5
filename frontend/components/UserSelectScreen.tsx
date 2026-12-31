@@ -6,7 +6,7 @@ import { Image } from 'expo-image';
 import React, { useEffect, useRef, useState } from 'react';
 import {
     Animated,
-    Dimensions,
+    useWindowDimensions, TextInput,
     Easing,
     Platform,
     StyleSheet,
@@ -16,12 +16,16 @@ import {
 } from 'react-native';
 import { soundService } from '../services/soundService';
 import ProfilePinScreen from './ProfilePinScreen';
-import { deleteLocalProfile } from '@/services/localProfiles';
+import PSIcon from './PSIcon';
+import { PSIcons } from '@/constants/psIcons';
+import VirtualKeyboard from './VirtualKeyboard';
+import { Sweep, useTravel, panelMotion, MenuPresence } from './FocusMotion';
+import { renameLocalProfile, deleteLocalProfile } from '@/services/localProfiles';
 import { automaticProfile, hasPin, setAutomaticProfile } from '@/services/profileLogin';
 import BackgroundVideo from './BackgroundVideo';
 import PowerExpandedCard, { type PowerAction } from './PowerExpandedCard';
 import ProfileContextMenu, { ProfileMenuMode } from './ProfileContextMenu';
-import RadarFocusWrapper from './RadarFocusWrapper';
+
 
 import type { EmulatorConfig } from '../services/emulationService';
 import type { FieldSyncPreferences } from '../services/metadataPreferences';
@@ -107,9 +111,6 @@ interface ProfileMenuState {
   userId: string;
   mode: ProfileMenuMode;
   index: number;
-  /** Coordenadas de pantalla donde se ancla el menú (a la derecha del avatar). */
-  left: number;
-  top: number;
 }
 
 const DEFAULT_SYNC_PREFERENCES: SyncPreferences = {
@@ -144,17 +145,21 @@ const DEFAULT_USERS: UserProfile[] = [
 export default function UserSelectScreen({ onUserSelected, allowAutoLogin, inputEnabled = true }: UserSelectScreenProps) {
   const { t } = useTranslation();
   const autoAttempted = useRef(false);
-  const [challenge, setChallenge] = useState<{ user: UserProfile; action: 'unlock' | 'delete' } | null>(null);
+  const [challenge, setChallenge] = useState<{ user: UserProfile; action: 'unlock' | 'delete' | 'rename' } | null>(null);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [homeBg, setHomeBg] = useState<string | null>(null);
+  const { width, height } = useWindowDimensions();
+  const scale = Math.min(width / 1920, height / 1080);
+  const [renaming, setRenaming] = useState<UserProfile | null>(null);
+  const [draft, setDraft] = useState('');
+  const [renameError, setRenameError] = useState(false);
+  const saving = useRef(false);
+  const [lastIndex, setLastIndex] = useState(1);
   const [time, setTime] = useState('');
   const [inputMode, setInputMode] = useState<'keyboard' | 'gamepad'>('keyboard');
   // Menú contextual del perfil (Options / S / X / M o pulsación larga).
   const [menu, setMenu] = useState<ProfileMenuState | null>(null);
   const [isPowerMenuOpen, setIsPowerMenuOpen] = useState(false);
-  // Ref de la tarjeta enfocada: sirve para anclar el menú junto al avatar.
-  const focusedCardRef = useRef<any>(null);
 
   const animatedIndex = useRef(new Animated.Value(0)).current;
 
@@ -162,7 +167,6 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
   // Al elegir perfil: los demás elementos se desvanecen, el seleccionado se
   // centra y su radar pulsa hasta que _layout desmonta esta pantalla (Home listo).
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [titleH, setTitleH] = useState(0);
   const othersOpacity = useRef(new Animated.Value(1)).current;
   const centerShift = useRef(new Animated.Value(0)).current;
 
@@ -180,10 +184,6 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
   inputEnabledRef.current = inputEnabled && !challenge;
 
   // ── Inject CSS animations once ──────────────────────────────────────────
-  // `shimmerMove` NO se define aquí: lo inyecta RadarFocusWrapper de forma
-  // global (y con translate3d en vez de left/top). Si se redefiniera aquí,
-  // esta versión antigua ganaría por orden de inserción y volvería a
-  // animar propiedades de layout en cada frame.
   useEffect(() => {
     const style = document.createElement('style');
     style.textContent = `
@@ -263,17 +263,43 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
 
   // ── Menú contextual de perfil ───────────────────────────────────────────
   const openProfileMenu = (userId: string) => {
-    const place = (left: number, top: number) => {
-      setMenu({ userId, mode: 'menu', index: 0, left, top });
+    setMenu({ userId, mode: 'menu', index: 0 });
+  };
+
+  const addUser = () => {
+    const newUser: UserProfile = {
+      id: Date.now().toString(),
+      name: `Player ${users.length + 1}`,
+      avatar: 'assets/images/userDefault.jpeg',
+      color: '#FFCC00',
+      settings: { autoPlayVideo: true, syncPreferences: DEFAULT_SYNC_PREFERENCES, language: 'en' },
     };
-    const node = focusedCardRef.current;
-    if (node && typeof node.getBoundingClientRect === 'function') {
-      const r = node.getBoundingClientRect();
-      place(r.right + 10, r.top + 30);
-    } else if (node && typeof node.measureInWindow === 'function') {
-      node.measureInWindow((x: number, y: number, w: number) => place(x + w + 10, y + 30));
-    } else {
-      place(window.innerWidth / 2 + 120, window.innerHeight / 2 - 80);
+    const newList = [...users, newUser];
+    setUsers(newList);
+    localStorage.setItem('console_users', JSON.stringify(newList));
+    if (Platform.OS === 'web' && (window as any).electronAPI) {
+      (window as any).electronAPI.saveUsers(newList);
+    }
+    setHoveredId(newUser.id);
+  };
+
+  const startRename = (user: UserProfile) => {
+    setDraft(user.name);
+    setRenameError(false);
+    setRenaming(user);
+  };
+
+  const saveName = async (value: string) => {
+    if (!renaming || saving.current) return;
+    if (!value.trim() || value.length > 32) { setRenameError(true); return; }
+    saving.current = true;
+    try {
+      setUsers(await renameLocalProfile(renaming.id, value));
+      setRenaming(null);
+    } catch {
+      setRenameError(true);
+    } finally {
+      saving.current = false;
     }
   };
 
@@ -304,7 +330,12 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
   };
 
   const runMenuAction = (current: ProfileMenuState, optionIndex: number) => {
-    if (current.mode === 'menu') {
+    if (current.mode === 'menu' && optionIndex === 0) {
+      setMenu(null);
+      const user = users.find(u => u.id === current.userId);
+      if (user && hasPin(user.id)) setChallenge({ user, action: 'rename' });
+      else if (user) startRename(user);
+    } else if (current.mode === 'menu') {
       // Paso 1 -> pedir confirmación (el foco arranca en "Cancelar", por seguridad).
       setMenu({ ...current, mode: 'confirm', index: 1 });
     } else if (optionIndex === 0) {
@@ -317,22 +348,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
     }
   };
 
-  // ── Background pulse (fallback) ─────────────────────────────────────────
-  const bgPulse = useRef(new Animated.Value(0)).current;
-
   useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(bgPulse, { toValue: 1, duration: 4000, useNativeDriver: false }),
-        Animated.timing(bgPulse, { toValue: 0, duration: 4000, useNativeDriver: false }),
-      ])
-    ).start();
-
-    if (Platform.OS === 'web') {
-      const savedBg = localStorage.getItem('home_background');
-      if (savedBg) setHomeBg(savedBg);
-    }
-
     // Clock
     const updateTime = () => {
       const now = new Date();
@@ -347,12 +363,17 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
 
     // ── Keyboard navigation ──────────────────────────────────────────────
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!inputEnabledRef.current) return;
+      if (!inputEnabledRef.current || isPowerMenuOpen) return;
+      if (renaming) {
+        if (e.key === 'Escape' && !saving.current) setRenaming(null);
+        return;
+      }
       if (selectedRef.current) return; // ya hay un perfil elegido: entrada bloqueada
       if (!(e as any).fromGamepad) setInputMode('keyboard');
       // Con el menú abierto, todo el input se redirige al menú.
       if (menu) {
-        const optionCount = menu.mode === 'menu' ? 1 : 2;
+        if (e.repeat && e.key === 'Enter') return;
+        const optionCount = 2;
         if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
           soundService.playBack?.();
           setMenu(null);
@@ -371,7 +392,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
 
       // Options (mando) / S / X / M -> menú contextual del perfil enfocado.
       if (
-        ['s', 'S', 'x', 'X', 'm', 'M'].includes(e.key) &&
+        ['o', 'O', 's', 'S', 'x', 'X', 'm', 'M'].includes(e.key) &&
         hoveredId && hoveredId !== 'add' && hoveredId !== 'power'
       ) {
         soundService.playContextMenu?.();
@@ -392,31 +413,18 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
         soundService.playNavigation();
         setHoveredId(allIds[currentIndex - 1]);
       } else if (e.key === 'ArrowDown') {
-        if (hoveredId !== 'power') { soundService.playNavigation(); setHoveredId('power'); }
+        if (hoveredId !== 'power') { soundService.playNavigation(); setLastIndex(currentIndex); setHoveredId('power'); }
       } else if (e.key === 'ArrowUp') {
         if (hoveredId === 'power') {
           soundService.playNavigation();
-          setHoveredId(users.length > 0 ? users[0].id : 'add');
+          setHoveredId(allIds[lastIndex] ?? 'add');
         }
       } else if (e.key === 'Enter') {
         soundService.playActivation();
         if (hoveredId === 'power') {
           setIsPowerMenuOpen(true);
         } else if (hoveredId === 'add') {
-          const newUser: UserProfile = {
-            id: Date.now().toString(),
-            name: `Player ${users.length + 1}`,
-            avatar: 'assets/images/userDefault.jpeg',
-            color: '#FFCC00',
-            settings: { autoPlayVideo: true, syncPreferences: DEFAULT_SYNC_PREFERENCES, language: 'en' },
-          };
-          const newList = [...users, newUser];
-          setUsers(newList);
-          localStorage.setItem('console_users', JSON.stringify(newList));
-          if (Platform.OS === 'web' && (window as any).electronAPI) {
-            (window as any).electronAPI.saveUsers(newList);
-          }
-          setHoveredId(newUser.id);
+          addUser();
         } else {
           const user = users.find(u => u.id === hoveredId);
           if (user) handleSelect(user);
@@ -428,7 +436,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
     const handleWheel = (e: WheelEvent) => {
       if (!inputEnabledRef.current) return;
       if (selectedRef.current) return;
-      if (wheelTimeout || menu) return;
+      if (wheelTimeout || menu || renaming) return;
 
       const totalItems = users.length + 1;
       const allIds = ['add', ...users.map(u => u.id)];
@@ -510,7 +518,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
         window.removeEventListener('wheel', handleWheel);
       }
     };
-  }, [hoveredId, users, menu]);
+  }, [hoveredId, users, menu, renaming, lastIndex, isPowerMenuOpen]);
 
   const handleSelect = (user: UserProfile) => {
     if (!inputEnabledRef.current) return;
@@ -547,36 +555,30 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
     ]).start(() => onUserSelected(user));
   };
 
-  const bgInterpolate = bgPulse.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['rgba(0,212,255,0.03)', 'rgba(0,212,255,0.08)'],
-  });
-
   const totalItems = users.length + 1;
   const allIds = ['add', ...users.map(u => u.id)];
   const currentIndex = allIds.indexOf(hoveredId || 'add');
-  const safeIndex = currentIndex === -1 ? 0 : currentIndex;
+  const safeIndex = currentIndex < 0 ? Math.min(lastIndex, users.length) : currentIndex;
+  const travel = useTravel(safeIndex, Infinity);
   const middleIndex = (totalItems - 1) / 2;
 
   useEffect(() => {
-    Animated.spring(animatedIndex, {
+    Animated.timing(animatedIndex, {
       toValue: safeIndex,
       useNativeDriver: Platform.OS !== 'web',
-      friction: 8,
-      tension: 40,
+      duration: 320,
+      easing: Easing.bezier(.16, 1, .3, 1),
     }).start();
   }, [safeIndex]);
 
   const translateX = animatedIndex.interpolate({
     inputRange: [-10, 100],
-    outputRange: [(middleIndex - -10) * 204, (middleIndex - 100) * 204]
+    outputRange: [(middleIndex - -10) * 352, (middleIndex - 100) * 352]
   });
 
-  // Al elegir perfil, la fila sube lo justo para que el usuario quede en el
-  // centro vertical real de la pantalla (compensa el bloque de título oculto).
   const translateY = centerShift.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, -(titleH / 2 + 20)],
+    outputRange: [0, -5],
   });
 
   if (challenge) {
@@ -586,10 +588,11 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
         <BackgroundVideo source={require('@/assets/video/waves_ajustes.mp4')} style={StyleSheet.absoluteFillObject}
           resizeMode={ResizeMode.COVER} shouldPlay isLooping muted />
         <View style={{ ...StyleSheet.absoluteFillObject, paddingHorizontal: '4%', paddingVertical: '3%', backgroundColor: 'rgba(10,10,16,0.34)' }}>
-          <ProfilePinScreen id={user.id} user={user} action={action} onCancel={() => setChallenge(null)}
+          <ProfilePinScreen id={user.id} user={user} action={action === 'rename' ? 'unlock' : action} onCancel={() => setChallenge(null)}
             onDone={() => {
               setChallenge(null);
               if (action === 'delete') deleteUser(user.id);
+              else if (action === 'rename') startRename(user);
               else finishSelection(user);
             }} />
         </View>
@@ -613,121 +616,91 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
       />
       <View style={styles.overlay} />
 
-      {/* CLOCK */}
-      <Animated.View style={[styles.topRight, { opacity: othersOpacity }]}>
-        <Text style={styles.timeText}>{time}</Text>
-      </Animated.View>
-
-      {/* TITLE */}
-      <Animated.View
-        style={[styles.titleArea, { opacity: othersOpacity }]}
-        onLayout={(e) => setTitleH(e.nativeEvent.layout.height)}
-      >
-        <Text style={styles.title}>{t('userSelect.title')}</Text>
-        <Text style={styles.subtitle}>{t('userSelect.subtitle')}</Text>
-      </Animated.View>
-
-      {/* USER CARDS */}
-      <Animated.View style={[styles.cardsRow, { transform: [{ translateX }, { translateY }] }]}>
-
-        {/* ADD USER */}
-        <Animated.View style={{
-          opacity: Animated.multiply(
-            animatedIndex.interpolate({
-              inputRange: [-2, -1, 0, 1, 2],
-              outputRange: [0.1, 0.4, 1, 0.4, 0.1],
-              extrapolate: 'clamp'
-            }),
-            othersOpacity
-          )
-        }}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            style={styles.cardWrapper}
-            onPress={() => { }}
-          >
-            <View style={[styles.card, hoveredId === 'add' && styles.cardFocused]}>
-              <View style={styles.addIconCircle}>
-                <Ionicons name="add" size={40} color="#FFF" />
-              </View>
-            </View>
-            <Text style={styles.userName}>{t('userSelect.addUser')}</Text>
-          </TouchableOpacity>
+      <View style={{ position: 'absolute', width: 1920, height: 1080, alignItems: 'center',
+        transform: [{ scale }], justifyContent: 'center' }}>
+        <Animated.View style={{ position: 'absolute', top: 49, right: 80, opacity: othersOpacity }}>
+          <Text style={{ fontFamily: 'SSTLight', fontSize: 32, color: '#fff' }}>{time}</Text>
+        </Animated.View>
+        <Animated.View style={{ position: 'absolute', top: 143, alignItems: 'center', opacity: othersOpacity }}>
+          <Text style={{ color: '#fff', fontFamily: 'SSTLight', fontSize: 56 }}>{t('userSelect.title')}</Text>
+          <Text style={{ color: '#ffffffa6', fontFamily: 'SSTRg', fontSize: 28, marginTop: 16 }}>{t('userSelect.subtitle')}</Text>
         </Animated.View>
 
-        {/* USERS */}
-        {users.map((user, idx) => {
-          const isFocused = hoveredId === user.id;
-          const itemIndex = idx + 1;
-          const isSelected = selectedId === user.id;
-          const baseOpacity = animatedIndex.interpolate({
-            inputRange: [itemIndex - 2, itemIndex - 1, itemIndex, itemIndex + 1, itemIndex + 2],
-            outputRange: [0.1, 0.4, 1, 0.4, 0.1],
-            extrapolate: 'clamp'
-          });
-          return (
-            <Animated.View key={user.id} style={{
-              opacity: isSelected ? baseOpacity : Animated.multiply(baseOpacity, othersOpacity)
-            }}>
-              <TouchableOpacity
-                ref={isFocused ? focusedCardRef : undefined}
-                activeOpacity={0.8}
-                style={styles.cardWrapper}
-                onPress={() => handleSelect(user)}
-                onLongPress={() => { if (isFocused && !selectedRef.current) openProfileMenu(user.id); }}
-              >
-                {/* ¡Toda la magia ocurre aquí dentro de manera limpia! */}
-                <View style={{ width: 205, height: 205, alignItems: 'center', justifyContent: 'center' }}>
-                  {/* Anillos que se expanden: solo CSS, así siguen fluidos aunque Home esté bloqueando el hilo de JS. */}
-                  {isSelected && Platform.OS === 'web' && (
-                    <>
-                      <div style={{
-                        position: 'absolute', inset: 0, margin: 'auto', width: 180, height: 180,
-                        borderRadius: '50%', border: '2px solid rgba(255,255,255,0.55)',
-                        pointerEvents: 'none', animation: 'wps5UserRing 2.4s ease-out infinite',
-                      }} />
-                      <div style={{
-                        position: 'absolute', inset: 0, margin: 'auto', width: 180, height: 180,
-                        borderRadius: '50%', border: '2px solid rgba(255,255,255,0.55)',
-                        pointerEvents: 'none', animation: 'wps5UserRing 2.4s ease-out 1.2s infinite',
-                      }} />
-                    </>
-                  )}
-                  <div style={isSelected && Platform.OS === 'web'
-                    ? { display: 'flex', animation: 'wps5UserPulse 1.8s ease-in-out infinite' }
-                    : { display: 'flex' }}>
-                    <RadarFocusWrapper id={user.id} isFocused={isFocused} size={205} innerSize={isFocused ? 180 : 160}>
-                      <View style={[styles.card, isFocused && styles.cardFocused]}>
-                        <Image
-                          source={{ uri: (user.settings?.useSteamAvatar && user.steamAvatarUrl) ? user.steamAvatarUrl : ((user as any).avatarBase64 || user.avatar) }}
-                          style={styles.avatarImg}
-                        />
-                      </View>
-                    </RadarFocusWrapper>
+        <Animated.View style={{ flexDirection: 'row', flexShrink: 0, top: 5, transform: [{ translateX }, { translateY }] }}>
+          {allIds.map((id, index) => {
+            const user = users[index - 1];
+            const avatar = user?.settings?.useSteamAvatar && user.steamAvatarUrl
+              ? user.steamAvatarUrl : (user as any)?.avatarBase64 || user?.avatar;
+            const focused = hoveredId === id;
+            const chosen = selectedId === id;
+            const opacity = animatedIndex.interpolate({
+              inputRange: [index - 2, index - 1, index, index + 1, index + 2],
+              outputRange: [.35, .63, 1, .63, .35], extrapolate: 'clamp',
+            });
+            return (
+              <Animated.View key={id} style={{ width: 352, height: 310, alignItems: 'center',
+                opacity: chosen ? 1 : Animated.multiply(opacity, othersOpacity) }}>
+                {focused && !chosen && (
+                  <View style={{ position: 'absolute', bottom: 314, alignItems: 'center' }}>
+                    <Text style={{ fontFamily: 'SSTBold', fontSize: 16, color: '#fff' }}>1</Text>
+                    <Image source={require('@/assets/images/controller2.png')} contentFit="contain"
+                      style={{ width: 40, height: 40, tintColor: '#fff' }} />
+                  </View>
+                )}
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={user?.name ?? t('userSelect.addUser')}
+                  activeOpacity={.8} style={{ width: 310, height: 310, alignItems: 'center', justifyContent: 'center' }}
+                  onPress={() => {
+                    if (!focused) setHoveredId(id);
+                    else if (user) handleSelect(user);
+                    else addUser();
+                  }}
+                  onLongPress={() => {
+                    if (user && !selectedRef.current) { setHoveredId(id); openProfileMenu(id); }
+                  }}>
+                  <div className="wps-motion" style={{ width: 290, height: 290, borderRadius: '50%',
+                    position: 'relative', transform: focused ? 'scale(1)' : 'scale(.724)',
+                    transition: 'transform 300ms cubic-bezier(.16,1,.3,1)',
+                    animation: chosen ? 'wps5UserPulse 1.8s ease-in-out infinite' : undefined }}>
+                    {focused && !menu && <div style={{ position: 'absolute', inset: -10, borderRadius: '50%',
+                      border: '3px solid #c6d1e594', background: '#ffffff14',
+                      animation: chosen ? 'wps5UserRing 1.5s ease-out infinite' : undefined }} />}
+                    <View style={{ width: '100%', height: '100%', borderRadius: 145, backgroundColor: '#ffffff24',
+                      overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+                      {user ? <Image style={{ width: '100%', height: '100%' }} contentFit="cover"
+                        source={avatar && avatar !== 'assets/images/userDefault.jpeg' ? { uri: avatar } : require('@/assets/images/userDefault.jpeg')} />
+                        : <Ionicons name="add" size={104} color="#fff" />}
+                      {focused && !chosen && !menu && <Sweep direction={travel} radius="50%" />}
+                    </View>
                   </div>
-                </View>
-                <Text style={[styles.userName, isFocused && styles.userNameFocused]}>
-                  {user.name}
-                </Text>
-              </TouchableOpacity>
-            </Animated.View>
-          );
-        })}
-      </Animated.View>
+                </TouchableOpacity>
+                {!chosen && <Text numberOfLines={1} style={{ position: 'absolute', top: 325, maxWidth: 330,
+                  fontSize: 30, color: '#fff', fontFamily: 'SSTRg' }}>{user?.name ?? t('userSelect.addUser')}</Text>}
+                {user && focused && !chosen && (
+                  <TouchableOpacity accessibilityRole="button" onPress={() => openProfileMenu(id)}
+                    style={{ position: 'absolute', top: 384, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    {inputMode === 'gamepad' ? <Ionicons name="menu" size={28} color="#ddd" />
+                      : <Text style={{ borderWidth: 1, borderColor: '#aaa', color: '#ddd', borderRadius: 4,
+                        fontSize: 16, paddingHorizontal: 7, paddingVertical: 2 }}>O</Text>}
+                    <Text style={styles.hint}>{t('cc.options')}</Text>
+                  </TouchableOpacity>
+                )}
+              </Animated.View>
+            );
+          })}
+        </Animated.View>
 
-      {/* POWER BUTTON */}
-      <Animated.View
-        style={[styles.powerWrapper, { opacity: othersOpacity }]}
-        pointerEvents={selectedId ? 'none' : 'auto'}
-      >
-        <TouchableOpacity
-          style={[styles.powerButton, hoveredId === 'power' && styles.powerButtonFocused]}
-          activeOpacity={0.7}
-          onPress={() => setIsPowerMenuOpen(true)}
-        >
-          <Ionicons name="power" size={35} color={hoveredId === 'power' ? '#000000ff' : '#FFF'} />
-        </TouchableOpacity>
-      </Animated.View>
+        <Animated.View style={{ position: 'absolute', bottom: 30, opacity: othersOpacity }}>
+          <TouchableOpacity style={[styles.powerButton, hoveredId === 'power' && styles.powerButtonFocused]}
+            activeOpacity={.7} onPress={() => setIsPowerMenuOpen(true)}>
+            <Ionicons name="power" size={35} color={hoveredId === 'power' ? '#000' : '#fff'} />
+          </TouchableOpacity>
+        </Animated.View>
+        <Animated.View style={{ position: 'absolute', bottom: 36, right: 48, flexDirection: 'row',
+          gap: 10, alignItems: 'center', opacity: othersOpacity }}>
+          <PSIcon char={PSIcons.cross} size={30} color="#ddd" />
+          <Text style={styles.hint}>{t('common.select')}</Text>
+        </Animated.View>
+      </View>
 
       <PowerExpandedCard
         isOpen={isPowerMenuOpen}
@@ -751,15 +724,17 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
       />
 
       {/* PROFILE CONTEXT MENU */}
+      <MenuPresence>
       {menu && (
         <>
           <TouchableOpacity
             activeOpacity={1}
-            style={styles.menuBackdrop}
+            style={[styles.menuBackdrop, { pointerEvents: 'auto' }]}
             onPress={() => setMenu(null)}
           />
-          <View style={{ position: 'absolute', left: menu.left, top: menu.top, zIndex: 9999 }}>
+          <View style={{ position: 'absolute', left: width / 2 + 161 * scale, top: height / 2 - 150 * scale, zIndex: 9999 }}>
             <ProfileContextMenu
+              scale={scale}
               mode={menu.mode}
               focusedIndex={menu.index}
               userName={users.find(u => u.id === menu.userId)?.name ?? ''}
@@ -768,142 +743,45 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
           </View>
         </>
       )}
+      </MenuPresence>
+      {renaming && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000a', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }]}>
+          {inputMode === 'gamepad' ? (
+            <VirtualKeyboard visible value={draft} onChange={setDraft} onConfirm={saveName}
+              onClose={() => { if (!saving.current) setRenaming(null); }} />
+          ) : (
+            <View style={[panelMotion as any, { width: 560 * scale, padding: 32 * scale, gap: 24 * scale, backgroundColor: '#202226' }]}>
+              <Text style={{ color: 'white', fontFamily: 'SSTLight', fontSize: 32 * scale }}>{t('userSelect.rename')}</Text>
+              <TextInput autoFocus selectTextOnFocus maxLength={32} value={draft} onChangeText={setDraft}
+                onSubmitEditing={() => saveName(draft)}
+                style={{ color: 'white', fontSize: 28 * scale, padding: 14 * scale, backgroundColor: '#111318' }} />
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <TouchableOpacity onPress={() => { if (!saving.current) setRenaming(null); }}>
+                  <Text style={styles.hint}>{t('common.cancel')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => saveName(draft)}>
+                  <Text style={styles.hint}>{t('common.save')}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          {renameError && <Text style={{ position: 'absolute', top: '16%', color: '#ffb5aa', fontSize: 24 * scale }}>{t('userSelect.renameError')}</Text>}
+        </View>
+      )}
     </View>
   );
 }
 
-const { width } = Dimensions.get('window');
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  customBg: {
-    ...StyleSheet.absoluteFillObject,
-    opacity: 1,
-  },
+  container: { flex: 1, backgroundColor: '#0e101b', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundImage: 'radial-gradient(ellipse at 15% 0%, #cfab9d55, transparent 55%), linear-gradient(110deg, #37343c44, #090d2044)',
   },
-  topRight: {
-    position: 'absolute',
-    top: 40,
-    right: 60,
-  },
-  timeText: {
-    color: '#FFF',
-    fontSize: 22,
-    fontFamily: 'SSTLight',
-    fontWeight: '300',
-    letterSpacing: 1,
-  },
-  titleArea: {
-    alignItems: 'center',
-    marginBottom: 80,
-    marginTop: -40,
-  },
-  title: {
-    color: '#FFF',
-    fontSize: 48,
-    fontFamily: 'SSTLight',
-    fontWeight: '300',
-    letterSpacing: 2,
-    marginBottom: 10,
-  },
-  subtitle: {
-    color: '#c0c0c0ff',
-    fontSize: 23,
-    fontFamily: 'SSTLight',
-    fontWeight: '300',
-    letterSpacing: 0.5,
-  },
-  cardsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 50,
-  },
-  cardWrapper: {
-    alignItems: 'center',
-    width: 194,
-    height: 280,
-    justifyContent: 'center',
-  },
-  // Outer container that holds the canvas + circle (no overflow clip here)
-  avatarStack: {
-    width: 164,
-    height: 164,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  card: {
-    width: 160,
-    height: 160,
-    borderRadius: 80,        // 50% via number
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
-    borderWidth: 0,          // border removed — radar canvas handles it
-    zIndex: 1,
-  },
-  cardFocused: {
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    boxShadow: '0px 0px 20px rgba(0, 0, 0, 0.4)',
-    elevation: 10,
-  },
-  avatarImg: {
-    width: '100%',
-    height: '100%',
-  },
-  addIconCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  userName: {
-    color: '#AAA',
-    fontSize: 18,
-    fontFamily: 'SSTRg',
-    fontWeight: '400',
-    textAlign: 'center',
-    marginTop: 15,
-  },
-  userNameFocused: {
-    color: '#FFF',
-    fontWeight: '400',
-    //fontStyle: 'italic',
-  },
-  optionsHint: {
-    position: 'absolute',
-    bottom: 5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  powerWrapper: {
-    position: 'absolute',
-    bottom: 50,
-    alignSelf: 'center',
-  },
+  hint: { fontFamily: 'SSTMedium', color: '#fff', fontSize: 24 },
   powerButton: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
+    width: 74, height: 74, borderRadius: 37, backgroundColor: '#ffffff18',
+    justifyContent: 'center', alignItems: 'center',
   },
   powerButtonFocused: {
     backgroundColor: '#ffffffff',
@@ -915,13 +793,5 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0,0,0,0.55)',
     zIndex: 9990,
-  },
-  bottomRightHint: {
-    position: 'absolute',
-    bottom: 40,
-    right: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
   },
 });

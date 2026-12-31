@@ -1,3 +1,4 @@
+import { useTravel } from './FocusMotion';
 import { DownloadProgressFill } from './DownloadProgressFill';
 import { isRetroPlatform } from '@/constants/platforms';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -551,6 +552,7 @@ const ConsoleCarouselComponent = ({
   const spinningBorderOpacity = useSharedValue(isCarouselFocused && !isLaunching && !isContextMenuOpen ? 1 : 0);
   const spinningBorderScale = useSharedValue(isCarouselFocused ? 1 : 1.15);
   const prevFocusAreaRef = React.useRef(focusArea);
+  const travel = useTravel(activeIndex, Infinity);
   const prevActiveIndexRef = React.useRef(prevActiveIndex);
   const spinTimeoutRef = React.useRef<any>(null);
   const justEnteredCarouselRef = React.useRef(false);
@@ -689,7 +691,7 @@ const ConsoleCarouselComponent = ({
         ref={scrollRef}
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingLeft: LEFT_PADDING, paddingRight: RIGHT_PADDING, marginTop: CARD_SIZE * 20 / 106 }}
+        contentContainerStyle={{ '--cover-sweep': travel === 'left' ? 'reverse' : 'normal', paddingLeft: LEFT_PADDING, paddingRight: RIGHT_PADDING, marginTop: CARD_SIZE * 20 / 106 } as any}
         snapToInterval={ITEM_WIDTH}
         snapToAlignment="start"
         decelerationRate="fast"

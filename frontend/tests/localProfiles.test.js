@@ -66,3 +66,20 @@ test('A missing profile or failed save leaves local data intact', async () => {
   assert.equal(writes, 1);
   assert.deepEqual(data, previous);
 });
+
+test('Renaming by ID keeps login settings and other profiles intact', async () => {
+  const { profiles, data, login } = setup(async () => ({ success: true }));
+  await profiles.renameLocalProfile('b', '  Angel  ');
+  assert.deepEqual(profiles.localProfiles().map(p => p.name), ['Alex', 'Angel']);
+  assert.equal(login.automaticProfile(), 'b');
+  assert.equal(data.get('wps5.pin.v1.b'), 'b');
+  await assert.rejects(profiles.renameLocalProfile('b', '   '));
+  await assert.rejects(profiles.renameLocalProfile('missing', 'Player'));
+  assert.equal(profiles.localProfiles()[1].name, 'Angel');
+});
+
+test('Failed rename does not change cached profiles', async () => {
+  const { profiles } = setup(async () => ({ success: false }));
+  await assert.rejects(profiles.renameLocalProfile('a', 'New name'));
+  assert.equal(profiles.localProfiles()[0].name, 'Alex');
+});

@@ -231,7 +231,9 @@ test('El editor presenta una sola descripción, el estado del widget y la vista 
 });
 
 test('El anillo rodea la portada con el mismo margen en los cuatro lados', () => {
-  const { SpinningBorderConic } = load('../components/SpinningBorderConic.tsx');
+  const { SpinningBorderConic } = load('../components/SpinningBorderConic.tsx', {
+    './FocusMotion': load('../components/FocusMotion.tsx'),
+  });
   const { AnimatedCardWrapper } = load('../components/AnimatedCardWrapper.tsx', {
     '@/hooks/useLauncherSettled': { useIntroReady: () => true, useSplashDone: () => true },
   });
@@ -245,6 +247,8 @@ test('El anillo rodea la portada con el mismo margen en los cuatro lados', () =>
     const gap = margin + 4 * cardSize / 106 - (scale - 1) * cardSize / 2 - spread * scale;
     assert.ok(Math.abs(gap * 106 / cardSize - 5) < 1);
     assert.match(html, /left:0;right:0;bottom:0/);
+    assert.match(html, /wps-cover-sheen/);
+    assert.equal(html.match(/wps-idle-glint/g)?.length, 1);
   }
 });
 
@@ -501,4 +505,91 @@ test('System notices use verified versions and track unseen themes per profile',
   version = '1.1.9';
   await notices.checkLauncherUpdate();
   assert.equal(notices.useRelease(), undefined);
+});
+
+test('Profile menu has two actions, keeps cancel selected and matches the game menu', () => {
+  const { JSDOM } = require('jsdom');
+  const native = { ...require('react-native-web'), useWindowDimensions: () => ({ width: 1920, height: 1080 }) };
+  const motion = load('../components/FocusMotion.tsx', { 'react-native': native });
+  const mocks = { 'react-native': native, './FocusMotion': motion,
+    '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) } };
+  const Profile = load('../components/ProfileContextMenu.tsx', mocks).default;
+  const Game = load('../components/GameContextMenu.tsx', mocks).default;
+  const render = (component, props) => new JSDOM(renderToStaticMarkup(React.createElement(component, props))).window.document;
+  const labels = doc => Array.from(doc.querySelectorAll('[role=button]'), row => row.textContent);
+  const profile = render(Profile, { mode: 'menu', focusedIndex: 0, scale: 1 });
+  assert.deepEqual(labels(profile), ['userSelect.rename\u2026', 'userSelect.deleteProfile']);
+  const confirm = render(Profile, { mode: 'confirm', focusedIndex: 1, scale: 1 });
+  assert.equal(confirm.querySelector('[aria-current=true]').textContent, 'common.cancel');
+  const game = render(Game, { mode: 'carousel', focusedIndex: 3 });
+  assert.equal(labels(game).length, 5);
+  assert.equal(game.querySelector('[aria-current=true]').textContent, 'context.favorite');
+  assert.equal(game.querySelector('.wps-motion').style.width, '540px');
+  for (const doc of [profile, confirm, game]) {
+    assert.equal(doc.querySelectorAll('.wps-idle-glint').length, 1);
+    assert.ok(doc.querySelector('[aria-current=true] .wps-idle-glint'));
+  }
+});
+
+test('Control center panels stay centered over their slots at different resolutions', () => {
+  const { controlMetrics } = load('../components/ControlPanel.tsx');
+  for (const [w, h] of [[1280, 720], [1920, 1080], [3440, 1440], [3840, 2160]]) {
+    const m = controlMetrics(w, h);
+    const step = (m.button.width + 2 * m.button.marginHorizontal) * m.bar.transform[0].scale;
+    for (const [index, width] of [[6, 700], [8, 576]]) {
+      const panel = m.panel(index, width);
+      const center = panel.left + width / 2;
+      assert.ok(Math.abs(center - (w / 2 + (index - 5) * step)) < .01);
+      assert.ok(center + width * m.scale / 2 < w);
+      assert.ok(panel.bottom > m.bottom + m.bar.height / 2 + step / 2);
+    }
+  }
+});
+
+test('Accessories reads the controller battery and returns from the guide before closing', async t => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<main></main>');
+  global.window = dom.window;
+  global.document = window.document;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = require('react-dom/client').createRoot(document.querySelector('main'));
+  t.after(async () => {
+    await React.act(() => root.unmount());
+    dom.window.close();
+    delete global.window;
+    delete global.document;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+  const native = { ...require('react-native-web'), useWindowDimensions: () => ({ width: 1920, height: 1080 }) };
+  const mocks = { 'react-native': native, '@expo/vector-icons': { Ionicons: () => null } };
+  window.electronAPI = { getPsBatteries: async () => [{ model: 'DualSense', battery: .63 }] };
+  const { AccessoryStatus } = load('../components/AccessoryStatus.tsx', {
+    ...mocks, './PSIcon': () => null, '@/constants/psIcons': { PSIcons: {} },
+    './ControlPanel': load('../components/ControlPanel.tsx', mocks),
+    './FocusMotion': load('../components/FocusMotion.tsx', mocks),
+    '@/services/soundService': { soundService: { playNavigation() {} } },
+    '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
+  }, { navigator: { getGamepads: () => [] } });
+  let closed = false;
+  await React.act(() => root.render(React.createElement(AccessoryStatus, { open: true, onClose: () => { closed = true; } })));
+  const press = key => React.act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key })); });
+  assert.match(document.body.textContent, /DualSense63%/);
+  await press('ArrowDown');
+  await press('Enter');
+  assert.match(document.body.textContent, /common.navigate/);
+  await press('Escape');
+  assert.equal(closed, false);
+  assert.match(document.body.textContent, /DualSense/);
+  await press('Escape');
+  assert.equal(closed, true);
+});
+
+test('Directional highlight follows horizontal and vertical steps, including reversal', () => {
+  const { travelDirection } = load('../components/FocusMotion.tsx');
+  assert.equal(travelDirection(-1, Infinity), 'left');
+  assert.equal(travelDirection(1, Infinity), 'right');
+  assert.equal(travelDirection(-1, 1), 'up');
+  assert.equal(travelDirection(1, 1), 'down');
+  assert.equal(travelDirection(-5, 5), 'up');
+  assert.equal(travelDirection(1, 5), 'right');
 });

@@ -1,3 +1,4 @@
+import { useTravel, Sweep } from './FocusMotion';
 import { PLATFORM_ICONS, PLATFORM_IDS, RETRO_SYSTEMS, isRetroPlatform } from '@/constants/platforms';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { isEpicGame, isEpicGameInstalled } from '@/services/epicLaunchService';
@@ -90,7 +91,7 @@ const COLUMNS = 5;
 const FILTER_RAIL_WIDTH = 88;
 
 // ─── SpinningBorder Component (adapted for square/library cards) ──────────────
-// Web-only: conic-gradient spinning halo + diagonal shimmer sweep.
+// Web-only: conic-gradient spinning halo.
 // Placed INSIDE the card's TouchableOpacity so it inherits transforms.
 //
 // Los keyframes se inyectan UNA sola vez para toda la app. Antes se creaba un
@@ -128,30 +129,6 @@ const LIB_SPIN_CSS = `
     border-radius: 50%;
   }
 
-  /* --- DIAGONAL SHIMMER SWEEP ANIMATION --- */
-  @keyframes lib-shimmer {
-    0%   { transform: translate3d(-160%, -50%, 0) rotate(48deg); opacity: 0; }
-    15%  { opacity: 1; }
-    50%  { opacity: 1; }
-    70%  { transform: translate3d(130%, -50%, 0) rotate(48deg); opacity: 0; }
-    100% { transform: translate3d(130%, -50%, 0) rotate(48deg); opacity: 0; }
-  }
-  .lib-shimmer-line {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 140%;
-    height: 420%;
-    background: linear-gradient(
-      to right,
-      transparent 0%,
-      rgba(255, 255, 255, 0.01) 20%,
-      rgba(255, 255, 255, 0.15) 50%,
-      rgba(255, 255, 255, 0.01) 80%,
-      transparent 100%
-    );
-    animation: lib-shimmer 5s cubic-bezier(0.42, 0, 0.58, 1) infinite;
-  }
 `;
 
 const SpinningBorder = () => {
@@ -166,15 +143,9 @@ const SpinningBorder = () => {
 
   if (Platform.OS !== 'web') return null;
 
-  // Fase global de las animaciones: el ángulo del halo y la posición del
-  // shimmer se derivan de la hora actual, no del tiempo de vida del elemento.
-  // Antes cada tarjeta nueva reiniciaba sus animaciones desde 0, así que al
-  // mover el foco el barrido saltaba de golpe (se veía como un parpadeo).
-  // Con el retardo negativo todas las tarjetas van en fase y el movimiento
-  // entre ellas es continuo.
+  // Keep only the rotating halo in phase across cards.
   const now = Date.now();
   const haloDelay = `-${(now % 9800) / 1000}s`;
-  const shimmerDelay = `-${(now % 5000) / 1000}s`;
 
   return (
     <>
@@ -196,23 +167,6 @@ const SpinningBorder = () => {
         <div className="lib-spinning-inner" style={{ animationDelay: haloDelay }} />
       </View>
 
-      {/* LAYER 2: Diagonal shimmer sweep over the card surface */}
-      <View
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          borderRadius: 16,
-          zIndex: 5,
-          overflow: 'hidden',
-        } as any}
-        pointerEvents="none"
-      >
-        {/* @ts-ignore */}
-        <div className="lib-shimmer-line" style={{ animationDelay: shimmerDelay }} />
-      </View>
     </>
   );
 };
@@ -819,6 +773,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
     transform: [{ translateY: translateY.value }]
   }));
 
+  const travel = useTravel(focusedIndex, COLUMNS);
   const currentRow = isFocused ? Math.floor(focusedIndex / COLUMNS) : 0;
   const hasScrolled = isFocused && currentRow > 0;
   const totalRows = Math.ceil(filteredGames.length / COLUMNS);
@@ -1299,7 +1254,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
                                   isItemFocused && styles.gameCardWrapperFocused,
                                 ]}
                               >
-                                {isItemFocused && <SpinningBorder />}
+                                {isItemFocused && <><SpinningBorder /><Sweep direction={travel} radius="6%" /></>}
 
                                 <CardSurface
                                   focused={isItemFocused}
@@ -1473,7 +1428,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
                                 isItemFocused && styles.gameCardWrapperFocused,
                               ]}
                             >
-                              {isItemFocused && <SpinningBorder />}
+                              {isItemFocused && <><SpinningBorder /><Sweep direction={travel} radius="6%" /></>}
 
                               <CardSurface
                                 focused={isItemFocused}

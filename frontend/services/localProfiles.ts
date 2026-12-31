@@ -8,6 +8,19 @@ export function localProfiles(): UserProfile[] {
   return JSON.parse(localStorage.getItem(usersKey) ?? '[]');
 }
 
+export async function renameLocalProfile(id: string, value: string): Promise<UserProfile[]> {
+  const name = value.trim();
+  const profiles = localProfiles();
+  if (!name || name.length > 32 || profiles.filter(user => user.id === id).length !== 1) {
+    throw new Error('Invalid profile or name');
+  }
+  const updated = profiles.map(user => user.id === id ? { ...user, name } : user);
+  const api = (window as any).electronAPI;
+  if (api && !(await api.saveUsers(updated))?.success) throw new Error('Could not save profiles');
+  localStorage.setItem(usersKey, JSON.stringify(updated));
+  return updated;
+}
+
 export async function deleteLocalProfile(id: string): Promise<UserProfile[]> {
   // Read again after confirmation so recent changes to other profiles survive.
   const profiles = localProfiles();

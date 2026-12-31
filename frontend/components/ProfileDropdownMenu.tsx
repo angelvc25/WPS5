@@ -1,3 +1,4 @@
+import { IdleShimmer } from './FocusMotion';
 import React, { useEffect, useMemo, useRef } from 'react';
 import {
   View,
@@ -15,57 +16,6 @@ import { useTranslation } from '@/contexts/LanguageContext';
 import { TranslationKey } from '@/i18n/translations';
 import { UserProfile } from './UserSelectScreen';
 
-// ─── Shimmer que barre todo el menú (igual que en GameContextMenu) ────────────
-function ShimmerOverlay() {
-  if (Platform.OS !== 'web') return null;
-
-  return (
-    <>
-      <style>{`
-        @keyframes wc-profile-shimmer {
-          0% {
-            transform: translate3d(-160%, -50%, 0) rotate(-48deg);
-            opacity: 0;
-          }
-          15% {
-            opacity: 1;
-          }
-          50% {
-            opacity: 1;
-          }
-          70% {
-            transform: translate3d(130%, -50%, 0) rotate(48deg);
-            opacity: 0;
-          }
-          100% {
-            transform: translate3d(130%, -50%, 0) rotate(48deg);
-            opacity: 0;
-          }
-        }
-
-        .wc-profile-shimmer-line {
-          position: absolute;
-          top: 50%;
-          left: 50%;
-          width: 140%;
-          height: 420%;
-          background: linear-gradient(
-            to right,
-            transparent 0%,
-            rgba(255, 255, 255, 0.01) 20%,
-            rgba(255, 255, 255, 0.12) 50%,
-            rgba(255, 255, 255, 0.01) 80%,
-            transparent 100%
-          );
-          animation: wc-profile-shimmer 6s cubic-bezier(0.42, 0, 0.58, 1) infinite;
-          pointer-events: none;
-          z-index: 20;
-        }
-      `}</style>
-      <div className="wc-profile-shimmer-line" />
-    </>
-  );
-}
 
 interface ProfileDropdownMenuProps {
   focusedIndex: number;
@@ -174,8 +124,6 @@ export default function ProfileDropdownMenu({
         />
       )}
 
-      {/* SHIMMER OVERLAY */}
-      {/* <ShimmerOverlay /> */}
 
       {/* USER HEADER */}
       <View style={[styles.header, { paddingHorizontal: s(14), paddingVertical: s(12) }]}>
@@ -207,7 +155,7 @@ export default function ProfileDropdownMenu({
                 style={[styles.focusGlow, { opacity: glowAnims[idx], borderRadius: s(3) }]}
                 pointerEvents="none"
               />
-              {isFocused && <ShimmerOverlay />}
+              {isFocused && <IdleShimmer />}
 
               <View style={styles.itemLeft}>
                 {opt.image ? (

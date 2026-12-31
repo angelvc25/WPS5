@@ -1,3 +1,4 @@
+import { IdleShimmer } from './FocusMotion';
 import React, { useEffect, useMemo } from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
@@ -77,17 +78,6 @@ const RADAR_GLOBAL_CSS = `
     100% { transform: rotate(360deg); }
   }
 
-  /* El destello glint animaba left/top (propiedades de layout): obligaba a
-     recalcular el layout en cada frame. Ahora se desplaza con translate3d,
-     que lo resuelve el compositor sin tocar el layout. Mismo recorrido que el
-     shimmer de los SpinningBorder (48deg, entrada y salida suaves). */
-  @keyframes shimmerMove {
-    0%   { transform: translate3d(-160%, -50%, 0) rotate(48deg); opacity: 0; }
-    15%  { opacity: 1; }
-    50%  { opacity: 1; }
-    70%  { transform: translate3d(130%, -50%, 0) rotate(48deg); opacity: 0; }
-    100% { transform: translate3d(130%, -50%, 0) rotate(48deg); opacity: 0; }
-  }
 `;
 
 export default function RadarFocusWrapper({
@@ -222,16 +212,7 @@ export default function RadarFocusWrapper({
                     pointerEvents: 'none',
                     zIndex: 2,
                 }}>
-                    <div style={{
-                        position: 'absolute',
-                        width: '140%',
-                        height: '420%',
-                        top: '50%',
-                        left: '50%',
-                        willChange: 'transform',
-                        background: 'linear-gradient(to right, transparent 0%, rgba(255,255,255,0.01) 20%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.01) 80%, transparent 100%)',
-                        animation: 'shimmerMove 5s cubic-bezier(0.42, 0, 0.58, 1) infinite',
-                    }} />
+                    <IdleShimmer />
                 </div>
             )}
         </View>

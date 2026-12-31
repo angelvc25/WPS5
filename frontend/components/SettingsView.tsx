@@ -1,3 +1,4 @@
+import { Sweep, useTravel, rowMotion, panelMotion } from './FocusMotion';
 import { watchAudioConnections } from '@/services/audioDeviceService';
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -179,6 +180,7 @@ export default function SettingsView({
   // Focus navigation state
   useEffect(watchAudioConnections, []);
   const [mainFocusIndex, setMainFocusIndex] = useState(0);
+  const travel = useTravel(mainFocusIndex);
   const [subFocusIndex, setSubFocusIndex] = useState(0);
   const [subColumnIndex, setSubColumnIndex] = useState(0); // columna dentro de la fila (para filas con 2 botones)
   const accessibilitySections = [
@@ -1215,7 +1217,7 @@ export default function SettingsView({
       setRenderMounted(true);
       elementsAnim.value = 0;
       elementsAnim.value = withTiming(1, {
-        duration: 560,
+        duration: 320,
         easing: Easing.bezier(0.16, 1, 0.3, 1),
       });
     } else if (renderMounted) {
@@ -1282,7 +1284,8 @@ export default function SettingsView({
             accessibilityState={{ selected: i === mainFocusIndex }}
             onHoverIn={() => setMainFocusIndex(i)}
             onPress={() => { setMainFocusIndex(i); selectMain(i); }}
-            style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: u(21), minHeight: u(98), gap: u(24) }}>
+            style={{ ...rowMotion(i), flexDirection: 'row', alignItems: 'center', paddingHorizontal: u(21), minHeight: u(98), gap: u(24) }}>
+            {mainFocusIndex === i && <Sweep idle={false} direction={travel} /> }
             {mainFocusIndex === i && <SpinningBorderSettings size={u(240)} spread={u(2)} borderRadius={u(5)} />}
             <View style={{ width: u(48), alignItems: 'center' }}>
               {id === 'users_and_accounts' && userAvatarUri
@@ -2229,7 +2232,7 @@ export default function SettingsView({
 
       {/* Main Container with Subtle Scale Pop-Up */}
       <Animated.View style={[{ flex: 1 }, settingsElementsStyle]}>
-        <View style={styles.settingsBody}>
+        <View key={currentScreen} style={[styles.settingsBody, panelMotion as any]}>
           {currentScreen === 'main' && renderMainScreen()}
           {currentScreen === 'guide' && renderGuideScreen()}
           {currentScreen === 'accessibility' && renderAccessibilityScreen(accessibilityStyles(styles, u))}

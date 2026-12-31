@@ -11,68 +11,8 @@ import {
     View,
 } from 'react-native';
 
-// ─── Shimmer que barre todo el menú ──────────────────────────────────────────
-function ShimmerOverlay() {
-  if (Platform.OS !== 'web') return null;
+import { OptionPanel, Sweep, useTravel, panelMotion } from './FocusMotion';
 
-  return (
-    <>
-      <style>{`
-        @keyframes wc-content-shimmer {
-          0% {
-            transform: translate3d(-160%, -50%, 0) rotate(-48deg);
-            opacity: 0;
-          }
-
-          15% {
-            opacity: 1;
-          }
-
-          50% {
-            opacity: 1;
-          }
-
-          70% {
-            transform: translate3d(130%, -50%, 0) rotate(-48deg);
-            opacity: 0;
-          }
-
-          100% {
-            transform: translate3d(130%, -50%, 0) rotate(-48deg);
-            opacity: 0;
-          }
-        }
-
-        .wc-shimmer-line {
-          position: absolute;
-          top: 50%;
-          left: 50%;
-
-          width: 140%;
-          height: 420%;
-
-          background: linear-gradient(
-            to right,
-            transparent 0%,
-            rgba(255, 255, 255, 0.01) 20%,
-            rgba(255, 255, 255, 0.18) 50%,
-            rgba(255, 255, 255, 0.01) 80%,
-            transparent 100%
-          );
-
-          animation: wc-content-shimmer 5s cubic-bezier(0.42, 0, 0.58, 1) infinite;
-
-          pointer-events: none;
-          z-index: 20;
-        }
-      `}</style>
-
-      <div className="wc-shimmer-line" />
-    </>
-  );
-}
-
-// ─── Componente principal ─────────────────────────────────────────────────────
 interface GameContextMenuProps {
   focusedIndex: number;
   onPressItem: (action: number | string) => void;
@@ -217,6 +157,15 @@ export default function GameContextMenu({
   }, [submenuFocusIndex]);
 
   // ─── Submenu: collections list ────────────────────────────────────────────
+  const direction = useTravel(submenuMode ? submenuFocusIndex : focusedIndex);
+  if (!isLibraryMode) {
+    return <OptionPanel scale={scale} index={focusedIndex} items={[
+      ...options.map((opt, i) => ({ label: t(opt.labelKey), press: () => onPressItem(i) })),
+      { label: t(isFavorite ? 'context.unfavorite' : 'context.favorite'), press: onToggleFavorite },
+      { label: t('context.pinToHome'), checked: isPinned, press: onTogglePin },
+    ]} />;
+  }
+
   const renderCollectionsSubmenu = () => {
     // Row 0: back
     // Rows 1..N: collections
@@ -256,7 +205,7 @@ export default function GameContextMenu({
             style={[styles.focusGlow, { opacity: submenuGlowAnims[idx], borderRadius: s(3) }]}
             pointerEvents="none"
           />
-          {isFocused && <ShimmerOverlay />}
+          {isFocused && <Sweep direction={direction} outline />}
           <Text
             style={[
               styles.label,
@@ -289,7 +238,7 @@ export default function GameContextMenu({
             style={[styles.focusGlow, { opacity: submenuGlowAnims[0], borderRadius: s(3) }]}
             pointerEvents="none"
           />
-          {submenuFocusIndex === 0 && <ShimmerOverlay />}
+          {submenuFocusIndex === 0 && <Sweep direction={direction} outline />}
           <Text style={[styles.label, { fontSize: s(13) }, submenuFocusIndex === 0 && styles.labelFocused]}>
             {t('context.backToMenu')}
           </Text>
@@ -319,6 +268,7 @@ export default function GameContextMenu({
       <View
         style={[
           styles.container,
+          panelMotion as any,
           {
             width: MENU_WIDTH,
             padding: s(6),
@@ -375,7 +325,7 @@ export default function GameContextMenu({
                     style={[styles.focusGlow, { opacity: glowAnims[idx], borderRadius: s(3) }]}
                     pointerEvents="none"
                   />
-                  {isFocused && <ShimmerOverlay />}
+                  {isFocused && <Sweep direction={direction} outline />}
                   <Text
                     style={[
                       styles.label,
@@ -407,7 +357,7 @@ export default function GameContextMenu({
                 style={[styles.focusGlow, { opacity: glowAnims[favoriteIndex], borderRadius: s(3) }]}
                 pointerEvents="none"
               />
-              {focusedIndex === favoriteIndex && <ShimmerOverlay />}
+              {focusedIndex === favoriteIndex && <Sweep direction={direction} outline />}
 
               <Text
                 style={[
@@ -439,7 +389,7 @@ export default function GameContextMenu({
                 style={[styles.focusGlow, { opacity: glowAnims[pinIndex], borderRadius: s(3) }]}
                 pointerEvents="none"
               />
-              {focusedIndex === pinIndex && <ShimmerOverlay />}
+              {focusedIndex === pinIndex && <Sweep direction={direction} outline />}
 
               <Text
                 style={[

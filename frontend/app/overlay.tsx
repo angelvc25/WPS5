@@ -1,3 +1,4 @@
+import { OpenPanelIcon, useControlBar } from '@/components/ControlPanel';
 import React, { useEffect, useCallback, useState, useRef } from 'react';
 import {
     View,
@@ -64,7 +65,7 @@ const NAV_ICON_ITEMS: Array<{ icon: keyof typeof Ionicons.glyphMap; labelKey: st
 ];
 
 // Total number of items in the nav (home + game-icon + 9 others)
-const NAV_TOTAL = 1 + 1 + (NAV_ICON_ITEMS.length - 1); // 12
+const NAV_TOTAL = NAV_ICON_ITEMS.length + 1;
 const GAME_ICON_INDEX = 1; // position of the game thumbnail in the nav
 
 export default function OverlayScreen() {
@@ -81,6 +82,8 @@ export default function OverlayScreen() {
     const [isMusicOpen, setIsMusicOpen] = useState(false);
     const [isFriendsOpen, setIsFriendsOpen] = useState(false);
     const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+    const bar = useControlBar();
+    const [accessoriesOpen, setAccessoriesOpen] = useState(false);
     const [isSoundOpen, setIsSoundOpen] = useState(false);
     const [isDownloadsOpen, setIsDownloadsOpen] = useState(false);
 
@@ -129,6 +132,7 @@ export default function OverlayScreen() {
         setIsNotificationsOpen(false);
         setIsDownloadsOpen(false);
         setIsSoundOpen(false);
+        setAccessoriesOpen(false);
         refreshActiveGame();
 
         // Unmount cards while hidden so playback and captures refresh on the next show.
@@ -158,6 +162,7 @@ export default function OverlayScreen() {
                 setIsNotificationsOpen(false);
                 setIsDownloadsOpen(false);
                 setIsSoundOpen(false);
+                setAccessoriesOpen(false);
                 refreshActiveGame();
             });
         }
@@ -216,7 +221,8 @@ export default function OverlayScreen() {
     // FloatingSystemNav.handlePressItem para notificaciones/amigos/música/descargas.
     const handleNavIconActivate = useCallback((navIdx: number) => {
         setIsSoundOpen(navIdx === 6);
-        if (navIdx === 6) {
+        setAccessoriesOpen(navIdx === 8);
+        if (navIdx === 6 || navIdx === 8) {
             setIsNotificationsOpen(false);
             setIsMusicOpen(false);
             setIsFriendsOpen(false);
@@ -343,7 +349,7 @@ export default function OverlayScreen() {
             }
 
             // Sound sliders consume Left/Right themselves.
-            if (isSoundOpen) return;
+            if (isSoundOpen || accessoriesOpen) return;
             const isExpandedCardOpen = isMusicOpen || isFriendsOpen || isNotificationsOpen || isDownloadsOpen;
             if (isExpandedCardOpen) {
                 if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
@@ -421,7 +427,7 @@ export default function OverlayScreen() {
                     void handleReturnHome();
                 } else if (focusedNavIndex === GAME_ICON_INDEX) {
                     handleGameIconPress();
-                } else if ([2, 3, 4, 5, 6].includes(focusedNavIndex)) {
+                } else if ([2, 3, 4, 5, 6, 8].includes(focusedNavIndex)) {
                     handleNavIconActivate(focusedNavIndex);
                 }
                 // Other items are visual-only in the overlay context
@@ -441,7 +447,7 @@ export default function OverlayScreen() {
         isFriendsOpen,
         isNotificationsOpen,
         isDownloadsOpen,
-        isSoundOpen,
+        accessoriesOpen, isSoundOpen,
         handleGameIconPress,
         handleMenuAction,
         handleNavIconActivate,
@@ -480,7 +486,7 @@ export default function OverlayScreen() {
             )}
 
             {Platform.OS === 'web' && windowVisible && activeGame && !gameMenuOpen && !isMusicOpen && !isFriendsOpen
-                && !isNotificationsOpen && !isSoundOpen && !isDownloadsOpen && (
+                && !isNotificationsOpen && !accessoriesOpen && !isSoundOpen && !isDownloadsOpen && (
                 <OverlayCards game={activeGame} focused={cardsFocused} onFocusChange={setCardsFocused} />
             )}
 
@@ -504,7 +510,7 @@ export default function OverlayScreen() {
                 anchorLeft={notificationsAnchor.left}
                 anchorTop={notificationsAnchor.top}
             />
-            {!cardsFocused && focusedNavIndex === 8 && !gameMenuOpen && <AccessoryStatus />}
+            <AccessoryStatus open={accessoriesOpen} onClose={() => setAccessoriesOpen(false)} />
             <SoundExpandedCard isOpen={isSoundOpen} onClose={() => setIsSoundOpen(false)} />
             <DownloadsExpandedCard isOpen={isDownloadsOpen} onClose={handleCloseDownloads} />
 
@@ -512,7 +518,7 @@ export default function OverlayScreen() {
             <ConsoleNotificationsHost />
 
             {/* The nav bar — matches FloatingSystemNav exactly */}
-            <Animated.View style={[styles.menuContainer, menuStyle]}>
+            <Animated.View style={[styles.menuContainer, { bottom: bar.bottom }, menuStyle]}>
                 {/* ── Game actions popup: anchored inside menuContainer, above the icon ── */}
                 {gameMenuOpen && (
                     <Animated.View
@@ -564,11 +570,11 @@ export default function OverlayScreen() {
                     </Animated.View>
                 )}
 
-                <BlurView intensity={0} tint="dark" style={styles.pillContainer}>
+                <BlurView intensity={0} tint="dark" style={[styles.pillContainer, bar.bar]}>
                     {/* Home button — index 0 */}
                     <TouchableOpacity
                         activeOpacity={0.7}
-                        style={styles.iconButton}
+                        style={[styles.iconButton, bar.button]}
                         onPress={() => void handleReturnHome()}
                     >
                         {!cardsFocused && focusedNavIndex === 0 ? (
@@ -595,7 +601,7 @@ export default function OverlayScreen() {
                     {/* ── SWITCHER SLOT: active game icon — index 1 ── */}
                     <TouchableOpacity
                         activeOpacity={0.7}
-                        style={styles.iconButton}
+                        style={[styles.iconButton, bar.button]}
                         onPress={() => { setCardsFocused(false); handleGameIconPress(); }}
                     >
                         <RadarFocusWrapper
@@ -648,16 +654,18 @@ export default function OverlayScreen() {
                                 key={i}
                                 ref={navIdx === 2 ? notificationsBtnRef : undefined}
                                 activeOpacity={0.7}
-                                style={styles.iconButton}
+                                style={[styles.iconButton, bar.button]}
                                 onPress={() => {
                                     setCardsFocused(false);
                                     setFocusedNavIndex(navIdx);
-                                    if ([2, 3, 4, 5, 6].includes(navIdx)) {
+                                    if ([2, 3, 4, 5, 6, 8].includes(navIdx)) {
                                         handleNavIconActivate(navIdx);
                                     }
                                 }}
                             >
-                                {isActive ? (
+                                {((navIdx === 6 && isSoundOpen) || (navIdx === 8 && accessoriesOpen)) ? (
+                                    <OpenPanelIcon icon={item.icon} />
+                                ) : isActive ? (
                                     <RadarFocusWrapper id={`overlay-nav-${navIdx}`} isFocused size={58} innerSize={0}>
                                         <Ionicons
                                             name={item.icon}
@@ -706,7 +714,6 @@ const styles = StyleSheet.create({
     // ── Nav bar ──
     menuContainer: {
         position: 'absolute',
-        bottom: 20,
         alignSelf: 'center',
         alignItems: 'center',
         justifyContent: 'center',
@@ -723,9 +730,6 @@ const styles = StyleSheet.create({
     iconButton: {
         alignItems: 'center',
         justifyContent: 'center',
-        marginHorizontal: 4,
-        width: 44,
-        height: 44,
         position: 'relative',
     },
     iconWrapper: {

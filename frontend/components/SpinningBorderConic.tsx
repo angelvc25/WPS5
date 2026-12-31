@@ -1,3 +1,4 @@
+import { IdleShimmer } from './FocusMotion';
 import React from 'react';
 import { View, Platform } from 'react-native';
 
@@ -67,14 +68,12 @@ const SPIN_CSS = `
   }
 
   /* --- ANIMACIÓN 2: DESTELLO DIAGONAL MÁS LARGO Y SUAVE --- */
-  @keyframes wc-content-shimmer {
-    0% { transform: translate3d(-180%, -50%, 0) rotate(45deg); opacity: 0; }
-    15% { opacity: 1; }
-    55% { opacity: 1; }
-    75% { transform: translate3d(180%, -50%, 0) rotate(45deg); opacity: 0; }
-    100% { transform: translate3d(180%, -50%, 0) rotate(45deg); opacity: 0; }
+  @keyframes wpsCoverTravel {
+    0% { transform: translate3d(-180%, -50%, 0) rotate(22deg); opacity: 0; }
+    50% { opacity: .8; }
+    100% { transform: translate3d(80%, -50%, 0) rotate(22deg); opacity: 0; }
   }
-  .wc-shimmer-line {
+  .wps-cover-sheen {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -92,7 +91,11 @@ const SPIN_CSS = `
       rgba(255, 255, 255, 0.10) 85%,
       transparent 100%
     );
-    animation: wc-content-shimmer 4.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    animation: wpsCoverTravel 620ms ease-in-out both;
+    animation-direction: var(--cover-sweep, normal);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wps-cover-sheen { display: none; }
   }
 `;
 
@@ -133,7 +136,8 @@ export const SpinningBorderConic = ({ size }: SpinningBorderConicProps) => {
         } as any}
       >
         {/* @ts-ignore */}
-        <div className="wc-shimmer-line" />
+        <div className="wps-cover-sheen" />
+        <IdleShimmer />
       </View>
     </>
   );

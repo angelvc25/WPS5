@@ -1,23 +1,16 @@
+import { ControlPanel, panelRow } from './ControlPanel';
+import { Sweep, useTravel, type Direction } from './FocusMotion';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Pressable,
   ScrollView,
   ActivityIndicator,
   Platform,
-  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  Easing,
-  runOnJS,
-} from 'react-native-reanimated';
 import PSIcon from './PSIcon';
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -32,11 +25,10 @@ import {
 interface SoundExpandedCardProps {
   isOpen: boolean;
   onClose: () => void;
-  anchorLeft?: number;
-  anchorTop?: number;
 }
 
 interface SliderRowProps {
+  direction: Direction;
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   subtitle?: string;
@@ -47,6 +39,7 @@ interface SliderRowProps {
 }
 
 function SoundSliderRow({
+  direction,
   icon,
   title,
   subtitle,
@@ -104,23 +97,22 @@ function SoundSliderRow({
       // @ts-ignore
       onMouseEnter={onSelect}
     >
+      {isFocused && <Sweep direction={direction} outline />}
       <View style={styles.sliderRowTop}>
         <View style={styles.sliderRowHeaderLeft}>
           <View style={styles.rowIconWrap}>
-            <Ionicons name={icon} size={20} color="#FFFFFF" />
+            <Ionicons name={icon} size={28} color="#FFFFFF" />
           </View>
           <View style={styles.rowTextWrap}>
             <Text style={styles.rowTitle}>{title}</Text>
             {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
           </View>
         </View>
-        <Text style={[styles.percentageText, isFocused && styles.percentageTextFocused]}>
-          {percentage}%
-        </Text>
       </View>
 
       <View
         ref={containerRef}
+        accessibilityLabel={title + " " + percentage + "%"}
         style={styles.sliderTrackContainer}
         // @ts-ignore
         onPointerDown={handlePointerDown}
@@ -134,21 +126,19 @@ function SoundSliderRow({
   );
 }
 
-const DEVICE_ROW_ESTIMATED_HEIGHT = 60;
+const DEVICE_ROW_ESTIMATED_HEIGHT = 82;
 
 export default function SoundExpandedCard({
   isOpen,
   onClose,
-  anchorLeft = 0,
-  anchorTop = 0,
 }: SoundExpandedCardProps) {
-  const { width: winW, height: winH } = useWindowDimensions();
+
   const { t } = useTranslation();
 
   const [launcherVol, setLauncherVol] = useState(() => soundService.getLauncherVolume());
   const [gameVol, setGameVol] = useState(() => soundService.getGameVolume());
   const [focusedRow, setFocusedRow] = useState(0); // 0 = Output Device, 1 = Launcher, 2 = Game
-  const [shouldRender, setShouldRender] = useState(isOpen);
+  const direction = useTravel(focusedRow);
 
   // Estado del selector de dispositivos de salida
   const [isDevicePickerOpen, setIsDevicePickerOpen] = useState(false);
@@ -159,14 +149,8 @@ export default function SoundExpandedCard({
   const [deviceError, setDeviceError] = useState<string | null>(null);
   const [deviceFocusIndex, setDeviceFocusIndex] = useState(0);
 
+  const pickerDirection = useTravel(deviceFocusIndex);
   const deviceScrollRef = useRef<ScrollView | null>(null);
-
-  const CARD_W = Math.round(Math.min(Math.max(winW * 0.25, 380), 460));
-
-  const backdropOpacity = useSharedValue(0);
-  const cardOpacity = useSharedValue(0);
-  const cardTranslateY = useSharedValue(16);
-  const cardScale = useSharedValue(0.96);
 
   // Sincronizar volúmenes en tiempo real con soundService
   useEffect(() => {
@@ -196,27 +180,11 @@ export default function SoundExpandedCard({
   }, []);
 
   useEffect(() => {
-    if (isOpen) setShouldRender(true);
-  }, [isOpen]);
-
-  useEffect(() => {
     if (isOpen) {
-      backdropOpacity.value = withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) });
-      cardOpacity.value = withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) });
-      cardTranslateY.value = withTiming(0, { duration: 300, easing: Easing.out(Easing.cubic) });
-      cardScale.value = withTiming(1, { duration: 300, easing: Easing.out(Easing.cubic) });
       setFocusedRow(0);
       setIsDevicePickerOpen(false);
       setDeviceError(null);
       refreshDevices(true);
-    } else {
-      setIsDevicePickerOpen(false);
-      backdropOpacity.value = withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) });
-      cardOpacity.value = withTiming(0, { duration: 160, easing: Easing.in(Easing.cubic) });
-      cardTranslateY.value = withTiming(16, { duration: 180, easing: Easing.in(Easing.cubic) });
-      cardScale.value = withTiming(0.97, { duration: 180, easing: Easing.in(Easing.cubic) }, (finished) => {
-        if (finished) runOnJS(setShouldRender)(false);
-      });
     }
   }, [isOpen, refreshDevices]);
 
@@ -226,12 +194,6 @@ export default function SoundExpandedCard({
     const y = Math.max(0, deviceFocusIndex * DEVICE_ROW_ESTIMATED_HEIGHT - DEVICE_ROW_ESTIMATED_HEIGHT);
     deviceScrollRef.current?.scrollTo({ y, animated: true });
   }, [deviceFocusIndex, isDevicePickerOpen, devices.length]);
-
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdropOpacity.value }));
-  const cardAnimStyle = useAnimatedStyle(() => ({
-    opacity: cardOpacity.value,
-    transform: [{ translateY: cardTranslateY.value }, { scale: cardScale.value }],
-  }));
 
   const handleUpdateLauncherVolume = useCallback((val: number) => {
     soundService.setLauncherVolume(val);
@@ -409,28 +371,16 @@ export default function SoundExpandedCard({
     handleSelectDevice,
   ]);
 
-  if (!shouldRender) return null;
-
   const activeDevice =
     devices.find((d) => d.id === defaultDeviceId || d.isDefault) || devices[0] || null;
   const activeDeviceLabel =
     activeDevice?.description || activeDevice?.name || t('soundExpanded.defaultOutput');
   const activeDeviceIcon = getAudioDeviceIcon(activeDevice);
 
-  const clampedLeft =
-    anchorLeft > 0
-      ? Math.min(Math.max(anchorLeft - CARD_W / 2, 20), winW - CARD_W - 20)
-      : (winW - CARD_W) / 2;
-  const bottomOffset = anchorTop > 0 ? Math.max(20, winH - anchorTop + 16) : 90;
-  const listMaxHeight = Math.min(310, Math.max(180, Math.round(winH * 0.42)));
+  const listMaxHeight = 360;
 
   return (
-    <View style={[StyleSheet.absoluteFill, { zIndex: 50 }]} pointerEvents={isOpen ? 'auto' : 'none'}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }, backdropStyle]} />
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-
-      <View style={[styles.anchorWrap, { left: clampedLeft, bottom: bottomOffset }]} pointerEvents="box-none">
-        <Animated.View style={[styles.card, { width: CARD_W }, cardAnimStyle]}>
+    <ControlPanel open={isOpen} index={6} onClose={onClose}>
           {isDevicePickerOpen ? (
             <>
               {/* Header de selección de dispositivo */}
@@ -507,6 +457,7 @@ export default function SoundExpandedCard({
                           isItemFocused && styles.deviceOptionRowFocused,
                         ]}
                       >
+                        {isItemFocused && <Sweep direction={pickerDirection} outline />}
                         <View style={styles.deviceOptionLeft}>
                           <View
                             style={[
@@ -594,10 +545,11 @@ export default function SoundExpandedCard({
                   focusedRow === 0 && styles.outputDeviceRowFocused,
                 ]}
               >
+                {focusedRow === 0 && <Sweep direction={direction} outline />}
                 <View style={styles.outputDeviceLeft}>
                   <Ionicons
                     name={activeDeviceIcon}
-                    size={18}
+                    size={26}
                     color="#FFFFFF"
                     style={{ marginRight: 10 }}
                   />
@@ -623,6 +575,7 @@ export default function SoundExpandedCard({
 
               {/* Control 1: Volumen del launcher (ambiente e interfaz) */}
               <SoundSliderRow
+                direction={direction}
                 icon="volume-high"
                 title={t('soundExpanded.launcherVolume')}
                 subtitle={t('soundExpanded.launcherDesc')}
@@ -634,6 +587,7 @@ export default function SoundExpandedCard({
 
               {/* Control 2: Volumen de juego (música al enfocar juegos) */}
               <SoundSliderRow
+                direction={direction}
                 icon="musical-notes"
                 title={t('soundExpanded.gameVolume')}
                 subtitle={t('soundExpanded.gameDesc')}
@@ -643,54 +597,14 @@ export default function SoundExpandedCard({
                 onChange={handleUpdateGameVolume}
               />
 
-              {/* Footer con pistas de control PlayStation */}
-              <View style={styles.footerHints}>
-                {focusedRow === 0 ? (
-                  <View style={styles.hintItem}>
-                    <PSIcon char={PSIcons.cross} size={15} color="rgba(255,255,255,0.7)" />
-                    <Text style={styles.hintText}>{t('soundExpanded.hintSelect')}</Text>
-                  </View>
-                ) : (
-                  <View style={styles.hintItem}>
-                    <PSIcon char={PSIcons.dpadLeft} size={13} color="rgba(255,255,255,0.7)" />
-                    <PSIcon char={PSIcons.dpadRight} size={13} color="rgba(255,255,255,0.7)" />
-                    <Text style={styles.hintText}>{t('soundExpanded.hintAdjust')}</Text>
-                  </View>
-                )}
-                <View style={styles.hintItem}>
-                  <PSIcon char={PSIcons.circle} size={15} color="rgba(255,255,255,0.7)" />
-                  <Text style={styles.hintText}>{t('soundExpanded.hintClose')}</Text>
-                </View>
-              </View>
             </>
           )}
-        </Animated.View>
-      </View>
-    </View>
+    </ControlPanel>
   );
 }
 
 const styles = StyleSheet.create({
-  anchorWrap: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
-  card: {
-    backgroundColor: 'rgba(18, 21, 26, 0.97)',
-    borderRadius: 12,
-    paddingTop: 18,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    // @ts-ignore web shadow
-    boxShadow: '0 24px 60px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.06)',
-  } as any,
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, height: 68 },
   pickerHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -706,13 +620,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
   },
-  headerTitle: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontFamily: 'SSTRg',
-    letterSpacing: 0.3,
-    flexShrink: 1,
-  },
+  headerTitle: { fontSize: 24, fontFamily: 'SSTLight', color: '#d7d9df', flexShrink: 1 },
   headerCloseBtn: {
     width: 28,
     height: 28,
@@ -721,22 +629,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  outputDeviceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    marginBottom: 16,
-  },
-  outputDeviceRowFocused: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderColor: 'rgba(255, 255, 255, 0.32)',
-  },
+  outputDeviceRow: { ...panelRow, justifyContent: 'space-between' },
+  outputDeviceRowFocused: { backgroundColor: '#ffffff0b' },
   outputDeviceLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -750,13 +644,13 @@ const styles = StyleSheet.create({
   },
   outputDeviceTitle: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 24,
     fontFamily: 'SSTLight',
     letterSpacing: 0.2,
   },
   outputDeviceValue: {
     color: 'rgba(255, 255, 255, 0.68)',
-    fontSize: 13,
+    fontSize: 20,
     fontFamily: 'SSTLight',
     flexShrink: 1,
     textAlign: 'right',
@@ -765,24 +659,10 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   deviceListContent: {
-    gap: 6,
     paddingBottom: 4,
   },
-  deviceOptionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.025)',
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  deviceOptionRowFocused: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderColor: 'rgba(255, 255, 255, 0.32)',
-  },
+  deviceOptionRow: panelRow,
+  deviceOptionRowFocused: { backgroundColor: '#ffffff0b' },
   deviceOptionLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -806,13 +686,13 @@ const styles = StyleSheet.create({
   },
   deviceOptionTitle: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 22,
     fontFamily: 'SSTLight',
     letterSpacing: 0.2,
   },
   deviceOptionSubtitle: {
     color: 'rgba(255, 255, 255, 0.45)',
-    fontSize: 11,
+    fontSize: 17,
     fontFamily: 'SSTLight',
     marginTop: 2,
   },
@@ -827,7 +707,7 @@ const styles = StyleSheet.create({
   },
   activeBadgeText: {
     color: '#66C0F4',
-    fontSize: 11,
+    fontSize: 16,
     fontFamily: 'SSTMedium',
   },
   emptyState: {
@@ -860,80 +740,17 @@ const styles = StyleSheet.create({
     fontFamily: 'SSTLight',
     flex: 1,
   },
-  sectionHeader: {
-    marginBottom: 8,
-    paddingHorizontal: 2,
-  },
-  sectionTitle: {
-    color: 'rgba(255, 255, 255, 0.45)',
-    fontSize: 12,
-    fontFamily: 'SSTLight',
-    letterSpacing: 0.5,
-  },
-  sliderRowCard: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    borderWidth: 1,
-    borderColor: 'transparent',
-    marginBottom: 10,
-  },
-  sliderRowCardFocused: {
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-  },
-  sliderRowTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  sliderRowHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
-  },
-  rowIconWrap: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  rowTextWrap: {
-    flex: 1,
-  },
-  rowTitle: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontFamily: 'SSTLight',
-    letterSpacing: 0.2,
-  },
-  rowSubtitle: {
-    color: 'rgba(255, 255, 255, 0.45)',
-    fontSize: 11,
-    fontFamily: 'SSTLight',
-    marginTop: 1,
-  },
-  percentageText: {
-    color: 'rgba(255, 255, 255, 0.65)',
-    fontSize: 13,
-    fontFamily: 'SSTMedium',
-    minWidth: 38,
-    textAlign: 'right',
-  },
-  percentageTextFocused: {
-    color: '#FFFFFF',
-  },
-  sliderTrackContainer: {
-    height: 22,
-    justifyContent: 'center',
-    // @ts-ignore
-    cursor: 'pointer',
-    touchAction: 'none',
-  },
+  sectionHeader: { paddingHorizontal: 20, marginTop: 18, marginBottom: 6 },
+  sectionTitle: { fontSize: 20, color: '#b9bcc3', fontFamily: 'SSTLight' },
+  sliderRowCard: { ...panelRow, gap: 20, minHeight: 102 },
+  sliderRowCardFocused: { backgroundColor: '#ffffff0b' },
+  sliderRowTop: { flex: 1 },
+  sliderRowHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  rowIconWrap: { width: 30, alignItems: 'center' },
+  rowTextWrap: { flex: 1 },
+  rowTitle: { color: '#fff', fontFamily: 'SSTLight', fontSize: 25 },
+  rowSubtitle: { color: '#bec1c7', fontFamily: 'SSTLight', marginTop: 5, fontSize: 18 },
+  sliderTrackContainer: { width: 205, height: 48, justifyContent: 'center', cursor: 'pointer', touchAction: 'none' } as any,
   sliderTrackBg: {
     width: '100%',
     height: 4,
@@ -961,6 +778,7 @@ const styles = StyleSheet.create({
     boxShadow: '0 0 8px rgba(255, 255, 255, 0.5)',
   } as any,
   footerHints: {
+    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',

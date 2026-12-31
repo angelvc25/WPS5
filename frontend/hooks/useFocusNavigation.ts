@@ -72,6 +72,7 @@ export interface UseFocusNavigationOptions {
   selectedMediaIndex: number | null;
   isSystemNavCardExpanded: boolean;
   isFriendsCardOpen: boolean;
+  quickPanelOpen: boolean;
   isNotificationsCardOpen: boolean;
   isUserModalVisible: boolean;
   activeUser: any;
@@ -580,6 +581,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
 
       // ── Control Center (header_user) ───────────────────────────────────────
       if (fa === 'header_user') {
+        if (o.quickPanelOpen) return;
         if (o.isFriendsCardOpen) {
           if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
             o.setIsFriendsCardOpen(false);

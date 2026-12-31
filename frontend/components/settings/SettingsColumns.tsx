@@ -1,3 +1,4 @@
+import { Sweep, useTravel, rowMotion } from '../FocusMotion';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -113,6 +114,8 @@ export function SettingsColumns<P extends string>({ nav, s, visible, title, sect
 
   const body = { fontFamily: 'SSTLight', fontSize: u(30), color: '#dedde0', lineHeight: u(40) };
   const valueStyle = { ...body, fontSize: u(24), lineHeight: u(32), color: '#b7b6bf' };
+  const sectionTravel = useTravel(section);
+  const rowTravel = useTravel(index);
   const focus = <Border size={u(240)} spread={u(2)} borderRadius={u(5)} />;
   return (
     <View style={{ flex: 1, marginTop: -s(56), marginHorizontal: -s(72), marginBottom: -s(60) }}>
@@ -129,9 +132,9 @@ export function SettingsColumns<P extends string>({ nav, s, visible, title, sect
               accessibilityRole="button" accessibilityState={{ selected: section === i }}
               onHoverIn={() => { if (!page) selectSection(i, false); }}
               onPress={() => selectSection(i, true)}
-              style={{ minHeight: u(104), justifyContent: 'center', paddingHorizontal: u(29),
+              style={{ ...rowMotion(i), minHeight: u(104), justifyContent: 'center', paddingHorizontal: u(29),
                 backgroundColor: section === i ? 'rgba(255,255,255,0.035)' : 'transparent' }}>
-              {section === i && !right && focus}
+              {section === i && !right && <>{focus}<Sweep idle={false} direction={sectionTravel} /></>}
               <Text style={[body, { opacity: right && section !== i ? 0.42 : 1 }]}>{label}</Text>
             </Pressable>
           ))}
@@ -164,8 +167,8 @@ export function SettingsColumns<P extends string>({ nav, s, visible, title, sect
               accessibilityState={toggle !== undefined ? { checked: toggle } : undefined}
               onHoverIn={() => { setRight(true); setIndex(i); }}
               onPress={() => { setRight(true); setIndex(i); activate(i); }}
-              style={{ marginHorizontal: -u(14), paddingHorizontal: u(14), justifyContent: 'center' }}>
-              {right && index === i && focus}
+              style={{ ...rowMotion(i), marginHorizontal: -u(14), paddingHorizontal: u(14), justifyContent: 'center' }}>
+              {right && index === i && <>{focus}<Sweep idle={false} direction={rowTravel} /></>}
               <View style={{ minHeight: u(98), flexDirection: 'row', alignItems: 'center', gap: u(24),
                 borderBottomWidth: i < rows.length - 1 ? Math.max(1, u(1.6)) : 0, borderColor: 'rgba(255,255,255,0.07)' }}>
                 {leading}

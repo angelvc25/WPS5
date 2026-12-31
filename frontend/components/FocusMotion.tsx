@@ -1,0 +1,130 @@
+import React, { useLayoutEffect, useRef } from 'react';
+import { Platform, Text, TouchableOpacity, View } from 'react-native';
+
+export type Direction = 'left' | 'right' | 'up' | 'down';
+
+export function travelDirection(delta: number, columns: number): Direction {
+  return Math.abs(delta) >= columns ? (delta < 0 ? 'up' : 'down') : (delta < 0 ? 'left' : 'right');
+}
+
+export function useTravel(index: number, columns = 1): Direction {
+  const previous = useRef(index);
+  const direction = useRef<Direction>(columns === Infinity ? 'right' : 'down');
+  const delta = index - previous.current;
+  const next = delta === 0 ? direction.current : travelDirection(delta, columns);
+  useLayoutEffect(() => {
+    previous.current = index;
+    direction.current = next;
+  }, [index, next]);
+  return next;
+}
+
+if (typeof document !== 'undefined' && !document.getElementById('wps-motion')) {
+  const style = document.createElement('style');
+  style.id = 'wps-motion';
+  style.textContent = `
+    @keyframes wpsDismiss { from { opacity:1 } to { opacity:0 } }
+    @keyframes wpsDim { from { opacity:0 } to { opacity:1 } }
+    @keyframes wpsPanel { from { opacity:0; transform:translateX(12px) scale(.97) } to { opacity:1; transform:none } }
+    @keyframes wpsRow { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
+    @keyframes wpsSweepY { from { transform: translateY(-110%) } to { transform: translateY(110%) } }
+    @keyframes wpsSweep { from { transform: translateX(-108%) } to { transform: translateX(108%) } }
+    @keyframes wpsIdleGlint {
+      0% { transform:translate3d(-25%,-25%,0); opacity:0 }
+      9%, 39% { opacity:1 }
+      48%, 100% { transform:translate3d(25%,25%,0); opacity:0 }
+    }
+    .wps-idle-glint {
+      position:absolute; inset:-100%; pointer-events:none; opacity:0;
+      background:linear-gradient(to bottom right, transparent 42%, #def1 46%, #f4faff30 50%, #def1 54%, transparent 58%);
+      animation:wpsIdleGlint 4.8s ease-in-out 950ms infinite;
+    }
+    @keyframes wpsHighlight { from { opacity:0; transform:scale(.985) } to { opacity:1; transform:none } }
+    @media (prefers-reduced-motion: reduce) {
+      [style*=wpsRow], [style*=wpsPanel] { animation:none !important; transition:none !important }
+      .wps-motion, .wps-motion * { animation:none !important; transition:none !important }
+      .wps-idle-glint, .wps-travel { display:none }
+    }`;
+  document.head.appendChild(style);
+}
+
+export const panelMotion = { animation: 'wpsPanel 220ms cubic-bezier(.16,1,.3,1) both', transformOrigin: 'left center' } as const;
+export const rowMotion = (index: number) => ({
+  animation: 'wpsRow 180ms cubic-bezier(.16,1,.3,1) ' + Math.min(index, 7) * 16 + 'ms both',
+  transition: 'background-color 150ms linear, color 150ms linear',
+});
+
+// The containing box clips the translated gradient to the focused surface.
+export function IdleShimmer() {
+  return Platform.OS === 'web' ? <div className="wps-idle-glint" aria-hidden /> : null;
+}
+
+export function Sweep({ direction, outline = false, radius = 4, idle = true }: { direction: Direction; outline?: boolean; radius?: number | string; idle?: boolean }) {
+  if (Platform.OS !== 'web') return null;
+  const vertical = direction === 'up' || direction === 'down';
+  return <div className="wps-motion" aria-hidden style={{
+    position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: radius, pointerEvents: 'none',
+    zIndex: 15, animation: 'wpsHighlight 150ms ease-out both',
+  }}>
+    {outline && <div style={{ position: 'absolute', inset: 0, borderRadius: 'inherit', padding: 'max(1px,min(.15625vw,.278vh))',
+      background: 'linear-gradient(125deg,#636e7c,#bac7de 35%,#d2adbd 64%,#747e91)',
+      WebkitMaskImage: 'linear-gradient(white,white),linear-gradient(white,white)',
+      WebkitMaskClip: 'content-box,border-box', WebkitMaskComposite: 'xor',
+    }} />}
+      {idle && <IdleShimmer />}
+      <div className="wps-travel" style={{ position: 'absolute', inset: 0,
+        background: 'linear-gradient(' + (vertical ? '175deg' : '110deg') + ',transparent 10%,#fff2 50%,transparent 90%)',
+        animation: (vertical ? 'wpsSweepY' : 'wpsSweep') + ' 540ms cubic-bezier(.22,.65,.32,1) both',
+        animationDirection: direction === 'left' || direction === 'up' ? 'reverse' : 'normal',
+      }} />
+  </div>;
+}
+
+// Keep the last committed menu visible during its exit, with input disabled.
+export function MenuPresence({ children }: { children: React.ReactNode }) {
+  const [previous, setPrevious] = React.useState<React.ReactNode>(null);
+  useLayoutEffect(() => {
+    if (children) {
+      setPrevious(children);
+      return;
+    }
+    if (!previous) return;
+    const timeout = setTimeout(() => setPrevious(null), 145);
+    return () => clearTimeout(timeout);
+  }, [children, previous]);
+  if (!children && !previous) return null;
+  return <div className="wps-motion" inert={!children} style={{
+    position: 'absolute', inset: 0, zIndex: 9999,
+    pointerEvents: 'none',
+    animation: children ? 'wpsDim 150ms ease-out both' : 'wpsDismiss 140ms ease-in both',
+  }}>{children || previous}</div>;
+}
+
+type Item = { label: string; press?: () => void; checked?: boolean; danger?: boolean };
+export function OptionPanel({ items, index, scale, title, compact = false }: {
+  items: Item[]; index: number; scale: number; title?: string; compact?: boolean;
+}) {
+  const direction = useTravel(index);
+  const px = (n: number) => Math.round(scale * n);
+  return (
+    <div className="wps-motion" style={{ ...panelMotion, width: px(compact ? 416 : 540),
+      pointerEvents: 'auto', boxSizing: 'border-box', padding: px(4), borderRadius: px(4),
+      background: 'linear-gradient(115deg,#24272c,#17191d)', boxShadow: '0 12px 38px #0003' }}>
+      {title && <Text style={{ color: '#eee', fontFamily: 'SSTLight', fontSize: px(26), padding: px(22) }}>{title}</Text>}
+      {items.map((item, i) => (
+        <TouchableOpacity key={i} accessibilityRole="button" aria-current={i === index}
+          activeOpacity={.75} onPress={item.press} style={[rowMotion(i) as any, {
+            height: px(73), justifyContent: 'center', paddingHorizontal: px(26),
+            backgroundColor: i === index ? '#ffffff06' : 'transparent',
+          }]}>
+          {i === index && <Sweep direction={direction} outline />}
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, color: item.danger ? '#ffaaa5' : '#fafafa',
+              fontFamily: 'SSTRg', fontSize: px(30) }}>{item.label}</Text>
+            {item.checked && <Text style={{ color: '#fff', fontSize: px(25) }}>{'\u2713'}</Text>}
+          </View>
+        </TouchableOpacity>
+      ))}
+    </div>
+  );
+}

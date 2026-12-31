@@ -1,3 +1,4 @@
+import { OpenPanelIcon, useControlBar } from './ControlPanel';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, Pressable } from 'react-native';
 import { BlurView } from 'expo-blur';
@@ -57,6 +58,8 @@ interface FloatingSystemNavProps {
   onMusicOpenChange?: (open: boolean) => void;
   isDownloadsOpen?: boolean;
   onDownloadsOpenChange?: (open: boolean) => void;
+  accessoriesOpen: boolean;
+  onAccessoriesChange: (open: boolean) => void;
   isSoundOpen?: boolean;
   onSoundOpenChange?: (open: boolean) => void;
   isPowerOpen?: boolean;
@@ -85,6 +88,7 @@ export default function FloatingSystemNav({
   onMusicOpenChange,
   isDownloadsOpen: controlledDownloadsOpen,
   onDownloadsOpenChange,
+  accessoriesOpen, onAccessoriesChange,
   isSoundOpen: controlledSoundOpen,
   onSoundOpenChange,
   isPowerOpen: controlledPowerOpen,
@@ -96,13 +100,12 @@ export default function FloatingSystemNav({
   const translateY = useSharedValue(50);
   // Mantiene el menú montado mientras termina la salida, sin leer un
   // SharedValue durante el render de React.
+  const bar = useControlBar();
   const [isRendered, setIsRendered] = useState(isFocused);
 
   const notificationsBtnRef = useRef<any>(null);
   const [notificationsAnchor, setNotificationsAnchor] = useState({ top: 0, left: 0 });
 
-  const soundBtnRef = useRef<any>(null);
-  const [soundAnchor, setSoundAnchor] = useState({ top: 0, left: 0 });
 
   const powerBtnRef = useRef<any>(null);
   const [powerAnchor, setPowerAnchor] = useState({ top: 0, left: 0 });
@@ -169,6 +172,7 @@ export default function FloatingSystemNav({
       setIsMusicOpen(false);
       setIsDownloadsOpen(false);
       setIsSoundOpen(false);
+      onAccessoriesChange(false);
       setIsPowerOpen(false);
     }
   }, [isFocused]);
@@ -181,13 +185,6 @@ export default function FloatingSystemNav({
     }
   }, [isNotificationsOpen]);
 
-  useEffect(() => {
-    if (isSoundOpen) {
-      soundBtnRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
-        setSoundAnchor({ top: y, left: x + width / 2 });
-      });
-    }
-  }, [isSoundOpen]);
 
   useEffect(() => {
     if (isPowerOpen) {
@@ -254,18 +251,8 @@ export default function FloatingSystemNav({
       }
       return;
     }
-    if (index === 6) {
-      if (isNotificationsOpen) setIsNotificationsOpen(false);
-      if (isFriendsOpen) setIsFriendsOpen(false);
-      if (isMusicOpen) setIsMusicOpen(false);
-      if (isDownloadsOpen) setIsDownloadsOpen(false);
-      if (isPowerOpen) setIsPowerOpen(false);
-      if (!isSoundOpen) {
-        setIsSoundOpen(true);
-        soundService.playActivation?.();
-      } else {
-        soundService.playNavigation();
-      }
+    if (index === 6 || index === 8) {
+      onPressItem(index);
       return;
     }
     if (index === 10) {
@@ -366,7 +353,7 @@ export default function FloatingSystemNav({
           (la card tiene su propio backdrop). */}
       <Animated.View
         style={[StyleSheet.absoluteFill, { opacity: 0 }]}
-        pointerEvents={isFocused && !isCardExpanded && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && !isPowerOpen ? 'auto' : 'none'}
+        pointerEvents={isFocused && !isCardExpanded && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && !accessoriesOpen && !isPowerOpen ? 'auto' : 'none'}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
@@ -381,12 +368,10 @@ export default function FloatingSystemNav({
       />
       <MusicExpandedCard isOpen={isMusicOpen} onClose={handleCloseMusic} />
       <DownloadsExpandedCard isOpen={isDownloadsOpen} onClose={handleCloseDownloads} />
-      {isFocused && navLevel === 0 && focusedIndex === 8 && <AccessoryStatus />}
+      <AccessoryStatus open={accessoriesOpen} onClose={() => onAccessoriesChange(false)} />
       <SoundExpandedCard
         isOpen={isSoundOpen}
         onClose={handleCloseSound}
-        anchorLeft={soundAnchor.left}
-        anchorTop={soundAnchor.top}
       />
       <PowerExpandedCard
         isOpen={isPowerOpen}
@@ -399,8 +384,8 @@ export default function FloatingSystemNav({
         anchorTop={powerAnchor.top}
       />
 
-      <Animated.View style={[styles.menuContainer, menuStyle, { zIndex: 2 }]}>
-        {isFocused && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && !isPowerOpen && (
+      <Animated.View style={[styles.menuContainer, { bottom: bar.bottom }, menuStyle, { zIndex: 2 }]}>
+        {isFocused && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && !accessoriesOpen && !isPowerOpen && (
           <ControlCenterCards
             isFocusedLayer={isFocused && navLevel === 1}
             focusedIndex={cardIndex}
@@ -414,9 +399,9 @@ export default function FloatingSystemNav({
           />
         )}
 
-        <BlurView intensity={0} tint="dark" style={styles.pillContainer}>
+        <BlurView intensity={0} tint="dark" style={[styles.pillContainer, bar.bar]}>
           {NAV_ITEMS.map((item, index) => {
-            const isActive = isFocused && focusedIndex === index;
+            const isActive = isFocused && navLevel === 0 && focusedIndex === index;
             const isFriendsActive = isFriendsOpen && index === 3;
             const isNotificationsActive = isNotificationsOpen && index === 2;
             const isMusicActive = isMusicOpen && index === 4;
@@ -427,12 +412,14 @@ export default function FloatingSystemNav({
             return (
               <TouchableOpacity
                 key={index}
-                ref={index === 2 ? notificationsBtnRef : index === 6 ? soundBtnRef : index === 10 ? powerBtnRef : undefined}
+                ref={index === 2 ? notificationsBtnRef : index === 10 ? powerBtnRef : undefined}
                 activeOpacity={0.7}
                 onPress={() => handlePressItem(index)}
-                style={styles.iconButton}
+                style={[styles.iconButton, bar.button]}
               >
-                {showActiveRing ? (
+                {(isSoundActive || (index === 8 && accessoriesOpen)) ? (
+                  <OpenPanelIcon icon={item.icon} />
+                ) : showActiveRing ? (
                   <RadarFocusWrapper id={`sys-nav-${index}`} isFocused={showActiveRing} size={58} innerSize={0}>
                     <Ionicons
                       name={item.icon}
@@ -457,7 +444,7 @@ export default function FloatingSystemNav({
                     />
                   </View>
                 )}
-                {isActive && (
+                {isActive && !isSoundOpen && !accessoriesOpen && (
                   <View style={styles.tooltip}>
                     <Text style={styles.tooltipText}>{t(item.labelKey)}</Text>
                   </View>
@@ -474,7 +461,6 @@ export default function FloatingSystemNav({
 const styles = StyleSheet.create({
   menuContainer: {
     position: 'absolute',
-    bottom: 20,
     alignSelf: 'center',
     alignItems: 'center',
     justifyContent: 'center',
@@ -496,9 +482,6 @@ const styles = StyleSheet.create({
   iconButton: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginHorizontal: 4,
-    width: 44,
-    height: 44,
     position: 'relative',
   },
   iconWrapper: {
