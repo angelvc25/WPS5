@@ -1,3 +1,4 @@
+import { DownloadProgressFill } from './DownloadProgressFill';
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
 import type { EpicInstallItem } from '@/hooks/useEpicInstalls';
@@ -271,12 +272,7 @@ export default function DownloadsExpandedCard({
 
                 <View style={styles.progressBarContainer}>
                   <View style={styles.progressBarTrack}>
-                    <View
-                      style={[
-                        styles.progressBarFill,
-                        { width: `${Math.min(selectedDownload.percent, 100)}%` },
-                      ]}
-                    />
+                    <DownloadProgressFill percent={selectedDownload.percent} paused={selectedDownload.paused} />
                   </View>
                 </View>
 
@@ -370,12 +366,7 @@ export default function DownloadsExpandedCard({
 
                         <View style={styles.progressBarContainer}>
                           <View style={styles.progressBarTrack}>
-                            <View
-                              style={[
-                                styles.progressBarFill,
-                                { width: `${Math.min(item.percent, 100)}%` },
-                              ]}
-                            />
+                            <DownloadProgressFill percent={item.percent} paused={item.paused} />
                           </View>
                         </View>
 
@@ -432,12 +423,7 @@ export default function DownloadsExpandedCard({
                             {item.percent === -1 ? (
                               <IndeterminateBar />
                             ) : (
-                              <View
-                                style={[
-                                  styles.progressBarFill,
-                                  { width: `${Math.min(item.percent, 100)}%` },
-                                ]}
-                              />
+                              <DownloadProgressFill percent={item.percent} />
                             )}
                           </View>
                         </View>
@@ -616,11 +602,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
     borderRadius: 2,
     overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#fff',
-    borderRadius: 2,
   },
   completedRow: {
     flexDirection: 'row',

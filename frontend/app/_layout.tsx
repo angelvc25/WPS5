@@ -1,3 +1,4 @@
+import { downloadProgressCss } from '@/components/DownloadProgressFill';
 import { DesktopMotionConfig } from '@/components/DesktopMotionConfig';
 import { markLauncherRevealed, resetLauncherSettled } from '@/hooks/useLauncherSettled';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
@@ -525,7 +526,7 @@ function RootLayoutInner() {
     return (
       <View style={{ flex: 1, backgroundColor: 'transparent' }}>
         <style dangerouslySetInnerHTML={{
-          __html: GLOBAL_CSS_FONTS + OVERLAY_CSS_TRANSPARENT
+          __html: GLOBAL_CSS_FONTS + downloadProgressCss + OVERLAY_CSS_TRANSPARENT
         }} />
         <OverlayScreen />
       </View>
@@ -563,7 +564,7 @@ function RootLayoutInner() {
       <CollectionsProvider>
         <WPSThemeProvider>
           <style dangerouslySetInnerHTML={{
-            __html: GLOBAL_CSS_FONTS
+            __html: GLOBAL_CSS_FONTS + downloadProgressCss
           }} />
           <View style={{ flex: 1, backgroundColor: activeUser ? 'transparent' : '#000' }}>
             {activeUser && (

@@ -1,3 +1,4 @@
+import { DownloadProgressFill } from './DownloadProgressFill';
 import { isRetroPlatform } from '@/constants/platforms';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { useIntroReady, useLauncherSettled, useSplashDone } from '@/hooks/useLauncherSettled';
@@ -381,7 +382,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
         />
         {showMiniProgress && (
           <View style={styles.miniProgressTrack} pointerEvents="none">
-            <View style={[styles.miniProgressFill, { width: `${Math.max(2, Math.round(download!.percent))}%` }]} />
+            <DownloadProgressFill percent={download!.percent} paused={download!.paused} />
           </View>
         )}
       </View>
@@ -902,11 +903,6 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: 'rgba(0,0,0,0.55)',
     overflow: 'hidden',
-  },
-  miniProgressFill: {
-    height: '100%',
-    borderRadius: 2,
-    backgroundColor: '#FFFFFF',
   },
 });
 

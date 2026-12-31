@@ -19,7 +19,8 @@ interface Props {
 // Standard Gamepad button indices, arranged in keypad order.
 const buttons = [14, 12, 15, 13, 5, 7, 4, 6, 3, 2];
 const icons = [PSIcons.dpadLeft, PSIcons.dpadUp, PSIcons.dpadRight, PSIcons.dpadDown,
-  PSIcons.r1, PSIcons.r2, PSIcons.l1, PSIcons.l2, PSIcons.triangle, PSIcons.square];
+  // The PIN font renders the L1 and R1 glyphs under opposite keys.
+  PSIcons.l1, PSIcons.r2, PSIcons.r1, PSIcons.l2, PSIcons.triangle, PSIcons.square];
 const digits = '1234567890';
 
 export default function ProfilePinScreen({ id, user, action, onDone, onCancel }: Props) {

@@ -14,12 +14,13 @@ import { sessionTrophies } from '@/services/sessionRecap';
 import { useSessionRecap } from '@/hooks/useSessionRecap';
 import { useUser } from '@/contexts/UserContext';
 import { fetchAwGameAchievements, fetchPcGameAchievements } from '@/services/achievementWatcherService';
-import { isEpicGame, isEpicGameInstalled, resolveEpicInstallPath, resolveEpicUninstallPath } from '@/services/epicLaunchService';
+import { isEpicGame, isEpicGameInstalled, resolveEpicUninstallPath } from '@/services/epicLaunchService';
 import { fetchGameVideosByName, GameVideoResult } from '@/services/gameVideoService';
 import { fetchGamingNews } from '@/services/newsService';
 import { syncProfileMediaToOnline } from '@/services/onlineAccountService';
 import { extractSteamAppId as extractTrophySteamAppId, syncLocalTrophiesToOnline } from '@/services/onlineTrophiesService';
 import { soundService } from '@/services/soundService';
+import { handleStoreInstall } from '@/services/storeInstaller';
 import { getGameActionLabel, resolveSteamLaunchPath } from '@/services/steamLaunchService';
 import { resolveGameScreenshots, SteamMediaItem } from '@/services/steamMediaService';
 import { fetchSteamNewsByName, SteamNewsItem } from '@/services/steamNewsService';
@@ -1725,6 +1726,17 @@ export default function ConsoleHome() {
     const targetItem = item.isLastPlayed ? lastPlayedGame! : item;
     if (!targetItem || targetItem.id === '1' || targetItem.id === '5' || targetItem.id === 'more_library') return;
 
+    const launchPath = resolveSteamLaunchPath(targetItem, installedSteamAppIds);
+    if (handleStoreInstall(targetItem, launchPath, t, scheduleEpicSyncOnResume)) {
+      soundService.playActivation();
+      return;
+    }
+    if (!launchPath) {
+      setSelectedItem(targetItem);
+      setDetailVisible(true);
+      return;
+    }
+
     const handleResumeGame = async () => {
       soundService.playActivation();
       const res = await (window as any).electronAPI?.resumeGame?.();
@@ -1782,36 +1794,10 @@ export default function ConsoleHome() {
       }
     }
 
-    if (isEpicGame(targetItem as any) && !isEpicGameInstalled(targetItem as any)) {
-      const installUrl = resolveEpicInstallPath(targetItem as any);
-      if (!installUrl) {
-        toastService.show(t('epic.notInstalledToast'));
-        return;
-      }
-      soundService.playActivation();
-      scheduleEpicSyncOnResume();
-      if (Platform.OS === 'web' && (window as any).electronAPI?.openExternalUrl) {
-        void (window as any).electronAPI.openExternalUrl(installUrl);
-      } else {
-        void Linking.openURL(installUrl);
-      }
-      toastService.show(t('epic.openingInstallerToast', { gameTitle: targetItem.title }), {
-        icon: require('@/assets/images/Epicico.png'),
-        source: 'epic',
-      });
-      return;
-    }
-
     if (targetItem?.id && (!targetItem.type || targetItem.type === 'game')) {
       markGameAsLastPlayed(targetItem);
     }
 
-    const launchPath = resolveSteamLaunchPath(targetItem, installedSteamAppIds);
-    if (!launchPath) {
-      setSelectedItem(targetItem);
-      setDetailVisible(true);
-      return;
-    }
     soundService.playActivation();
     // Resetear el fade-to-black antes de mostrar la splash
     launchFadeToBlack.value = 0;
@@ -1860,7 +1846,7 @@ export default function ConsoleHome() {
       doFadeThenLaunch(() => {
       (window as any).electronAPI.launchApp(targetItem.id, launchPath, targetItem.launchArgs).then((result: any) => {
         if (result?.success === false) throw new Error(result.error || 'launch');
-        if (activeUser?.id && launchStartTimeRef.current[targetItem.id] && !launchPath.startsWith('steam://install/')) {
+        if (activeUser?.id && launchStartTimeRef.current[targetItem.id]) {
           sessionOwner.current.set(targetItem.id, { profile: activeUser.id, start: Date.now(), title: targetItem.title });
         }
         loadApps();

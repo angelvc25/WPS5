@@ -24,7 +24,7 @@ import { fetchRawgGameData, fetchRawgMediaByName } from '../services/rawgService
 import { soundService } from '../services/soundService';
 import { fetchSteamDescription, isPlaytimePlaceholder } from '../services/steamDescriptionService';
 import { fetchSteamGridAssets as fetchSteamGridAssetsService, fetchSteamGridData as fetchSteamGridDataService } from '../services/steamGridService';
-import { isEpicGame, isEpicGameInstalled, resolveEpicInstallPath } from '../services/epicLaunchService';
+import { handleStoreInstall } from '../services/storeInstaller';
 import { getSteamAppId, getSteamLaunchPath, isSteamGame, resolveSteamLaunchPath } from '../services/steamLaunchService';
 import { resolveGameScreenshots, SteamMediaItem } from '../services/steamMediaService';
 import { fetchSteamNewsByName, SteamNewsItem } from '../services/steamNewsService';
@@ -1216,6 +1216,24 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
   }, [editModalFocusIndex, isEditModalVisible]);
 
   // Keyboard navigation within Detail View
+  const launchOrInstall = useCallback((playInstallSound = false) => {
+    if (!item) return;
+    const candidate = { ...item, ...editData } as ConsoleItem;
+    const path = resolveSteamLaunchPath(candidate, installedSteamAppIds);
+    if (handleStoreInstall(candidate, path, t)) {
+      if (playInstallSound) soundService.playActivation?.();
+      return;
+    }
+    if (!path) {
+      setActiveTab('path');
+      setEditModalVisible(true);
+      return;
+    }
+    const args = editData.launchArgs ?? item.launchArgs;
+    if (onLaunch) onLaunch(item.id, path, args);
+    else if (Platform.OS === 'web') (window as any).electronAPI?.launchApp(item.id, path, args);
+  }, [item, editData, installedSteamAppIds, onLaunch, t]);
+
   useEffect(() => {
     if (isVisible && !isLaunching) {
       const handleKeyDown = (e: KeyboardEvent) => {
@@ -1522,24 +1540,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
           if (focusIndex === 0) {
             if (item?.id === 'media_gallery') {
               onOpenMediaGallery?.();
-            } else if (item && isEpicGame(item as any) && !isEpicGameInstalled(item as any)) {
-              const installUrl = resolveEpicInstallPath(item as any);
-              if (!installUrl) {
-                toastService.show(t('epic.notInstalledToast'));
-              } else {
-                if (Platform.OS === 'web' && (window as any).electronAPI?.openExternalUrl) {
-                  void (window as any).electronAPI.openExternalUrl(installUrl);
-                } else {
-                  void Linking.openURL(installUrl);
-                }
-                toastService.show(t('epic.openingInstallerToast', { gameTitle: item.title }), {
-                  icon: require('@/assets/images/Epicico.png'),
-                  source: 'epic',
-                });
-              }
-            } else if (item?.path) {
-              if (onLaunch) onLaunch(item.id, item.path, item.launchArgs);
-              else if ((window as any).electronAPI) (window as any).electronAPI.launchApp(item.id, item.path, item.launchArgs);
+            } else {
+              launchOrInstall();
             }
           } else if (focusIndex === 1) {
             setEditModalVisible(true);
@@ -1575,7 +1577,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
     achievementCount,
     editModalFocusIndex,
     item,
-    onLaunch,
+    launchOrInstall,
     onClose,
     editData,
     steamMedia,
@@ -1949,36 +1951,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                   gamePanelFocusIndex={focusIndex}
                   setGamePanelFocusIndex={setFocusIndex}
                   setFocusArea={() => { }}
-                  handleLaunchApp={async () => {
-                    const candidate = { ...item, ...editData } as ConsoleItem;
-                    if (isEpicGame(candidate as any) && !isEpicGameInstalled(candidate as any)) {
-                      const installUrl = resolveEpicInstallPath(candidate as any);
-                      if (!installUrl) {
-                        toastService.show(t('epic.notInstalledToast'));
-                      } else {
-                        soundService.playActivation?.();
-                        if (Platform.OS === 'web' && (window as any).electronAPI?.openExternalUrl) {
-                          void (window as any).electronAPI.openExternalUrl(installUrl);
-                        } else {
-                          void Linking.openURL(installUrl);
-                        }
-                        toastService.show(t('epic.openingInstallerToast', { gameTitle: candidate.title }), {
-                          icon: require('@/assets/images/Epicico.png'),
-                          source: 'epic',
-                        });
-                      }
-                      return;
-                    }
-                    const launchPath = resolveSteamLaunchPath(candidate, installedSteamAppIds);
-                    if (launchPath) {
-                      if (onLaunch) onLaunch(item.id, launchPath, editData.launchArgs ?? item.launchArgs);
-                      else if (Platform.OS === 'web' && (window as any).electronAPI)
-                        (window as any).electronAPI.launchApp(item.id, launchPath, editData.launchArgs ?? item.launchArgs);
-                    } else {
-                      setActiveTab('path');
-                      setEditModalVisible(true);
-                    }
-                  }}
+                  handleLaunchApp={() => launchOrInstall(true)}
                   setSelectedItem={() => { }}
                   setDetailVisible={setEditModalVisible}
                   onOpenConfig={() => setEditModalVisible(true)}

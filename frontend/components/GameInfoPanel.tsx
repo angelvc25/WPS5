@@ -1,3 +1,4 @@
+import { DownloadProgressFill } from './DownloadProgressFill';
 import { useTranslation } from '@/contexts/LanguageContext';
 import type { EpicInstallItem } from '@/hooks/useEpicInstalls';
 import { useAnimClockReady, useLauncherSettled } from '@/hooks/useLauncherSettled';
@@ -528,12 +529,7 @@ export const GameInfoPanel = ({
                           </Text>
                         </View>
                         <View style={styles.downloadTrack}>
-                          <View
-                            style={[
-                              styles.downloadFill,
-                              { width: `${Math.max(2, Math.round(activeDownload.percent))}%` },
-                            ]}
-                          />
+                          <DownloadProgressFill percent={activeDownload.percent} paused={activeDownload.paused} />
                         </View>
                       </View>
                     ) : activeEpicInstall ? (
@@ -557,12 +553,7 @@ export const GameInfoPanel = ({
                           {activeEpicInstall.percent === -1 ? (
                             <EpicIndeterminateBar />
                           ) : (
-                            <View
-                              style={[
-                                styles.downloadFill,
-                                { width: `${Math.max(2, Math.round(activeEpicInstall.percent))}%` },
-                              ]}
-                            />
+                            <DownloadProgressFill percent={activeEpicInstall.percent} />
                           )}
                         </View>
                       </View>
@@ -2133,11 +2124,6 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: 'rgba(255,255,255,0.2)',
     overflow: 'hidden',
-  },
-  downloadFill: {
-    height: '100%',
-    borderRadius: 2,
-    backgroundColor: '#FFFFFF',
   },
 });
 

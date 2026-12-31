@@ -398,6 +398,11 @@ function registerLibraryIpc(ctx) {
   // ── Lanzamiento de juegos y aplicaciones ──────────────────────────────
   ipcMain.handle('launch-app', async (_event, id, executablePath, extraLaunchArgs) => {
     if (!executablePath) return { success: false, error: 'missing-executable-path' };
+    // Las instalaciones se abren mediante open-external-url y nunca registran lastPlayed.
+    if (/^steam:\/\/install\//i.test(executablePath) ||
+        (/^com\.epicgames\.launcher:\/\//i.test(executablePath) && /[?&]action=install(?:&|$)/i.test(executablePath))) {
+      return { success: false, error: 'installer-not-launchable' };
+    }
     if (gameSessionManager.hasActiveSession()) {
       return { success: false, error: 'game-already-running' };
     }
