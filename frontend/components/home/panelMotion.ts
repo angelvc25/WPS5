@@ -22,10 +22,11 @@ type PanelOptions = {
   cardId?: string;
   height: number;
   cardSize: number;
+  scale?: number;
   presentation: boolean;
 };
 
-export function panelStyles({ focusArea, panelIndex, cardId, height, cardSize, presentation }: PanelOptions) {
+export function panelStyles({ focusArea, panelIndex, cardId, height, cardSize, scale = 1, presentation }: PanelOptions) {
   const panel = focusArea === 'game_panel';
   const collapsed = panel || focusArea === 'library_grid';
   const widgets = focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar';
@@ -37,22 +38,22 @@ export function panelStyles({ focusArea, panelIndex, cardId, height, cardSize, p
   const duration = presentation ? 800 : 300;
   const spacerHeight = cardId === '1' ? Math.max(30, height - 623)
     : lower ? (deep ? 270 : 320)
-    : collapsed ? height * 0.5 + 200 : Math.max(0, height - 388);
+    : collapsed ? height * 0.5 + 200 : Math.max(0, height - cardSize - 329 * scale);
 
   return {
     headerStyle: panelMotion({
       opacity: mini || presentation ? 0 : 1,
       transform: [{ translateY: presentation ? -80 : mini ? -20 : 0 }],
-      maxHeight: collapsed ? 0 : 100,
-      paddingTop: collapsed ? 0 : 16,
-      paddingBottom: collapsed ? 0 : 4,
+      height: collapsed ? 0 : 96 * scale,
+      paddingTop: collapsed ? 0 : 30 * scale,
+      paddingBottom: 0,
       overflow: 'hidden',
-    }, 'opacity transform max-height padding-top padding-bottom', duration),
+    }, 'opacity transform height padding-top padding-bottom', duration),
     carouselStyle: panelMotion({
       opacity: mini || presentation ? 0 : 1,
       transform: [{ translateY: mini ? -20 : 0 }],
-      height: collapsed ? 0 : cardSize + 104,
-      marginBottom: collapsed ? 0 : -24,
+      height: collapsed ? 0 : cardSize + 104 * scale,
+      marginBottom: collapsed ? 0 : -24 * scale,
       overflow: collapsed ? 'hidden' : 'visible',
     }, 'opacity transform height margin-bottom', duration),
     topBarMiniStyle: panelMotion({
@@ -64,19 +65,19 @@ export function panelStyles({ focusArea, panelIndex, cardId, height, cardSize, p
       transform: [{ translateY: collapsed && !lower ? -60 : 0 }],
     }, 'transform'),
     spacerStyle: panelMotion({
-      minHeight: spacerHeight, justifyContent: 'flex-end', paddingBottom: 20,
+      minHeight: spacerHeight, justifyContent: 'flex-end', paddingBottom: 20 * scale,
     }, 'min-height'),
     topPanelStyle: panelMotion({
       opacity: hideTop ? 0 : 1,
       transform: [{ translateY: hideTop ? -20 : 0 }],
-      maxHeight: hideTop ? 0 : 500,
+      maxHeight: hideTop ? 0 : 520 * scale,
       marginTop: hideTop ? -20 : 0,
       overflow: hideTop ? 'hidden' : 'visible',
     }, 'opacity transform max-height margin-top'),
     infoCardsStyle: panelMotion({
       opacity: hideInfo ? 0 : 1,
       transform: [{ translateY: hideInfo ? 20 : 0 }],
-      maxHeight: hideInfo ? 0 : 200,
+      maxHeight: hideInfo ? 0 : 230 * scale,
       overflow: 'hidden',
       marginBottom: 0,
     }, 'opacity transform max-height'),

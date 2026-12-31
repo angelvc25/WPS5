@@ -1,3 +1,4 @@
+import { markThemesSeen, useThemeNotice } from '@/services/systemNotices';
 import React, { useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
@@ -10,6 +11,8 @@ import AudioPackBrowser from './AudioPackBrowser';
 import { SettingsColumns, useSettingsNavigation, type Row } from './settings/SettingsColumns';
 
 type Props = {
+  profile: string;
+  showCatalog?: boolean;
   visible: boolean;
   gamepadConnected: boolean;
   onExit: () => void;
@@ -33,14 +36,18 @@ function ThemePreviewImage({ source, recyclingKey }: { source: any; recyclingKey
   );
 }
 
-function VisualThemes({ s, visible, onExit }: Pick<Props, 's' | 'visible' | 'onExit'>) {
+function VisualThemes({ s, visible, onExit, profile }: Pick<Props, 'profile' | 's' | 'visible' | 'onExit'>) {
   const { t } = useTranslation();
   const { visualThemeId, setVisualTheme } = useTheme();
   const sections = [
     { id: DEFAULT_VISUAL_THEME_ID, label: t('settings.visualThemeNone') },
     ...VISUAL_THEMES,
   ];
-  const nav = useSettingsNavigation(onExit, Math.max(0, sections.findIndex(item => item.id === visualThemeId)));
+  const unseen = useThemeNotice(profile);
+  const nav = useSettingsNavigation(onExit, Math.max(0, sections.findIndex(item => item.id === (unseen || visualThemeId))));
+  React.useEffect(() => {
+    if (visible) markThemesSeen(profile);
+  }, [visible, profile]);
   const current = sections[nav.section];
   const preview = VISUAL_THEMES[nav.section - 1];
   const selected = current.id === visualThemeId;
@@ -64,16 +71,16 @@ function VisualThemes({ s, visible, onExit }: Pick<Props, 's' | 'visible' | 'onE
   );
 }
 
-export default function ThemeSettingsView({ s, visible, gamepadConnected, onExit }: Props) {
+export default function ThemeSettingsView({ s, visible, gamepadConnected, onExit, profile, showCatalog }: Props) {
   const { t } = useTranslation();
   const {
     accentId, setAccent, visualThemeId, visualThemeOnlyHome, setVisualThemeOnlyHome,
     foregroundOverWidgets, setForegroundOverWidgets, audioPackName, musicPackName,
   } = useTheme();
   const nav = useSettingsNavigation<'audio'>(onExit);
-  const [showVisual, setShowVisual] = useState(false);
+  const [showVisual, setShowVisual] = useState(Boolean(showCatalog));
   if (showVisual) {
-    return <VisualThemes s={s} visible={visible} onExit={() => { soundService.playBack(); setShowVisual(false); }} />;
+    return <VisualThemes profile={profile} s={s} visible={visible} onExit={() => { soundService.playBack(); setShowVisual(false); }} />;
   }
 
   const sections = [

@@ -55,7 +55,7 @@ test('Último jugado solo sustituye la tarjeta de Inicio y conserva el catálogo
   };
   const useLibrary = loadLibraryHook();
   const options = {
-    t: key => key, currentRenderedTab: 'Games', gamesLimit: 12, libraryTab: 'installed',
+    t: key => key, currentRenderedTab: 'Games', libraryTab: 'installed',
     steamGames: [], epicGames: [], xboxGames: [], epicGamesRef: { current: [] },
     xboxGamesRef: { current: [] }, getEffectiveSteamGames: () => options.steamGames,
     downloadsByAppId: new Map(), downloadingSteamGames: [],
@@ -94,4 +94,11 @@ test('Último jugado solo sustituye la tarjeta de Inicio y conserva el catálogo
   for (const list of [library.displayedLibraryGames, library.searchableLibraryGames]) {
     assert.deepEqual(list.filter(g => g.id === steam.id).map(g => g.title), ['Mi edición']);
   }
+
+  games.push(...Array.from({ length: 16 }, (_, i) => ({ id: 'extra' + i, title: 'Extra ' + i, path: 'extra.exe' })));
+  await React.act(async () => library.loadApps());
+  const carousel = ids(library.currentData);
+  assert.equal(carousel.length - carousel.indexOf('1') - 1, 11);
+  assert.equal(carousel.at(-1), 'more_library');
+  assert.ok(library.displayedLibraryGames.length > carousel.length);
 });

@@ -211,11 +211,8 @@ export const GameInfoPanel = ({
     ? (baseDesc ?? '').replace(/\s+/g, ' ').trim()
     : (fetchedDesc?.key === descKey ? fetchedDesc.text : '');
 
-  // Scale factor: 1.0 at 1080p, shrinks proportionally for smaller screens.
-  const scale = Math.min(
-    Math.max(Math.max(windowWidth / 1920, windowHeight / 1080), 0.6),
-    1.25
-  );
+  const scale = Math.min(windowWidth / 1920, windowHeight / 1080);
+  const inset = Math.round(windowWidth * 172 / 1920);
   const s = (v: number) => Math.round(v * scale);
   const achievementGame = activeItem?.isLastPlayed ? lastPlayedGame : activeItem;
   const achievementAppId = achievementGame ? getSteamAppId(achievementGame) : null;
@@ -297,7 +294,7 @@ export const GameInfoPanel = ({
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [achievementAppId, rpcs3AppId, steamId, awAvailable, steamLang,
+  }, [achievementGame?.id, achievementAppId, rpcs3AppId, steamId, awAvailable, steamLang,
     (activeUser?.settings as any)?.rpcs3Path,
     (activeUser?.settings as any)?.raUsername,
     (activeUser?.settings as any)?.raApiKey,
@@ -327,6 +324,7 @@ export const GameInfoPanel = ({
     }
 
     scrollDebounceRef.current = setTimeout(() => {
+      if (gamePanelFocusIndex >= 300) return;
       if (gamePanelFocusIndex >= 200) {
         const idx = gamePanelFocusIndex - 200;
         achievementsScrollRef.current?.scrollTo({ x: idx * Math.round(266 * scale), animated: true });
@@ -335,9 +333,6 @@ export const GameInfoPanel = ({
         // Solo mueve el ScrollView horizontal; scrollIntoView también desplaza
         // contenedores padre y puede sacar toda la pantalla del viewport.
         mediaScrollRef.current?.scrollTo({ x: idx * Math.round(516 * scale), animated: true });
-      } else if (gamePanelFocusIndex >= 300) {
-        // Ficha de metadatos: el scroll vertical lo manejan los contenedores
-        // padre (mainScrollRef en inicio, bottomScrollRef en detalle).
       } else if (gamePanelFocusIndex >= 4) {
         const idx = gamePanelFocusIndex - 4;
         newsScrollRef.current?.scrollTo({ x: idx * Math.round(336 * scale), animated: true });
@@ -351,15 +346,13 @@ export const GameInfoPanel = ({
     };
   }, [gamePanelFocusIndex, focusArea, scale, steamMedia.length, mediaLoading]);
 
-  React.useEffect(() => {
-    if (!canPlay || isMediaSection) {
-      onAchievementCountChange?.(0);
-      return;
-    }
-    if (steamAchievements) {
-      onAchievementCountChange?.(steamAchievements.achievements.length);
-    }
-  }, [canPlay, isMediaSection, onAchievementCountChange, steamAchievements, achievementsSource]);
+  // La navegación debe recorrer exactamente los logros que dibuja esta fila.
+  const visibleAchievements = canPlay && !isMediaSection && !isMediaGallery
+    ? steamAchievements?.achievements ?? []
+    : [];
+  React.useLayoutEffect(() => {
+    onAchievementCountChange?.(visibleAchievements.length);
+  }, [onAchievementCountChange, visibleAchievements.length]);
 
   const buttonLabel = isMediaGallery
     ? t('mediaGallery.open')
@@ -396,7 +389,7 @@ export const GameInfoPanel = ({
   const animReady = useAnimClockReady();
 
   return (
-    <View style={[styles.gameInfoPanel, gameInfoPanelStyle, { paddingLeft: s(150) }, !animReady && { opacity: 0 }]}>
+    <View style={[styles.gameInfoPanel, gameInfoPanelStyle, { paddingLeft: inset }, !animReady && { opacity: 0 }]}>
       {settled ? (
         <React.Fragment key={animReady ? 'intro' : 'pre'}>
           <View style={spacerStyle}>
@@ -414,11 +407,11 @@ export const GameInfoPanel = ({
                         borderRadius: s(2),
                         paddingHorizontal: s(10),
                         paddingVertical: s(3),
-                        marginBottom: s(4),
+                        marginBottom: s(23),
                       }}>
                         <Text style={{
                           color: 'rgba(255,255,255,0.75)',
-                          fontSize: s(12),
+                          fontSize: s(15),
                           fontFamily: 'SSTMedium',
                           letterSpacing: 0.5,
                         }}>
@@ -428,23 +421,23 @@ export const GameInfoPanel = ({
                       {/* Título principal */}
                       <Text style={{
                         color: '#FFFFFF',
-                        fontSize: s(40),
+                        fontSize: s(51),
                         fontFamily: 'SSTLight',
                         fontWeight: '300',
                         letterSpacing: -0.5,
                         lineHeight: s(62),
                         textShadow: '0px 2px 8px rgba(0,0,0,0.7)',
-                        maxWidth: s(600),
+                        maxWidth: s(935),
                       }} numberOfLines={2}>
                         {t('lastPlayed.continueHeading')}
                       </Text>
                       {/* Subtítulo con nombre del juego */}
                       <Text style={{
                         color: 'rgba(255, 255, 255, 0.78)',
-                        fontSize: s(16),
+                        fontSize: s(29),
                         fontFamily: 'SSTLight',
                         marginTop: s(12),
-                        marginBottom: s(32),
+                        marginBottom: s(106),
                         letterSpacing: 0.2,
                       }} numberOfLines={1}>
                         {lastPlayedGame.title}
@@ -517,7 +510,7 @@ export const GameInfoPanel = ({
                       <View
                         style={[
                           styles.downloadContainer,
-                          { width: s(320), height: s(65), borderRadius: s(28), paddingHorizontal: s(24) },
+                          { width: s(334), height: s(72), borderRadius: s(36), paddingHorizontal: s(24) },
                         ]}
                       >
                         <View style={styles.downloadHeaderRow}>
@@ -536,7 +529,7 @@ export const GameInfoPanel = ({
                       <View
                         style={[
                           styles.downloadContainer,
-                          { width: s(320), height: s(65), borderRadius: s(28), paddingHorizontal: s(24) },
+                          { width: s(334), height: s(72), borderRadius: s(36), paddingHorizontal: s(24) },
                         ]}
                       >
                         <View style={styles.downloadHeaderRow}>
@@ -563,11 +556,11 @@ export const GameInfoPanel = ({
                         style={[
                           styles.playBtn,
                           {
-                            width: s(320),
-                            height: s(65),
+                            width: s(334),
+                            height: s(72),
                             paddingHorizontal: s(52),
                             paddingVertical: s(14),
-                            borderRadius: s(28),
+                            borderRadius: s(36),
                           },
                           focusArea === 'game_panel' && gamePanelFocusIndex === 0 && styles.playBtnFocused
                         ]}
@@ -583,7 +576,7 @@ export const GameInfoPanel = ({
                       >
                         <Text style={[
                           styles.playBtnText,
-                          { fontSize: s(25) },
+                          { fontSize: s(29) },
                           focusArea === 'game_panel' && gamePanelFocusIndex === 0 && styles.playBtnTextFocused
                         ]}>
                           {buttonLabel}
@@ -713,9 +706,9 @@ export const GameInfoPanel = ({
                       style={[
                         styles.moreBtn,
                         {
-                          width: s(62),
-                          height: s(62),
-                          borderRadius: s(31),
+                          width: s(72),
+                          height: s(72),
+                          borderRadius: s(36),
                         },
                         focusArea === 'game_panel' && gamePanelFocusIndex === 1 && styles.moreBtnFocused
                       ]}
@@ -840,10 +833,10 @@ export const GameInfoPanel = ({
                       ]}>···</Text>
                     </TouchableOpacity>
                   </View>
-                  <View style={styles.playtimeWrapper}>
-                    <View style={[styles.playtimeContainer, { minHeight: s(62), minWidth: s(100) }]}>
+                  <View style={[styles.playtimeWrapper, { marginRight: inset }]}>
+                    <View style={[styles.playtimeContainer, { minHeight: s(54), minWidth: s(100), backgroundColor: 'rgba(0,0,0,.32)' }]}>
                       <MaterialCommunityIcons name="clock" size={s(22)} color="rgba(255, 255, 255, 0.97)" />
-                      <Text style={[styles.playtimeText, { fontSize: s(16) }]} numberOfLines={1}>
+                      <Text style={[styles.playtimeText, { fontSize: s(21) }]} numberOfLines={1}>
                         {formatPlaytime(Number(playtimeItem?.playtimeMinutes ?? playtimeItem?.playtime_forever ?? 0), t as any)}
                       </Text>
                     </View>
@@ -870,7 +863,8 @@ export const GameInfoPanel = ({
                     paddingHorizontal: s(18),
                     paddingVertical: s(18),
                     marginLeft: -s(18),
-                    marginTop: s(20) - s(18),
+                    marginTop: s(45) - s(18),
+                    gap: s(32),
                     marginBottom: -s(18),
                     width: `calc(90% + ${s(36)}px)` as any,
                   },
@@ -882,7 +876,7 @@ export const GameInfoPanel = ({
                   onPress={() => onOpenTrophies?.()}
                   style={[
                     styles.infoCard,
-                    { padding: s(16), minWidth: s(350), borderRadius: s(16) },
+                    { padding: s(16), minWidth: s(504), minHeight: s(150), borderRadius: s(16) },
                     focusArea === 'game_panel' &&
                     gamePanelFocusIndex === 2 &&
                     styles.infoCardFocused,
@@ -1035,7 +1029,7 @@ export const GameInfoPanel = ({
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
-                      marginBottom: s(12),
+                      marginBottom: s(22),
                       gap: s(25),
                       zIndex: 2,
                     }}
@@ -1049,7 +1043,7 @@ export const GameInfoPanel = ({
                           height: s(28),
                         }}
                       />
-                      <Text style={{ color: '#FFF', fontSize: s(14), fontFamily: 'SSTBold', marginTop: s(15) }}>
+                      <Text style={{ color: '#FFF', fontSize: s(20), fontFamily: 'SSTBold', marginTop: s(15) }}>
                         {trophyCounts.platinum}
                       </Text>
                     </View>
@@ -1063,7 +1057,7 @@ export const GameInfoPanel = ({
                           height: s(28),
                         }}
                       />
-                      <Text style={{ color: '#FFF', fontSize: s(14), fontFamily: 'SSTBold', marginTop: s(15) }}>
+                      <Text style={{ color: '#FFF', fontSize: s(20), fontFamily: 'SSTBold', marginTop: s(15) }}>
                         {trophyCounts.gold}
                       </Text>
                     </View>
@@ -1077,7 +1071,7 @@ export const GameInfoPanel = ({
                           height: s(28),
                         }}
                       />
-                      <Text style={{ color: '#FFF', fontSize: s(14), fontFamily: 'SSTBold', marginTop: s(15) }}>
+                      <Text style={{ color: '#FFF', fontSize: s(20), fontFamily: 'SSTBold', marginTop: s(15) }}>
                         {trophyCounts.silver}
                       </Text>
                     </View>
@@ -1091,7 +1085,7 @@ export const GameInfoPanel = ({
                           height: s(28),
                         }}
                       />
-                      <Text style={{ color: '#FFF', fontSize: s(14), fontFamily: 'SSTBold', marginTop: s(15) }}>
+                      <Text style={{ color: '#FFF', fontSize: s(20), fontFamily: 'SSTBold', marginTop: s(15) }}>
                         {trophyCounts.bronze}
                       </Text>
                     </View>
@@ -1102,7 +1096,7 @@ export const GameInfoPanel = ({
                       <Text
                         style={{
                           color: '#FFF',
-                          fontSize: s(16),
+                          fontSize: s(22),
                           fontFamily: 'SSTBold',
                         }}
                       >
@@ -1174,7 +1168,7 @@ export const GameInfoPanel = ({
                       <View style={{ flex: 1, height: s(4), borderRadius: s(2), backgroundColor: 'rgba(255,255,255,0.22)', overflow: 'hidden' }}>
                         <View style={{ width: `${achievementsLoading ? 0 : trophyProgress}%`, height: '100%', backgroundColor: '#E7E9EE', borderRadius: s(2) }} />
                       </View>
-                      <Text style={{ color: '#FFF', fontSize: s(16), fontFamily: 'SSTBold', minWidth: s(40), textAlign: 'right' }}>
+                      <Text style={{ color: '#FFF', fontSize: s(22), fontFamily: 'SSTBold', minWidth: s(40), textAlign: 'right' }}>
                         {achievementsLoading ? '…' : `${trophyProgress}%`}
                       </Text>
                     </View>
@@ -1185,7 +1179,7 @@ export const GameInfoPanel = ({
                 <View
                   style={[
                     styles.infoCard,
-                    { padding: s(16), minWidth: s(350), borderRadius: s(16) },
+                    { padding: s(16), minWidth: s(504), minHeight: s(150), borderRadius: s(16) },
                     focusArea === 'game_panel' &&
                     gamePanelFocusIndex === 3 &&
                     styles.infoCardFocused,
@@ -1335,7 +1329,7 @@ export const GameInfoPanel = ({
                   )}
 
                   {/* CONTENIDO */}
-                  <View style={{ flexDirection: 'row', marginBottom: s(12), zIndex: 2 }}>
+                  <View style={{ flexDirection: 'row', marginBottom: s(22), zIndex: 2 }}>
                     <Image
                       source={require('@/assets/images/amigos.png')}
                       contentFit="contain"
@@ -1350,7 +1344,7 @@ export const GameInfoPanel = ({
                     <Text
                       style={{
                         color: '#FFF',
-                        fontSize: s(16),
+                        fontSize: s(22),
                         fontFamily: 'SSTBold',
                         marginBottom: s(4),
                       }}
@@ -1595,7 +1589,7 @@ export const GameInfoPanel = ({
           )}
 
           {/* Achievements row — hidden when news or metadata are focused */}
-          {canPlay && !isMediaSection && !isMediaGallery && steamAchievements && steamAchievements.achievements.length > 0 && (
+          {visibleAchievements.length > 0 && (
             <View style={sectionAchieveStyle}>
               <View style={[styles.newsSectionWrapper, { width: windowWidth, marginTop: s(30) }]}>
                 {/* Título + badge de fuente */}
@@ -1635,7 +1629,7 @@ export const GameInfoPanel = ({
                   persistentScrollbar
                   contentContainerStyle={[styles.newsScrollContent, { paddingLeft: s(50), paddingRight: s(50) }]}
                 >
-                  {steamAchievements.achievements.map((achievement, idx) => {
+                  {visibleAchievements.map((achievement, idx) => {
                     const globalPercentage = Number(achievement.globalPercentage);
                     const hasGlobalPercentage = Number.isFinite(globalPercentage);
                     const isAchievementFocused = focusArea === 'game_panel' && gamePanelFocusIndex === 200 + idx;

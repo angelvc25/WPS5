@@ -2196,6 +2196,7 @@ export default function SettingsView({
   const renderSystemScreen = (mode: 'system' | 'sound' | 'network' | 'storage') => (
     <SettingsSystemScreen
       mode={mode}
+      showUpdates={mode === 'system' && initialScreen === 'system'}
       initialSection={mode === 'system' && displayShortcut ? 1 : 0}
       visible={visible}
       updateUser={updateUser}
@@ -2304,7 +2305,7 @@ export default function SettingsView({
               onReset={() => updateUser({ settings: { ...activeUser?.settings, capturePath: '' } })} />
           )}
           {currentScreen === 'themes' && (
-            <ThemeSettingsView s={s} visible={visible} gamepadConnected={gamepadConnected} onExit={handleBack} />
+            <ThemeSettingsView profile={activeUser?.id ?? 'default'} showCatalog={initialScreen === 'themes'} s={s} visible={visible} gamepadConnected={gamepadConnected} onExit={handleBack} />
           )}
         </View>
 

@@ -1,20 +1,6 @@
 import { Platform } from 'react-native';
 import { type SteamDeckRepoPost, type SteamDeckRepoVideoType } from '../../services/steamDeckRepoService';
 
-export function compareVersions(a: string, b: string): number {
-  const aParts = a.split('.').map(Number);
-  const bParts = b.split('.').map(Number);
-  const length = Math.max(aParts.length, bParts.length);
-
-  for (let i = 0; i < length; i++) {
-    const aNum = aParts[i] || 0;
-    const bNum = bParts[i] || 0;
-    if (aNum > bNum) return 1;
-    if (aNum < bNum) return -1;
-  }
-  return 0;
-}
-
 export type SettingsScreenType =
   | 'main'
   | 'guide'

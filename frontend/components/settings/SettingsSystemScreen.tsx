@@ -8,14 +8,15 @@ import { toastService } from '@/services/toastService';
 import { readSystemErrors, recordSystemError } from '@/services/systemHistory';
 import { type Row, SettingsColumns, useSettingsNavigation } from './SettingsColumns';
 import type { UserProfile, UserSettings } from '../UserSelectScreen';
-import { LAUNCHER_BEHAVIOR_OPTIONS, compareVersions, type LauncherPlayBehavior } from './settingsConstants';
+import { LAUNCHER_BEHAVIOR_OPTIONS, type LauncherPlayBehavior } from './settingsConstants';
 
-const version: string = require('../../package.json').version;
+import { checkLauncherUpdate, useRelease, version } from '@/services/systemNotices';
 const defaults = { clock24: false, dateFormat: 'DMY', autoPlayVideo: true, showFpsCounter: false } as const;
 type Page = 'outputs' | 'details' | 'info' | 'updates' | 'history' | 'backup' | 'save' | 'restore' | 'reset' | 'format' | 'clock' | 'refresh' | 'volume' | 'game';
 type Props = {
   mode?: DeviceMode;
   initialSection?: number;
+  showUpdates?: boolean;
   s: (px: number) => number;
   visible: boolean;
   onBack: () => void;
@@ -44,7 +45,7 @@ function zoneLabel(date: Date) {
     ':' + String(abs % 60).padStart(2, '0') + ' ' + (city === 'Bogota' ? 'Bogotá' : city || '');
 }
 
-export function SettingsSystemScreen({ s, mode = 'system', initialSection = 0, visible, onBack, onThemes, activeUser, updateUser,
+export function SettingsSystemScreen({ s, mode = 'system', initialSection = 0, showUpdates, visible, onBack, onThemes, activeUser, updateUser,
   language, changeLanguage, persistLauncherBehavior }: Props) {
   const { t } = useTranslation();
   const { width, height } = useWindowDimensions();
@@ -78,7 +79,10 @@ export function SettingsSystemScreen({ s, mode = 'system', initialSection = 0, v
   }
 
   const [checking, setChecking] = useState(false);
-  const [release, setRelease] = useState<{ version: string; link: string }>();
+  const release = useRelease();
+  useEffect(() => {
+    if (showUpdates && visible) open('updates', release ? 2 : 1, 1);
+  }, [showUpdates, visible]);
 
   useEffect(() => {
     if (mode !== 'system') return;
@@ -101,13 +105,7 @@ export function SettingsSystemScreen({ s, mode = 'system', initialSection = 0, v
     if (checking) return;
     setChecking(true);
     try {
-      const response = await fetch('https://angelvc25.github.io/WPS5-API/WPS5-API-V.json');
-      if (!response.ok) throw Error();
-      const [latest] = await response.json();
-      if (typeof latest.version !== 'string') throw Error();
-      const newer = compareVersions(latest.version, version) > 0;
-      if (newer && new URL(latest.link).protocol !== 'https:') throw Error();
-      setRelease(newer ? latest : undefined);
+      const newer = await checkLauncherUpdate();
       toastService.show(newer ? t('settings.updateAvailable') : t('settings.youHaveTheLatestVersion'));
     } catch {
       recordSystemError('updates');

@@ -1,3 +1,4 @@
+import { computeWidgetColumns, placeWidget } from '@/services/widgetLayout';
 import { AnimatedSpinningBorderTabs } from '@/components/AnimatedSpinningBorders';
 import { ResizeMode, Video } from '@/components/AppVideo';
 import BackgroundVideo from '@/components/BackgroundVideo';
@@ -8,6 +9,7 @@ import RadarFocusWrapper from '@/components/RadarFocusWrapper';
 import RandomSelectorView from '@/components/RandomSelectorView';
 import YoutubePlayer from '@/components/YoutubePlayer';
 import { PSIcons } from '@/constants/psIcons';
+import { checkLauncherUpdate, useRelease, useThemeNotice, type SystemNotice } from '@/services/systemNotices';
 import { useTheme } from '@/contexts/ThemeContext';
 import { recordSession, updateSessionTrophies } from '@/services/monthlyActivity';
 import { sessionTrophies } from '@/services/sessionRecap';
@@ -61,7 +63,6 @@ import WelcomeSettingsView from '@/components/WelcomeSettingsView';
 import WelcomeWidgets, { WelcomeWidgetsHandle } from '@/components/WelcomeWidgets';
 import WidgetEditPanel, {
     clampWidgetSize,
-    computeWidgetColumns,
     loadWidgetOrder,
     loadWidgetSizes,
     loadWidgetVisibility,
@@ -337,7 +338,6 @@ export default function ConsoleHome() {
   const focusAudioDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusAudioRequestRef = useRef(0);
   const isLaunchingRef = useRef(false);
-  const widgetScrollRef = useRef<ScrollView>(null);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   // Dimensiones en p�xeles reales del lightbox de medios (16:9), calculadas a
@@ -348,10 +348,10 @@ export default function ConsoleHome() {
   const lightboxPlayerHeight = lightboxPlayerWidth * (9 / 16);
 
   // PS5-style card sizing: responsive based on window dimensions
-  const CARD_SIZE = Math.round(Math.min(Math.max(windowHeight * 0.12, 90), 120));
-  const CARD_GAP = Math.round(Math.max(windowHeight * 0.006, 4));
-  const ITEM_WIDTH = CARD_SIZE + CARD_GAP * 2;
-  const LEFT_PADDING = Math.round(Math.max(windowWidth * 0.088, 80));
+  const homeScale = Math.min(windowWidth / 1920, windowHeight / 1080);
+  const CARD_SIZE = Math.round(106 * homeScale);
+  const ITEM_WIDTH = CARD_SIZE * 114 / 106;
+  const LEFT_PADDING = Math.round(windowWidth * (172 / 1920) - 6 * CARD_SIZE / 106);
   const RIGHT_PADDING = Math.max(windowWidth - ITEM_WIDTH - LEFT_PADDING, 60);
 
   // States for dynamic data
@@ -390,8 +390,8 @@ export default function ConsoleHome() {
   const [trophiesItem, setTrophiesItem] = useState<ConsoleItem | null>(null);
   const [isWelcomeSettingsVisible, setWelcomeSettingsVisible] = useState(false);
   const [widgetVisibility, setWidgetVisibility] = useState<WidgetVisibility>(() => loadWidgetVisibility());
-  const [widgetOrder, setWidgetOrder] = useState<string[]>(() => loadWidgetOrder());
   const [widgetSizes, setWidgetSizes] = useState<WidgetSizes>(() => loadWidgetSizes());
+  const [widgetOrder, setWidgetOrder] = useState<string[]>(() => loadWidgetOrder(widgetSizes));
 
   // R1 (+1) ampl�a, L1 (-1) reduce. Tama�os: 0 ? 1 ? 2 (m�ximo por widget en WIDGET_MAX_SIZE).
   const resizeWidget = useCallback((id: string, delta: 1 | -1) => {
@@ -399,26 +399,23 @@ export default function ConsoleHome() {
     const next = clampWidgetSize(id, current + delta);
     if (next === current) return; // ya est� en el m�nimo / m�ximo
     const updated: WidgetSizes = { ...widgetSizes, [id]: next };
+    const slot = widgetOrder.indexOf(id);
+    // Grow into the free cell above first, or below when the top is occupied.
+    const above = slot % 3 > 0 && !widgetOrder[slot - 1];
+    const target = delta > 0 && (above || slot % 3 + next >= 3) ? slot - 1 : slot;
+    const layout = placeWidget(widgetOrder, id, target, updated);
+    setWidgetOrder(layout);
+    saveWidgetOrder(layout);
     setWidgetSizes(updated);
     saveWidgetSizes(updated);
     soundService.playNavigation();
-  }, [widgetSizes]);
+  }, [widgetSizes, widgetOrder]);
 
-  const row1Visible = useMemo(
-    () => [0, 1, 2, 3, 4].filter(slot => widgetVisibility[widgetOrder[slot]] !== false),
-    [widgetVisibility, widgetOrder]
-  );
-  const row2Visible = useMemo(
-    () => [5, 6, 7, 8, 9].filter(slot => widgetVisibility[widgetOrder[slot]] !== false),
-    [widgetVisibility, widgetOrder]
-  );
-
-  // Layout real del grid (columnas de 3 espacios; los widgets desplazados ruedan a la derecha)
   const widgetColumns = useMemo(
     () => computeWidgetColumns(
       widgetOrder,
       (id) => widgetVisibility[id] !== false,
-      (id) => clampWidgetSize(id, widgetSizes[id] ?? 0)
+      widgetSizes
     ),
     [widgetOrder, widgetVisibility, widgetSizes]
   );
@@ -539,6 +536,24 @@ export default function ConsoleHome() {
     }, 140);
   }, []);
 
+  const availableRelease = useRelease();
+  const unseenTheme = useThemeNotice(activeUser?.id ?? 'default');
+  const notices = useMemo(() => {
+    const items: SystemNotice[] = [];
+    if (availableRelease) items.push({
+      slot: -1, icon: 'cloud-download', label: t('settings.updateAvailable') + ' ' + availableRelease.version,
+      open: () => openSettings('system'),
+    });
+    if (storageInfo.disks.some(disk => disk.totalGB > 0 && disk.freeGB / disk.totalGB < 0.1)) items.push({
+      slot: -2, icon: 'server', label: t('widgets.lowStorage'), open: () => openSettings('storage'),
+    });
+    if (unseenTheme !== null) items.push({
+      slot: -3, icon: 'color-palette', label: t(unseenTheme ? 'widgets.newTheme' : 'widgets.exploreThemes'),
+      open: () => openSettings('themes'),
+    });
+    return items;
+  }, [availableRelease, storageInfo.disks, unseenTheme, openSettings, t]);
+
   const openSearch = useCallback(() => {
     homeTransitionAnim.value = withTiming(0, {
       duration: 160,
@@ -647,7 +662,6 @@ export default function ConsoleHome() {
   });
 
   // -- useLibrary ------------------------------------------------------------
-  const GAMES_LIMIT = 10;
   const {
     games,
     setGames,
@@ -692,7 +706,6 @@ export default function ConsoleHome() {
     setDetailVisible,
     getEffectiveSteamGames,
     currentRenderedTab,
-    gamesLimit: GAMES_LIMIT,
   });
 
   // Sincroniza games al state auxiliar usado por useSteamSync para overrides/orphans
@@ -793,7 +806,7 @@ export default function ConsoleHome() {
     isWidgetMoveMode, setIsWidgetMoveMode: _setIsWidgetMoveMode,
     movingWidgetId, setMovingWidgetId: _setMovingWidgetId,
     preMoveOrderBackup: _preMoveOrderBackup, setPreMoveOrderBackup: _setPreMoveOrderBackup,
-    startWidgetMove,
+    startWidgetMove, previewWidgetMove, resizeMovingWidget, finishWidgetMove,
     getWidgetNeighbor: _getWidgetNeighbor,
   } = useFocusNavigation({
     activeTab,
@@ -826,10 +839,8 @@ export default function ConsoleHome() {
     activeUser,
     widgetVisibility,
     widgetOrder,
-    widgetSizes,
+    widgetSizes, setWidgetSizes, welcomeWidgetsRef, notices,
     isPresentationMode,
-    row1Visible,
-    row2Visible,
     widgetColumns,
     PANEL_WIDGETS,
     storeDeals,
@@ -841,7 +852,6 @@ export default function ConsoleHome() {
     mainScrollRef,
     mediaScrollRef,
     newsScrollRef,
-    widgetScrollRef,
     libraryGridRef,
     systemNavLevel,
     systemNavMaxCardIndex,
@@ -1073,7 +1083,7 @@ export default function ConsoleHome() {
     spacerStyle, topPanelStyle, infoCardsStyle, darkOverlayStyle,
   } = panelStyles({
     focusArea, panelIndex: gamePanelFocusIndex, cardId: currentData[activeIndex]?.id,
-    height: windowHeight, cardSize: CARD_SIZE, presentation: isPresentationMode,
+    height: windowHeight, scale: homeScale, cardSize: CARD_SIZE, presentation: isPresentationMode,
   });
 
   useEffect(() => {
@@ -1092,32 +1102,16 @@ export default function ConsoleHome() {
     transform: [{ translateY: interpolate(tabFade.value, [0, 1], [10, 0]) }]
   }));
 
-  // Push widgets down when contracted so they appear centered/lower on screen
-  const widgetContainerStyle = useAnimatedStyle(() => ({
-    paddingBottom: windowHeight * (40 / 1080),
-    paddingTop: 0,
+  const welcomePanelLayout = useAnimatedStyle(() => ({
+    position: 'absolute' as const, left: 0, right: 0,
+    zIndex: 3, bottom: (48 + 128 * welcomeWidgetsFocusAnim.value) * homeScale,
   }));
-  //Altura widgets
-  const welcomePanelLayout = useMemo(() => ({
-    paddingLeft: Math.max(20, windowWidth * (150 / 1920)),
-    //paddingRight: Math.max(20, windowWidth * (10 / 1920)),
-    paddingTop: Math.max(8, windowHeight * (16 / 1080)),
-    paddingBottom: Math.max(1, windowHeight * (1 / 1080)),
-  }), [windowWidth, windowHeight]);
 
   const mainScrollContentStyle = useMemo(() => ({
     ...styles.mainScrollContent,
     minHeight: windowHeight - 40,
-  }), [windowHeight]);
-
-  const widgetContainerStyle2 = useAnimatedStyle(() => ({
-    paddingBottom: 0,
-    paddingTop: 0,
-  }));
-
-  const wviewStyle = useAnimatedStyle(() => ({
-    display: welcomeWidgetsFocusAnim.value === 1 ? 'flex' : 'none',
-  }));
+    paddingTop: 10 * homeScale,
+  }), [windowHeight, homeScale]);
 
   // --- Presentation mode: hide/show animations ---------------
   const presentationWidgetsStyle = useAnimatedStyle(() => ({
@@ -1136,57 +1130,6 @@ export default function ConsoleHome() {
   const focusedCarouselAudio = focusedCarouselItem?.isLastPlayed
     ? lastPlayedGame?.focusAudio
     : focusedCarouselItem?.focusAudio;
-
-  function compareVersions(a: string, b: string): number {
-    const aParts = a.split('.').map(Number);
-    const bParts = b.split('.').map(Number);
-    const length = Math.max(aParts.length, bParts.length);
-
-    for (let i = 0; i < length; i++) {
-      const aNum = aParts[i] || 0;
-      const bNum = bParts[i] || 0;
-      if (aNum > bNum) return 1;
-      if (aNum < bNum) return -1;
-    }
-    return 0;
-  }
-
-  const CheckUpdates = async () => {
-    try {
-      const res = await fetch(
-        'https://angelvc25.github.io/WPS5-API/WPS5-API-V.json'
-      );
-      if (!res.ok) throw new Error('Network response was not ok');
-      const data = await res.json() as {
-        name: string;
-        tipe: string;
-        version: string;
-        link: string;
-      }[];
-      const latest = data[0];
-      console.log(latest.version, latest.tipe, latest.link);
-      console.log(data);
-      const currentVersion = '1.1.7';
-      const comparison = compareVersions(latest.version, currentVersion);
-      if (comparison > 0) {
-        toastService.show(`${t('settings.updateAvailable')}\n${latest.version}`, {
-          icon: require('@/assets/icons/logoblanco.png'),
-          source: 'system',
-        });
-      } else {
-        toastService.show(t('settings.youHaveTheLatestVersion'), {
-          icon: require('@/assets/icons/logoblanco.png'),
-          source: 'system',
-        });
-      }
-    } catch (error) {
-      console.error('Error checking for updates:', error);
-      toastService.show(t('settings.updateCheckFailed'), {
-        icon: require('@/assets/icons/logoblanco.png'),
-        source: 'system',
-      });
-    }
-  }
 
   useEffect(() => {
     const currentItem = currentData[activeIndex];
@@ -1219,17 +1162,23 @@ export default function ConsoleHome() {
       window.addEventListener('wps5-splash-done', onSplashDone, { once: true });
       stopSplashListener = () => window.removeEventListener('wps5-splash-done', onSplashDone);
     }
-    if (Platform.OS === 'web' && (window as any).electronAPI) {
-      (window as any).electronAPI.getStorageInfo().then((res: any) => {
-        if (res.success) setStorageInfo({
-          percent: res.percent,
-          freeGB: res.freeGB,
-          disks: Array.isArray(res.disks) ? res.disks : [],
-        });
-      });
-    }
     return stopSplashListener;
   }, []);
+
+  useEffect(() => {
+    if (isSettingsVisible || Platform.OS !== 'web') return;
+    const api = (window as any).electronAPI;
+    if (!api?.getStorageInfo) return;
+    let live = true;
+    api.getStorageInfo().then((res: any) => {
+      if (live && res.success) setStorageInfo({
+        percent: res.percent,
+        freeGB: res.freeGB,
+        disks: Array.isArray(res.disks) ? res.disks : [],
+      });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [isSettingsVisible]);
 
   useEffect(() => {
     if (!introDone) return;
@@ -1242,7 +1191,7 @@ export default function ConsoleHome() {
     // initOnlineFriendWatcher: posible IPC ? 2 s de margen
     const t2 = setTimeout(() => initOnlineFriendWatcher((key, params) => tRef.current(key as any, params)), 2000);
     // CheckUpdates: fetch de versi?n ? 5 s de margen (antes: 3 s, coincid?a con noticias/amigos)
-    const t3 = setTimeout(CheckUpdates, 5000);
+    const t3 = setTimeout(() => { checkLauncherUpdate().catch(error => console.warn('Update check failed', error)); }, 5000);
     return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
   }, [introDone]);
 
@@ -2524,6 +2473,37 @@ export default function ConsoleHome() {
 
 
 
+  const welcomeWidgets = (
+    <WelcomeWidgets
+      ref={welcomeWidgetsRef}
+      notices={notices}
+      focusArea={focusArea}
+      focusIndex={focusIndex}
+      setFocusArea={setFocusArea}
+      setFocusIndex={setFocusIndex}
+      setHomeBgModalVisible={setHomeBgModalVisible}
+      setAddModalVisible={setAddModalVisible}
+      setRandomSelectorVisible={setRandomSelectorVisible}
+      gamepadInfo={gamepadInfo}
+      storageInfo={storageInfo}
+      lastPlayedGame={lastPlayedGame}
+      activeUser={activeUser}
+      handleLaunchApp={handleLaunchApp}
+      windowWidth={windowWidth}
+      windowHeight={windowHeight}
+      columns={widgetColumns}
+      onMoveTo={previewWidgetMove}
+      widgetSizes={widgetSizes}
+      isMoveMode={isWidgetMoveMode}
+      movingWidgetId={movingWidgetId}
+      editingWidgetId={editingWidgetId}
+      editingSlot={editingWidgetId ? widgetOrder.indexOf(editingWidgetId) : -1}
+      storeSource={(activeUser?.settings?.storeSource as StoreSource) || 'ps5'}
+      externalStoreOffers={storeOffers}
+      onOpenTrophies={() => setTrophiesVisible(true)}
+    />
+  );
+
   return (
     <SafeAreaView style={styles.container}>
       <style>{'@media (prefers-reduced-motion: reduce) { :root { --wps5-panel-time: 0ms; } }'}</style>
@@ -2601,7 +2581,7 @@ export default function ConsoleHome() {
             position: 'fixed',
             inset: 0,
             background: 'linear-gradient(to top, rgba(0, 0, 0, 1) 10%, rgba(0,0,0,0.55) 50%, rgba(0,0,0,0.15) 100%)',
-            opacity: (focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar') ? 1 : 0,
+            opacity: !isWidgetMoveMode && (focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar') ? 1 : 0,
             transition: 'opacity 350ms cubic-bezier(0.22, 1, 0.36, 1)',
             pointerEvents: 'none',
             zIndex: 2,
@@ -2698,6 +2678,7 @@ export default function ConsoleHome() {
       <Animated.View
         style={[
           styles.homeElementsContainer,
+          (isWidgetEditOpen || isWidgetMoveMode) && { display: 'none' },
           homeElementsAnimatedStyle,
         ]}
         pointerEvents={isAnyFullViewOpen ? 'none' : 'auto'}
@@ -2777,9 +2758,9 @@ export default function ConsoleHome() {
         </View>
 
         {/* === HEADER (PS5 style) � fixed on top === */}
-        <View style={[styles.header, headerStyle]}>
+        <View style={[styles.header, headerStyle, { paddingHorizontal: windowWidth * 0.043 }]}>
           {/* Left: Navigation Tabs */}
-          <View style={styles.headerLeft}>
+          <View style={[styles.headerLeft, { transformOrigin: 'left center', transform: [{ scale: homeScale }] }]}>
             {/* <ControlPrompt btn="L" label="" inputMode={inputMode} /> */}
             {TABS.map((tab, idx) => (
               <View key={tab.id} style={styles.tabTouchable}>
@@ -2809,7 +2790,7 @@ export default function ConsoleHome() {
           </View>
 
           {/* Right: Icons + Avatar + Clock */}
-          <View style={styles.headerRight}>
+          <View style={[styles.headerRight, { transformOrigin: 'right center', transform: [{ scale: homeScale }] }]}>
 
             {/* Search Icon � RadarFocusWrapper */}
             <RadarFocusWrapper id="hdr-search" isFocused={focusArea === 'header_avatar' && focusIndex === 0} size={52} innerSize={40} borderRadius="50%">
@@ -2823,8 +2804,8 @@ export default function ConsoleHome() {
                   source={require('@/assets/images/PS5_SearchIcon.png')}
                   contentFit="contain"
                   style={{
-                    width: 24,
-                    height: 24,
+                    width: 32,
+                    height: 32,
                   }}
                   tintColor={
                     focusArea === 'header_avatar' && focusIndex === 0
@@ -2847,8 +2828,8 @@ export default function ConsoleHome() {
                   source={require('@/assets/images/settings.png')}
                   contentFit="contain"
                   style={{
-                    width: 24,
-                    height: 24,
+                    width: 32,
+                    height: 32,
                   }}
                   tintColor={
                     focusArea === 'header_avatar' && focusIndex === 1
@@ -2861,7 +2842,7 @@ export default function ConsoleHome() {
 
             {/* Avatar / Profile � RadarFocusWrapper */}
             <View style={{ position: 'relative' }}>
-              <RadarFocusWrapper id="hdr-avatar" isFocused={focusArea === 'header_avatar' && focusIndex === 2} size={52} innerSize={36} borderRadius="50%">
+              <RadarFocusWrapper id="hdr-avatar" isFocused={focusArea === 'header_avatar' && focusIndex === 2} size={52} innerSize={48} borderRadius="50%">
                 <TouchableOpacity
                   id="avatar-btn"
                   onPress={() => {
@@ -2869,7 +2850,7 @@ export default function ConsoleHome() {
                     setProfileMenuFocusIndex(0);
                     soundService.playNavigation();
                   }}
-                  style={styles.avatarContainer}
+                  style={[styles.avatarContainer, { width: 48, height: 48, borderRadius: 24 }]}
                   activeOpacity={0.75}
                 >
                   {activeUser?.avatar ? (
@@ -2896,7 +2877,7 @@ export default function ConsoleHome() {
               {/* Status dot � posicionado sobre la esquina inferior-derecha del avatar (36px), dentro del wrapper de 52px, offset = (52-36)/2 = 8px */}
               <View style={[
                 styles.activeStatusDot,
-                { backgroundColor: isOnline ? '#4CD964' : '#8E8E93', bottom: 7, right: 7 }
+                { backgroundColor: isOnline ? '#4CD964' : '#8E8E93', bottom: 2, right: 2 }
               ]} />
             </View>
 
@@ -3009,45 +2990,7 @@ export default function ConsoleHome() {
 
           {/* GAME INFO PANEL (bottom-left, PS5 style) */}
           {!isLibraryFocused && uiReady && (
-            activeItem?.id === '1' ? (
-              !launcherSettled ? null : (
-                <WelcomePanel layout={welcomePanelLayout}>
-                  <Animated.View style={presentationWidgetsStyle}>
-                    <Animated.View style={widgetContainerStyle}>
-                      <WelcomeWidgets
-                        ref={welcomeWidgetsRef}
-                        focusArea={focusArea}
-                        focusIndex={focusIndex}
-                        setFocusArea={setFocusArea}
-                        setFocusIndex={setFocusIndex}
-                        setHomeBgModalVisible={setHomeBgModalVisible}
-                        setAddModalVisible={setAddModalVisible}
-                        setRandomSelectorVisible={setRandomSelectorVisible}
-                        gamepadInfo={gamepadInfo}
-                        storageInfo={storageInfo}
-                        lastPlayedGame={lastPlayedGame}
-                        activeUser={activeUser}
-                        handleLaunchApp={handleLaunchApp}
-                        windowWidth={windowWidth}
-                        windowHeight={windowHeight}
-                        widgetContainerStyle={widgetContainerStyle}
-                        widgetContainerStyle2={widgetContainerStyle2}
-                        wviewStyle={wviewStyle}
-                        widgetVisibility={widgetVisibility}
-                        widgetOrder={widgetOrder}
-                        widgetSizes={widgetSizes}
-                        isMoveMode={isWidgetMoveMode}
-                        movingWidgetId={movingWidgetId}
-                        editingWidgetId={editingWidgetId}
-                        storeSource={(activeUser?.settings?.storeSource as StoreSource) || 'ps5'}
-                        externalStoreOffers={storeOffers}
-                        onOpenTrophies={() => setTrophiesVisible(true)}
-                      />
-                    </Animated.View>
-                  </Animated.View>
-                </WelcomePanel>
-              )
-            ) : activeItem?.id === '5' ? (
+            activeItem?.id === '1' ? null : activeItem?.id === '5' ? (
               <StoreFrontPanel
                 windowWidth={windowWidth}
                 windowHeight={windowHeight}
@@ -3097,6 +3040,11 @@ export default function ConsoleHome() {
             )
           )}
         </Animated.ScrollView>
+        {!isLibraryFocused && uiReady && launcherSettled && activeItem?.id === '1' && !isWidgetEditOpen && !isWidgetMoveMode && (
+          <WelcomePanel layout={welcomePanelLayout}>
+            <Animated.View style={presentationWidgetsStyle}>{welcomeWidgets}</Animated.View>
+          </WelcomePanel>
+        )}
 
         <ThemeCharacterOverlay
           theme={visualTheme}
@@ -3480,6 +3428,9 @@ export default function ConsoleHome() {
       {/* WIDGET EDIT PANEL */}
       <WidgetEditPanel
         visible={isWidgetEditOpen}
+        preview={isWidgetEditOpen ? welcomeWidgets : null}
+        onFocusIndex={setWidgetEditFocusIndex}
+        windowWidth={windowWidth}
         focusedWidgetIndex={widgetEditFocusIndex}
         visibility={widgetVisibility}
         sizes={widgetSizes}
@@ -3500,22 +3451,33 @@ export default function ConsoleHome() {
         windowHeight={windowHeight}
       />
 
-      {/* PS5 MOVE MODE FOOTER HINTS */}
-      {isWidgetMoveMode && (
-        <Animated.View
-          style={styles.moveModeFooter}
-          entering={FadeIn.duration(200)}
-          exiting={FadeOut.duration(150)}
-        >
-          <View style={styles.moveHintItem}>
-            <PSIcon char={PSIcons.cross} size={20} color="#d3d3d3ff" />
-            <Text style={styles.moveHintText}>{t('common.confirm')}</Text>
+      {isWidgetMoveMode && movingWidgetId && (
+        <View style={[StyleSheet.absoluteFill, { zIndex: 9999, backgroundColor: 'rgba(0,0,0,.34)' }]}>
+          <View style={{ position: 'absolute', left: 0, right: 0, bottom: 176 * homeScale }}>
+            {welcomeWidgets}
           </View>
-          <View style={styles.moveHintItem}>
-            <PSIcon char={PSIcons.circle} size={20} color="#d3d3d3ff" />
-            <Text style={styles.moveHintText}>{t('common.cancel')}</Text>
+          <View style={{ position: 'absolute', bottom: 95 * homeScale, right: '3%', flexDirection: 'row', gap: 32 * homeScale }}>
+            {[
+              { icon: PSIcons.cross, label: t('common.confirm'), disabled: false, press: () => finishWidgetMove(true) },
+              { icon: PSIcons.circle, label: t('widgetEdit.hintExit'), disabled: false, press: () => finishWidgetMove(false) },
+              ...([-1, 1] as const).map(delta => {
+                const size = widgetSizes[movingWidgetId] ?? 0;
+                return {
+                  icon: delta < 0 ? PSIcons.l1 : PSIcons.r1,
+                  label: t(delta < 0 ? 'widgetEdit.hintShrink' : 'widgetEdit.hintExpand'),
+                  press: () => resizeMovingWidget(delta),
+                  disabled: clampWidgetSize(movingWidgetId, size + delta) === size,
+                };
+              }),
+            ].map(hint => (
+              <TouchableOpacity key={hint.icon} onPress={hint.press} disabled={hint.disabled}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 7 * homeScale, opacity: hint.disabled ? .5 : 1 }}>
+                <PSIcon char={hint.icon} size={30 * homeScale} color="#eee" />
+                <Text style={{ color: '#eee', fontSize: 23 * homeScale, fontFamily: 'SSTMedium' }}>{hint.label}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
-        </Animated.View>
+        </View>
       )}
 
       <UserPowerModal
@@ -3567,7 +3529,7 @@ export default function ConsoleHome() {
         </View>
       )}
       {/* FLOATING TRANSITION COVER */}
-      {getTransitionImageSource() && (
+      {!isWidgetMoveMode && !isWidgetEditOpen && getTransitionImageSource() && (
         <Animated.View style={floatingImageStyle}>
           <Image
             source={getTransitionImageSource()}

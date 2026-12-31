@@ -111,8 +111,6 @@ interface UseLibraryOptions {
     getEffectiveSteamGames: (steamId?: string) => ConsoleItem[];
     /** Pestaña activa del carrusel ('Games' | 'Media') para filtrar currentData. */
     currentRenderedTab: string;
-    /** Límite de juegos en el carrusel de inicio (GAMES_LIMIT). */
-    gamesLimit: number;
 }
 
 interface UseLibraryResult {
@@ -167,7 +165,6 @@ export function useLibrary({
     setDetailVisible,
     getEffectiveSteamGames,
     currentRenderedTab,
-    gamesLimit,
 }: UseLibraryOptions): UseLibraryResult {
 
     // ── Estados de la biblioteca ──────────────────────────────────────────────
@@ -386,7 +383,9 @@ export function useLibrary({
             : media;
 
         if (currentRenderedTab === 'Games') {
-            data = data.slice(0, gamesLimit);
+            // Ten cards after Welcome, then the library. Store and Welcome are outside the limit.
+            const firstSlot = data.findIndex(item => item.id === '1') + 1;
+            data = data.slice(0, firstSlot + 10);
             data.push({
                 id: 'more_library',
                 title: t('library.viewLibrary'),
@@ -395,7 +394,7 @@ export function useLibrary({
             } as any);
         }
         return data;
-    }, [currentRenderedTab, nonSteamGames, lastPlayedGameId, downloadingSteamGames, playedSteamGames, pinnedSteamGames, playedEpicGames, pinnedEpicGames, media, t, gamesLimit]);
+    }, [currentRenderedTab, nonSteamGames, lastPlayedGameId, downloadingSteamGames, playedSteamGames, pinnedSteamGames, playedEpicGames, pinnedEpicGames, media, t]);
 
     const catalog = useMemo(() => {
         // Registros manuales de la DB (ediciones del usuario) que pisan los datos

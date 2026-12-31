@@ -60,8 +60,8 @@ const CarouselCardImage = React.memo(function CarouselCardImage({
     [source]
   );
   const style = React.useMemo(
-    () => [styles.card, isActive && styles.cardActive, { width: size, height: size }],
-    [isActive, size]
+    () => [styles.card, { width: size, height: size, borderRadius: size * 0.15 }],
+    [size]
   );
   if (storeTitle) {
     // El título ocupa el mismo espacio que la portada, incluso sin conexión.
@@ -260,7 +260,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
 
   if (item.id === 'more_library') {
     const libraryContent = (
-      <BlurView intensity={40} tint="dark" style={[styles.card, styles.moreCard, isActive && styles.cardActive, { overflow: 'hidden', padding: 0, opacity: 0.8, width: CARD_SIZE, height: CARD_SIZE }]}>
+      <BlurView intensity={40} tint="dark" style={[styles.card, styles.moreCard, { overflow: 'hidden', padding: 0, opacity: 0.8, width: CARD_SIZE, height: CARD_SIZE, borderRadius: CARD_SIZE * 0.15 }]}>
         <Image
           source={require('@/assets/images/Libreria.jpeg')}
           style={{
@@ -273,7 +273,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     );
 
     cardContent = (
-      <AnimatedCardWrapper key={`more-${carouselKey}`} isActive={isActive} style={{ opacity: 0.75 }} entryIndex={index}>
+      <AnimatedCardWrapper cardSize={CARD_SIZE} key={`more-${carouselKey}`} isActive={isActive} style={{ opacity: 0.75 }} entryIndex={index}>
         <TouchableOpacity onPress={() => handleAppPress(index, item)} activeOpacity={0.9}>
           <Animated.View style={isActive ? activeImageStyle : inactiveImageStyle}>
             {libraryContent}
@@ -288,9 +288,9 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     );
   } else if (item.isGrid) {
     cardContent = (
-      <AnimatedCardWrapper key={`grid-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index}>
+      <AnimatedCardWrapper cardSize={CARD_SIZE} key={`grid-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index}>
         <TouchableOpacity onPress={() => handleAppPress(index, item)} activeOpacity={0.9}>
-          <View style={[styles.card, styles.folderCard, isActive && styles.cardActive, { width: CARD_SIZE, height: CARD_SIZE }]}>
+          <View style={[styles.card, styles.folderCard, { width: CARD_SIZE, height: CARD_SIZE, borderRadius: CARD_SIZE * 0.15 }]}>
             <View style={styles.folderCardHeader}>
               <MaterialCommunityIcons name="view-grid" size={14} color="rgba(255,255,255,0.7)" />
               <Text style={styles.folderCardTitle}> Media</Text>
@@ -319,9 +319,9 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     );
   } else if (item.isFolder) {
     cardContent = (
-      <AnimatedCardWrapper key={`folder-${carouselKey}`} isActive={isActive} entryIndex={index}>
+      <AnimatedCardWrapper cardSize={CARD_SIZE} key={`folder-${carouselKey}`} isActive={isActive} entryIndex={index}>
         <TouchableOpacity onPress={() => handleAppPress(index, item)} activeOpacity={0.9}>
-          <View style={[styles.card, styles.folderCard, isActive && styles.cardActive, { width: CARD_SIZE, height: CARD_SIZE }]}>
+          <View style={[styles.card, styles.folderCard, { width: CARD_SIZE, height: CARD_SIZE, borderRadius: CARD_SIZE * 0.15 }]}>
             <View style={styles.folderCardHeader}>
               <Ionicons name="heart" size={14} color="rgba(255,100,100,0.9)" />
               <Text style={styles.folderCardTitle}> Favs</Text>
@@ -350,9 +350,9 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     );
   } else if (item.isLastPlayed && !lastPlayedGame) {
     cardContent = (
-      <AnimatedCardWrapper key={`lp-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index}>
+      <AnimatedCardWrapper cardSize={CARD_SIZE} key={`lp-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index}>
         <TouchableOpacity onPress={() => handleAppPress(index, item)} activeOpacity={0.9}>
-          <BlurView intensity={30} tint="dark" style={[styles.card, styles.emptyCard, isActive && styles.cardActive, { width: CARD_SIZE, height: CARD_SIZE }]}>
+          <BlurView intensity={30} tint="dark" style={[styles.card, styles.emptyCard, { width: CARD_SIZE, height: CARD_SIZE, borderRadius: CARD_SIZE * 0.15 }]}>
             <MaterialCommunityIcons name="history" size={32} color={isActive ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.2)"} />
           </BlurView>
           {isActive && (
@@ -389,7 +389,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     );
 
     cardContent = (
-      <AnimatedCardWrapper key={`${item.id}-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index} syncedCard={storeGame && carouselKey === 0}>
+      <AnimatedCardWrapper cardSize={CARD_SIZE} key={`${item.id}-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index} syncedCard={storeGame && carouselKey === 0}>
         <TouchableOpacity onPress={() => handleAppPress(index, item)} activeOpacity={0.9}>
           <Animated.View style={isActive ? activeImageStyle : inactiveImageStyle}>
             {cardImage}
@@ -426,8 +426,10 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
           style={[
             styles.activeLabelContainer,
             {
-              top: CARD_SIZE,
-              left: Math.round(CARD_SIZE * 1.46) + 20,
+              top: CARD_SIZE + 6 * CARD_SIZE / 106,
+              left: CARD_SIZE * 184 / 106,
+              transformOrigin: 'left top',
+              transform: [{ scale: CARD_SIZE / 106 }],
             },
           ]}
           entering={FadeIn.delay(350).duration(450)}
@@ -440,7 +442,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
           <Text
             style={[
               styles.activeGameTitle,
-              { fontSize: Math.round(CARD_SIZE * 0.23) },
+              { fontSize: 30 },
             ]}
             numberOfLines={1}
           >
@@ -687,7 +689,7 @@ const ConsoleCarouselComponent = ({
         ref={scrollRef}
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingLeft: LEFT_PADDING, paddingRight: RIGHT_PADDING, marginTop: 20 }}
+        contentContainerStyle={{ paddingLeft: LEFT_PADDING, paddingRight: RIGHT_PADDING, marginTop: CARD_SIZE * 20 / 106 }}
         snapToInterval={ITEM_WIDTH}
         snapToAlignment="start"
         decelerationRate="fast"
@@ -758,13 +760,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingHorizontal: 8,
   },
-  cardActive: {
-    borderWidth: 3.5,
-    borderColor: 'rgba(255, 255, 255, 0)',
-    boxShadow: '0px 0px 12px rgba(255, 255, 255, 0)',
-    marginLeft: 12,
-    marginRight: 12,
-  } as any,
   moreCard: {
     justifyContent: 'center',
     alignItems: 'center',

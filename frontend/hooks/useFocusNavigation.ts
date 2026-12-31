@@ -8,14 +8,14 @@
 import type { ConsoleItem } from '@/app/(tabs)/index';
 import type { LibraryGridHandle } from '@/components/LibraryGrid';
 import {
-    computeWidgetColumns,
     PANEL_WIDGETS,
     saveWidgetOrder,
+    clampWidgetSize, saveWidgetSizes,
     saveWidgetVisibility,
-    WIDGET_COLUMN_CAPACITY,
     WidgetSizes,
     WidgetVisibility
 } from '@/components/WidgetEditPanel';
+import { placeWidget, widgetNeighbor, WidgetLayoutItem } from '@/services/widgetLayout';
 import { soundService } from '@/services/soundService';
 import type { SteamMediaItem } from '@/services/steamMediaService';
 import type { SteamNewsItem } from '@/services/steamNewsService';
@@ -78,10 +78,11 @@ export interface UseFocusNavigationOptions {
   widgetVisibility: WidgetVisibility;
   widgetOrder: string[];
   widgetSizes: WidgetSizes;
+  setWidgetSizes: (sizes: WidgetSizes) => void;
+  notices: import('@/services/systemNotices').SystemNotice[];
+  welcomeWidgetsRef: React.RefObject<import('@/components/WelcomeWidgets').WelcomeWidgetsHandle | null>;
   isPresentationMode: boolean;
-  row1Visible: number[];
-  row2Visible: number[];
-  widgetColumns: ReturnType<typeof computeWidgetColumns>;
+  widgetColumns: WidgetLayoutItem[][];
   PANEL_WIDGETS: typeof PANEL_WIDGETS;
 
   // Datos calculados derivados de storeOffers
@@ -102,7 +103,6 @@ export interface UseFocusNavigationOptions {
   mainScrollRef: React.RefObject<any>;
   mediaScrollRef: React.RefObject<ScrollView | null>;
   newsScrollRef: React.RefObject<ScrollView | null>;
-  widgetScrollRef: React.RefObject<ScrollView | null>;
 
   // Ref de LibraryGrid (API imperativa)
   libraryGridRef: React.RefObject<LibraryGridHandle | null>;
@@ -213,6 +213,9 @@ export interface UseFocusNavigationResult {
   preMoveOrderBackup: string[];
   setPreMoveOrderBackup: React.Dispatch<React.SetStateAction<string[]>>;
   startWidgetMove: (id: string) => void;
+  resizeMovingWidget: (delta: -1 | 1) => void;
+  previewWidgetMove: (target: number) => void;
+  finishWidgetMove: (confirm: boolean) => void;
   getWidgetNeighbor: (slot: number, dir: 'left' | 'right' | 'up' | 'down') => number | 'toolbar' | null;
 }
 
@@ -292,8 +295,11 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
   preMoveOrderBackupRef.current = preMoveOrderBackup;
 
   // ── startWidgetMove ───────────────────────────────────────────────────────
+  const originalSizes = useRef<WidgetSizes>({});
   const startWidgetMove = useCallback((id: string) => {
-    const { widgetOrder, setWidgetOrder: _setWidgetOrder } = optionsRef.current;
+    const { widgetOrder, widgetVisibility } = optionsRef.current;
+    if (!widgetOrder.includes(id) || widgetVisibility[id] === false) return;
+    originalSizes.current = optionsRef.current.widgetSizes;
     setPreMoveOrderBackup([...widgetOrder]);
     setMovingWidgetId(id);
     setIsWidgetMoveMode(true);
@@ -304,42 +310,79 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
     soundService.playActivation?.();
   }, []);
 
+  const previewWidgetMove = useCallback((target: number) => {
+    const id = movingWidgetIdRef.current;
+    if (!id) return;
+    const o = optionsRef.current;
+    // Crossing a widget on the way to a gap must not reorder it.
+    const next = placeWidget(preMoveOrderBackupRef.current, id, target, o.widgetSizes);
+    if (next.indexOf(id) !== target) return;
+    o.setWidgetOrder(next);
+    setFocusIndex(target);
+    soundService.playNavigation();
+  }, []);
+
+  const resizeMovingWidget = useCallback((delta: -1 | 1) => {
+    const id = movingWidgetIdRef.current;
+    if (!id) return;
+    const o = optionsRef.current;
+    const current = o.widgetSizes[id] ?? 0;
+    const size = clampWidgetSize(id, current + delta);
+    if (size === current) return;
+    const sizes = { ...o.widgetSizes, [id]: size };
+    const slot = o.widgetOrder.indexOf(id);
+    // Keep the lower edge anchored within this column.
+    const target = Math.max(slot - slot % 3, slot + current - size);
+    const next = placeWidget(preMoveOrderBackupRef.current, id, target, sizes);
+    if (next.indexOf(id) !== target) return;
+    o.setWidgetSizes(sizes);
+    o.setWidgetOrder(next);
+    setFocusIndex(target);
+    soundService.playNavigation();
+  }, []);
+
+  const finishWidgetMove = useCallback((confirm: boolean) => {
+    const id = movingWidgetIdRef.current;
+    if (!id) return;
+    const o = optionsRef.current;
+    if (confirm) {
+      saveWidgetOrder(o.widgetOrder);
+      saveWidgetSizes(o.widgetSizes);
+      soundService.playActivation?.();
+    } else {
+      o.setWidgetSizes(originalSizes.current);
+      o.setWidgetOrder(preMoveOrderBackupRef.current);
+      soundService.playNavigation();
+    }
+    setIsWidgetMoveMode(false);
+    setMovingWidgetId(null);
+    setFocusArea('welcome_toolbar');
+    setIsWidgetEditOpen(true);
+    setWidgetEditFocusIndex(PANEL_WIDGETS.findIndex(w => w.id === id));
+  }, []);
+
   // ── getWidgetNeighbor ─────────────────────────────────────────────────────
   const getWidgetNeighbor = useCallback(
     (slot: number, dir: 'left' | 'right' | 'up' | 'down'): number | 'toolbar' | null => {
-      const { widgetColumns } = optionsRef.current;
-      const cap = WIDGET_COLUMN_CAPACITY;
-      let c = -1, r = -1;
-      widgetColumns.forEach((col, ci) =>
-        col.forEach((it, ri) => {
-          if (it.slot === slot) { c = ci; r = ri; }
-        })
-      );
-      if (c < 0) return null;
-
-      const centerOf = (ci: number, ri: number) => {
-        const col = widgetColumns[ci];
-        const total = col.reduce((sum, it) => sum + it.rows, 0);
-        const before = col.slice(0, ri).reduce((sum, it) => sum + it.rows, 0);
-        return (cap - total) + before + col[ri].rows / 2;
-      };
-
-      if (dir === 'down') return r < widgetColumns[c].length - 1 ? widgetColumns[c][r + 1].slot : null;
-      if (dir === 'up') return r > 0 ? widgetColumns[c][r - 1].slot : 'toolbar';
-
-      const tc = dir === 'right' ? c + 1 : c - 1;
-      if (tc < 0 || tc >= widgetColumns.length) return null;
-
-      const cy = centerOf(c, r);
-      let best = 0, bestDiff = Infinity;
-      widgetColumns[tc].forEach((_, ri) => {
-        const d = Math.abs(centerOf(tc, ri) - cy);
-        if (d < bestDiff) { bestDiff = d; best = ri; }
-      });
-      return widgetColumns[tc][best].slot;
-    },
-    []
+      return widgetNeighbor(optionsRef.current.widgetColumns, slot, dir);
+    }, []
   );
+
+  const enterWidgets = useCallback(() => {
+    const first = optionsRef.current.widgetColumns.find(col => col.length)?.[0];
+    if (!first && optionsRef.current.notices?.length) {
+      setFocusArea('welcome_widgets');
+      setFocusIndex(optionsRef.current.notices[0].slot);
+      return;
+    }
+    if (!first) {
+      setFocusArea('welcome_toolbar');
+      setToolbarFocusIndex(0);
+      return;
+    }
+    setFocusArea('welcome_widgets');
+    setFocusIndex(first.slot);
+  }, []);
 
   // ── Listener de teclado — registrado UNA SOLA VEZ (deps: []) ─────────────
   useEffect(() => {
@@ -364,7 +407,6 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
       const wefi = widgetEditFocusIndexRef.current;
       const iwmm = isWidgetMoveModeRef.current;
       const mwid = movingWidgetIdRef.current;
-      const pmob = preMoveOrderBackupRef.current;
 
       // activeItem y canPlay se derivan del estado interno del hook
       const activeItem = o.currentData[ai];
@@ -658,86 +700,18 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
       if (iwmm && mwid) {
         const currentSlot = o.widgetOrder.indexOf(mwid);
 
-        if (e.key === 'ArrowLeft') {
-          if ((currentSlot >= 1 && currentSlot <= 4) || (currentSlot >= 6 && currentSlot <= 9)) {
-            const targetSlot = currentSlot - 1;
-            const nextOrder = [...o.widgetOrder];
-            const temp = nextOrder[currentSlot];
-            nextOrder[currentSlot] = nextOrder[targetSlot];
-            nextOrder[targetSlot] = temp;
-            o.setWidgetOrder(nextOrder);
-            setFocusIndex(targetSlot);
-            soundService.playNavigation();
-          }
-          return;
+        const delta = { ArrowLeft: -3, ArrowRight: 3, ArrowUp: -1, ArrowDown: 1 }[e.key];
+        if (delta !== undefined) {
+          const target = currentSlot + delta;
+          if (Math.abs(delta) === 1 && Math.floor(target / 3) !== Math.floor(currentSlot / 3)) return;
+          previewWidgetMove(target);
+        } else if (/^[qe]$/i.test(e.key)) {
+          resizeMovingWidget(e.key.toLowerCase() === 'q' ? -1 : 1);
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          finishWidgetMove(true);
+        } else if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
+          finishWidgetMove(false);
         }
-
-        if (e.key === 'ArrowRight') {
-          if ((currentSlot >= 0 && currentSlot <= 3) || (currentSlot >= 5 && currentSlot <= 8)) {
-            const targetSlot = currentSlot + 1;
-            const nextOrder = [...o.widgetOrder];
-            const temp = nextOrder[currentSlot];
-            nextOrder[currentSlot] = nextOrder[targetSlot];
-            nextOrder[targetSlot] = temp;
-            o.setWidgetOrder(nextOrder);
-            setFocusIndex(targetSlot);
-            soundService.playNavigation();
-          }
-          return;
-        }
-
-        if (e.key === 'ArrowDown') {
-          if (currentSlot >= 0 && currentSlot <= 4) {
-            const targetSlot = currentSlot + 5;
-            const nextOrder = [...o.widgetOrder];
-            const temp = nextOrder[currentSlot];
-            nextOrder[currentSlot] = nextOrder[targetSlot];
-            nextOrder[targetSlot] = temp;
-            o.setWidgetOrder(nextOrder);
-            setFocusIndex(targetSlot);
-            soundService.playNavigation();
-          }
-          return;
-        }
-
-        if (e.key === 'ArrowUp') {
-          if (currentSlot >= 5 && currentSlot <= 9) {
-            const targetSlot = currentSlot - 5;
-            const nextOrder = [...o.widgetOrder];
-            const temp = nextOrder[currentSlot];
-            nextOrder[currentSlot] = nextOrder[targetSlot];
-            nextOrder[targetSlot] = temp;
-            o.setWidgetOrder(nextOrder);
-            setFocusIndex(targetSlot);
-            soundService.playNavigation();
-          }
-          return;
-        }
-
-        if (e.key === 'Enter' || e.key === ' ') {
-          saveWidgetOrder(o.widgetOrder);
-          setIsWidgetMoveMode(false);
-          setMovingWidgetId(null);
-          setIsWidgetEditOpen(true);
-          const panelIdx = PANEL_WIDGETS.findIndex(w => w.id === mwid);
-          if (panelIdx !== -1) setWidgetEditFocusIndex(panelIdx);
-          soundService.playActivation?.();
-          return;
-        }
-
-        if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
-          if (pmob.length > 0) {
-            o.setWidgetOrder(pmob);
-          }
-          setIsWidgetMoveMode(false);
-          setMovingWidgetId(null);
-          setIsWidgetEditOpen(true);
-          const panelIdx = PANEL_WIDGETS.findIndex(w => w.id === mwid);
-          if (panelIdx !== -1) setWidgetEditFocusIndex(panelIdx);
-          soundService.playNavigation();
-          return;
-        }
-
         return;
       }
 
@@ -768,7 +742,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
         // Cuadrado (x/X) → modo mover
         if (e.key === 'x' || e.key === 'X') {
           const currentWidget = PANEL_WIDGETS[wefi];
-          if (currentWidget) {
+          if (currentWidget && o.widgetVisibility[currentWidget.id] !== false) {
             // Llama a la función startWidgetMove de este mismo hook a través de la ref de la función
             startWidgetMoveFnRef.current(currentWidget.id);
           }
@@ -777,7 +751,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
         // L1 (q) = Reducir · R1 (e) = Ampliar
         if (e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') {
           const currentWidget = PANEL_WIDGETS[wefi];
-          if (currentWidget) {
+          if (currentWidget && o.widgetVisibility[currentWidget.id] !== false) {
             o.resizeWidget(currentWidget.id, (e.key === 'q' || e.key === 'Q') ? -1 : 1);
           }
           return;
@@ -790,6 +764,23 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
       }
 
       // ── Navegación espacial ────────────────────────────────────────────────
+      if (fa === 'welcome_widgets' && fi < 0) {
+        const index = o.notices.findIndex(item => item.slot === fi);
+        if (index < 0) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          soundService.playActivation();
+          o.notices[index].open();
+        } else if (e.key === 'ArrowUp') {
+          setFocusArea('welcome_toolbar');
+          setToolbarFocusIndex(0);
+        } else if (e.key === 'ArrowDown') {
+          enterWidgets();
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          const next = o.notices[index + (e.key === 'ArrowLeft' ? -1 : 1)];
+          if (next) setFocusIndex(next.slot);
+        }
+        return;
+      }
       if (e.key === 'ArrowRight') {
         soundService.playNavigation();
         if (fa === 'library_grid') {
@@ -973,9 +964,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
             setLibraryReloadFocused(false);
             setLibraryGridFocusIndex(0);
           } else if (activeItem?.id === '1') {
-            setFocusArea('welcome_widgets');
-            const firstVisible = o.row1Visible[0] ?? o.row2Visible[0] ?? 0;
-            setFocusIndex(firstVisible);
+            enterWidgets();
           } else if (canPlay) {
             setFocusArea('game_panel');
             setGamePanelFocusIndex(0);
@@ -1037,9 +1026,10 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
           const nxt = getWidgetNeighborFromRefs(fi, 'down');
           if (typeof nxt === 'number') setFocusIndex(nxt);
         } else if (fa === 'welcome_toolbar') {
-          setFocusArea('welcome_widgets');
-          const firstVisible = o.row1Visible[0] ?? o.row2Visible[0] ?? 0;
-          setFocusIndex(firstVisible);
+          if (o.notices?.length) {
+            setFocusArea('welcome_widgets');
+            setFocusIndex(o.notices[0].slot);
+          } else enterWidgets();
         }
         return;
       }
@@ -1125,6 +1115,8 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
           const nxt = getWidgetNeighborFromRefs(fi, 'up');
           if (typeof nxt === 'number') {
             setFocusIndex(nxt);
+          } else if (nxt === 'toolbar' && o.notices?.length) {
+            setFocusIndex(o.notices[0].slot);
           } else if (nxt === 'toolbar') {
             setFocusArea('welcome_toolbar');
             setToolbarFocusIndex(2);
@@ -1246,8 +1238,8 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
         }
         if (fa === 'welcome_widgets') {
           const currentWidgetId = o.widgetOrder[fi];
-          if (currentWidgetId === 'store') {
-            Linking.openURL('https://store.playstation.com');
+          if (currentWidgetId === 'store' || currentWidgetId === 'news') {
+            o.welcomeWidgetsRef.current?.openResult(currentWidgetId);
           } else if (currentWidgetId === 'add_game') {
             o.setAddModalVisible(true);
           } else if (currentWidgetId === 'recently_played' && o.lastPlayedGame) {
@@ -1275,9 +1267,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
               return;
             }
             if (item.id === '1') {
-              setFocusArea('welcome_widgets');
-              const firstVisible = o.row1Visible[0] ?? o.row2Visible[0] ?? 0;
-              setFocusIndex(firstVisible);
+              enterWidgets();
               return;
             }
             if (item.id === '5') return;
@@ -1296,6 +1286,13 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
 
       // ── L1/R1 — cambiar pestaña ────────────────────────────────────────────
       if (e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') {
+        if (fa === 'welcome_widgets') {
+          const id = o.widgetOrder[fi];
+          if (id === 'store' || id === 'news') {
+            o.welcomeWidgetsRef.current?.cycleResult(id, e.key.toLowerCase() === 'q' ? -1 : 1);
+            return;
+          }
+        }
         if (fa === 'library_grid') {
           soundService.playTab();
           const tabCycle = ['installed', 'collection', ...(o.collections ?? []).map((c: { id: string }) => c.id)];
@@ -1358,25 +1355,21 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
     });
   }, [visibleLibraryGames.length]);
 
-  // ── Effect: ajustar focusIndex cuando widgetVisibility o widgetOrder cambian
   useEffect(() => {
-    if (focusArea === 'welcome_widgets') {
-      const { widgetVisibility: wv, widgetOrder: wo, row1Visible, row2Visible } = options;
-      const currentWidgetId = wo[focusIndex];
-      if (currentWidgetId && wv[currentWidgetId] === false) {
-        const allVis = [...row1Visible, ...row2Visible];
-        if (allVis.length > 0) {
-          let closest = allVis[0];
-          let minDiff = Math.abs(closest - focusIndex);
-          for (const idx of allVis) {
-            const d = Math.abs(idx - focusIndex);
-            if (d < minDiff) { minDiff = d; closest = idx; }
-          }
-          setFocusIndex(closest);
-        }
-      }
+    if (focusArea !== 'welcome_widgets' || isWidgetMoveMode) return;
+    if (options.notices?.some(item => item.slot === focusIndex)) return;
+    const visible = options.widgetColumns.flat();
+    if (!visible.length && options.notices?.length) {
+      setFocusIndex(options.notices[0].slot);
+      return;
     }
-  }, [options.widgetVisibility, options.widgetOrder, focusArea, focusIndex, options.row1Visible, options.row2Visible]);
+    if (!visible.length) {
+      setFocusArea('welcome_toolbar');
+      setToolbarFocusIndex(0);
+    } else if (!visible.some(item => item.slot === focusIndex)) {
+      setFocusIndex(visible[0].slot);
+    }
+  }, [options.widgetColumns, options.notices, focusArea, focusIndex, isWidgetMoveMode]);
 
   // ── Auto-scroll: carrusel horizontal ──────────────────────────────────────
   useEffect(() => {
@@ -1398,23 +1391,15 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
     } else if (focusArea !== 'game_panel') {
       mainScrollRef.current.scrollTo({ y: 0, animated: true });
     } else {
-      if (gamePanelFocusIndex === 0 || gamePanelFocusIndex === 1) {
-        mainScrollRef.current.scrollTo({ y: 0, animated: true });
-      } else if (gamePanelFocusIndex === 2 || gamePanelFocusIndex === 3) {
-        mainScrollRef.current.scrollTo({ y: 220, animated: true });
-      } else if (gamePanelFocusIndex >= 100 && gamePanelFocusIndex < 200) {
-        mainScrollRef.current.scrollTo({ y: 220, animated: true });
-      } else if (gamePanelFocusIndex === 300) {
-        mainScrollRef.current.scrollTo({ y: 1000, animated: true });
-      } else if (gamePanelFocusIndex >= 200) {
-        mainScrollRef.current.scrollTo({ y: 220, animated: true });
-      } else if (gamePanelFocusIndex >= 100) {
-        mainScrollRef.current.scrollTo({ y: 480, animated: true });
-      } else if (gamePanelFocusIndex >= 4) {
-        mainScrollRef.current.scrollTo({ y: 700, animated: true });
-      }
+      // GameInfoPanel pliega las filas previas al enfocar capturas, logros,
+      // noticias o metadatos. Todas quedan bajo la misma cabecera.
+      const store = options.currentData[activeIndex]?.id === '5';
+      const y = gamePanelFocusIndex < 2 ? 0
+        : gamePanelFocusIndex < 4 ? 220
+        : store ? 700 : 180;
+      mainScrollRef.current.scrollTo({ y, animated: true });
     }
-  }, [focusArea, gamePanelFocusIndex, libraryGridFocusIndex]);
+  }, [focusArea, gamePanelFocusIndex, libraryGridFocusIndex, activeIndex]);
 
   // ── Auto-scroll: scroll horizontal de medios ──────────────────────────────
   useEffect(() => {
@@ -1440,16 +1425,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
     }
   }, [gamePanelFocusIndex, focusArea]);
 
-  // ── Auto-scroll: scroll horizontal de widgets ─────────────────────────────
-  useEffect(() => {
-    const { widgetScrollRef, windowWidth: ww } = options;
-    if (focusArea === 'welcome_widgets' && widgetScrollRef.current) {
-      const colIndex = focusIndex % 5;
-      const cardWidth = (ww - 40) / 5;
-      const gap = 10;
-      widgetScrollRef.current.scrollTo({ x: colIndex * (cardWidth + gap), animated: true });
-    }
-  }, [focusIndex, focusArea, options.windowWidth]);
+
 
   // ── Retorno ───────────────────────────────────────────────────────────────
   return {
@@ -1471,7 +1447,7 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
     isWidgetMoveMode, setIsWidgetMoveMode,
     movingWidgetId, setMovingWidgetId,
     preMoveOrderBackup, setPreMoveOrderBackup,
-    startWidgetMove,
+    startWidgetMove, previewWidgetMove, resizeMovingWidget, finishWidgetMove,
     getWidgetNeighbor,
   };
 }

@@ -23,6 +23,7 @@ ensureCardCss();
 
 interface AnimatedCardWrapperProps {
   isActive: boolean;
+  cardSize?: number;
   children: React.ReactNode;
   style?: any;
   entryIndex?: number;
@@ -31,6 +32,7 @@ interface AnimatedCardWrapperProps {
 
 export const AnimatedCardWrapper = React.memo(({
   isActive,
+  cardSize = 106,
   children,
   style,
   entryIndex = 0,
@@ -47,11 +49,12 @@ export const AnimatedCardWrapper = React.memo(({
   const animStyle: React.CSSProperties = {
     display: 'flex',
     flexDirection: 'column',
-    transform: isActive ? 'scale(1.5) translateY(17px)' : 'scale(1) translateY(0px)',
-    marginLeft: isActive ? 20 : 6,
-    marginRight: isActive ? 20 : 6,
+    transformOrigin: 'top center',
+    transform: isActive ? 'scale(1.585)' : 'scale(1)',
+    // 31px por lado para el aumento de la portada y 6px para separar el anillo.
+    marginInline: (isActive ? 37 : 4) * cardSize / 106,
     overflow: isActive ? 'visible' : 'hidden',
-    borderRadius: 20,
+    borderRadius: cardSize * 0.15,
   };
 
   const delay = (wasWaitingForSplashRef.current ? 250 : 80) + Math.min(entryIndex, 10) * 60;

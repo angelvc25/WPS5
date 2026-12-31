@@ -17,11 +17,7 @@ const SPIN_CSS = `
   
   .wc-spinning-container {
     position: absolute;
-    top: -1px;
-    left: 11px;
-    right: 11px;
-    bottom: -1px;
-    border-radius: 20px;
+
     z-index: 20;
     overflow: visible;
     pointer-events: none;
@@ -108,12 +104,16 @@ export const SpinningBorderStyles = React.memo(() => {
 export const SpinningBorderConic = ({ size }: SpinningBorderConicProps) => {
   if (Platform.OS !== 'web') return null;
 
+  const radius = size * 0.15;
+  const spread = size * 3 / 106;
   return (
     <>
       {/* CAPA ATRÁS: Borde Giratorio con Máscara Rectangular */}
-      {/* Eliminamos los estilos inline que puedan chocar con la máscara */}
-      {/* @ts-ignore */}
-      <div className="wc-spinning-container">
+      <div className="wc-spinning-container" style={{
+        inset: -spread,
+        borderRadius: radius + spread,
+        borderWidth: Math.max(1, Math.round(size * 2 / 106)),
+      }}>
         {/* El gradiente cónico gira aquí adentro, siendo recortado perfectamente por el padre */}
         <div className="wc-spinning-inner" />
       </div>
@@ -123,10 +123,10 @@ export const SpinningBorderConic = ({ size }: SpinningBorderConicProps) => {
         style={{
           position: 'absolute',
           top: 0,
-          left: 12,
-          right: 12,
+          left: 0,
+          right: 0,
           bottom: 0,
-          borderRadius: 20,
+          borderRadius: radius,
           zIndex: 25,
           overflow: 'hidden',
           pointerEvents: 'none',

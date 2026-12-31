@@ -45,17 +45,17 @@ export const SpinningBorderWidgets = ({ size, spread, borderRadius }: SpinningBo
     -webkit-mask-composite: destination-out;
     mask-composite: exclude;
 
-    border: 2px solid transparent;
+    border: ${Math.max(1, Math.round(resolvedSpread / 2))}px solid transparent;
   }
 
   .wcs-spinning-inner-widgets {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 140%;
-    height: 420%;
+    width: 150%;
+    aspect-ratio: 1;
     will-change: transform;
-    animation: wcs-spin-border 9.8s linear infinite;
+    animation: wcs-spin-border-widgets 9.8s linear infinite;
 
     background: conic-gradient(
       from 0deg,

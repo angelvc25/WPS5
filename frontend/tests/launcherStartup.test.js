@@ -85,7 +85,7 @@ test('Steam y Epic tienen tarjetas en el primer render, sin esperar al final de 
   function Home({ steamId }) {
     const options = { activeUser: { settings: { steamId } }, games: [], t: key => key, libraryTab: 'installed' };
     const sync = useSteamSync(options);
-    const library = useLibrary({ ...options, ...sync, gamesLimit: 12, currentRenderedTab: 'Games' });
+    const library = useLibrary({ ...options, ...sync, currentRenderedTab: 'Games' });
     return library.currentData.map(g => g.id).join(',');
   }
   const row = steamId => renderToStaticMarkup(React.createElement(Home, { steamId }));
@@ -101,7 +101,8 @@ test('La tarjeta sincronizada tarde no empieza oculta ni repite el escalonado', 
     syncedCard, isActive: true, entryIndex: 6,
   }, 'Juego'));
   assert.doesNotMatch(card(true), /wps5CardIn|opacity:0/);
-  assert.match(card(true), /scale\(1.5\)/);
+  assert.match(card(true), /scale\(1\.585\)/);
+  assert.doesNotMatch(card(true), /NaN/);
   assert.match(card(false), /wps5CardIn/);
 });
 
@@ -185,4 +186,319 @@ test('El primer barrido espera al fondo decodificado y descarta respuestas atras
   const reverse = await select(4, true);
   await loaded(reverse);
   assert.equal(reverse.style.getPropertyValue('--slide'), '-44px');
+});
+
+test('El inicio conserva las proporciones de la portada y de Jugar a 720p, 1080p y 4K', () => {
+  const { panelStyles } = load('../components/home/panelMotion.ts');
+  for (const height of [720, 1080, 2160]) {
+    const scale = height / 1080;
+    const cardSize = Math.round(106 * scale);
+    const { headerStyle, carouselStyle, spacerStyle } = panelStyles({
+      focusArea: 'main_carousel', panelIndex: 0, height, scale, cardSize, presentation: false,
+    });
+    const top = headerStyle.height + 10 * scale + cardSize * 20 / 106;
+    const playBottom = headerStyle.height + 10 * scale + carouselStyle.height
+      + carouselStyle.marginBottom + spacerStyle.minHeight - spacerStyle.paddingBottom;
+    assert.ok(Math.abs(top - 126 * scale) < 1);
+    assert.ok(Math.abs(playBottom - 917 * scale) < 1);
+  }
+});
+
+test('El editor presenta una sola descripción, el estado del widget y la vista previa', () => {
+  const { JSDOM } = require('jsdom');
+  const empty = () => null;
+  const { default: Editor, PANEL_WIDGETS } = load('../components/WidgetEditPanel.tsx', {
+    'react-native': require('react-native-web'),
+    '@expo/vector-icons': { Ionicons: empty, MaterialCommunityIcons: empty },
+    './PSIcon': empty,
+    './SpinningBorderSearch': empty,
+    '@/constants/psIcons': { PSIcons: { cross: 'x', circle: 'b', square: 's', l1: 'q', r1: 'e' } },
+    '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
+  });
+  const render = (visible, focusedWidgetIndex) => renderToStaticMarkup(React.createElement(Editor, {
+    visible, focusedWidgetIndex, windowWidth: 1920, windowHeight: 1080,
+    visibility: { controller: false }, preview: React.createElement('span', null, 'preview'),
+  }));
+  assert.equal(render(false, 0), '');
+  const doc = new JSDOM(render(true, 0)).window.document;
+  assert.equal(doc.querySelectorAll('[role=switch]').length, PANEL_WIDGETS.length);
+  assert.equal(doc.querySelector('[role=switch]').getAttribute('aria-checked'), 'false');
+  assert.match(doc.body.textContent, /preview/);
+  assert.match(doc.body.textContent, /widgetEdit.battery.desc/);
+  assert.doesNotMatch(doc.body.textContent, /widgetEdit.trophies.desc/);
+  assert.match(doc.body.textContent, /widgetEdit.add(?!Game)/);
+  assert.match(render(true, 2), /widgetEdit.trophies.desc/);
+});
+
+test('El anillo rodea la portada con el mismo margen en los cuatro lados', () => {
+  const { SpinningBorderConic } = load('../components/SpinningBorderConic.tsx');
+  const { AnimatedCardWrapper } = load('../components/AnimatedCardWrapper.tsx', {
+    '@/hooks/useLauncherSettled': { useIntroReady: () => true, useSplashDone: () => true },
+  });
+  for (const cardSize of [71, 106, 212]) {
+    const html = renderToStaticMarkup(React.createElement(AnimatedCardWrapper, {
+      cardSize, isActive: true,
+    }, React.createElement(SpinningBorderConic, { size: cardSize })));
+    const spread = Number(html.match(/inset:-([0-9.]+)px/)[1]);
+    const margin = Number(html.match(/margin-inline:([0-9.]+)px/)[1]);
+    const scale = Number(html.match(/scale\(([0-9.]+)\)/)[1]);
+    const gap = margin + 4 * cardSize / 106 - (scale - 1) * cardSize / 2 - spread * scale;
+    assert.ok(Math.abs(gap * 106 / cardSize - 5) < 1);
+    assert.match(html, /left:0;right:0;bottom:0/);
+  }
+});
+
+test('Al cambiar de juego, Capturas y Noticias solo pasan por Logros si la fila existe', async t => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('');
+  global.window = dom.window;
+  global.document = dom.window.document;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = require('react-dom/client').createRoot(document.createElement('div'));
+  t.after(async () => {
+    await React.act(() => root.unmount());
+    dom.window.close();
+    delete global.window;
+    delete global.document;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+  let now = 1000;
+  const { useFocusNavigation } = load('../hooks/useFocusNavigation.ts', {
+    '@/services/soundService': { soundService: { playNavigation() {} } },
+  }, { Date: { now: () => now } });
+  const { GameInfoPanel } = load('../components/GameInfoPanel.tsx', {
+    'react-native': { View: 'div', StyleSheet: { create: styles => styles } },
+    '@/contexts/LanguageContext': { useTranslation: () => ({ language: 'es', t: key => key }) },
+    '@/hooks/useLauncherSettled': { useLauncherSettled: () => false, useAnimClockReady: () => false },
+    '../hooks/useAchievementWatcher': { useAchievementWatcher: () => ({}) },
+    '../services/achievementWatcherService': { getRpcs3AppId: () => null },
+    '../services/steamDescriptionService': { isPlaytimePlaceholder: () => false },
+    '../services/steamLanguage': { STEAM_API_LANG: {} },
+    '../services/steamLaunchService': { isSteamGame: () => false, getSteamAppId: () => null, getGameActionLabel() {} },
+    '../services/gameTrophiesService': {
+      getTrophyContextFromUser: () => ({}),
+      getCachedGameTrophies: game => ({ summary: game.id === 'a' ? { achievements: [{}] } : null }),
+    },
+    './home/panelMotion': { sectionStyle() {} },
+  });
+  let nav, y;
+  const empty = { current: null };
+  function Home({ id }) {
+    const [achievementCount, setCount] = React.useState(0);
+    const activeItem = { id, title: 'Game' };
+    nav = useFocusNavigation({
+      achievementCount, currentData: [null, activeItem], steamMedia: [{}], steamNews: [{}],
+      mainScrollRef: { current: { scrollTo: pos => { y = pos.y; } } },
+      scrollRef: empty, mediaScrollRef: empty, newsScrollRef: empty, libraryGridRef: empty,
+      mountTimeRef: { current: 0 }, selectedMediaIndex: null, resetInteraction() {}, setInputMode() {},
+    });
+    return React.createElement(GameInfoPanel, { activeItem, windowWidth: 1920, windowHeight: 1080,
+      steamMedia: [{}], onAchievementCountChange: setCount });
+  }
+  const render = id => React.act(async () => root.render(React.createElement(Home, { id })));
+  const key = async (key, expected) => {
+    now += 200;
+    await React.act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key })); });
+    assert.equal(nav.gamePanelFocusIndex, expected);
+    assert.ok(y < 270);
+  };
+  await render('a');
+  await React.act(async () => { nav.setFocusArea('game_panel'); nav.setGamePanelFocusIndex(100); });
+  await key('ArrowDown', 200);
+  await key('ArrowDown', 4);
+  await key('ArrowUp', 200);
+  await key('ArrowUp', 100);
+  await render('b');
+  await key('ArrowDown', 4);
+  await key('ArrowUp', 100);
+});
+
+test('Los huecos conservan sus coordenadas y el foco normal salta columnas vacías', () => {
+  const { restoreWidgetOrder, computeWidgetColumns, widgetNeighbor, placeWidget } = load('../services/widgetLayout.ts');
+  const { DEFAULT_WIDGET_IDS: ids } = load('../components/WidgetEditPanel.tsx');
+  const sizes = { trophies: 1 };
+  const order = restoreWidgetOrder(ids, ids, sizes);
+  const all = computeWidgetColumns(order, () => true, sizes).flat();
+  const hidden = ['trophies', 'friends', 'recently_played'];
+  const grid = computeWidgetColumns(order, id => !hidden.includes(id), sizes);
+  assert.deepEqual(grid.flat(), all.filter(item => !hidden.includes(item.id)));
+  assert.equal(widgetNeighbor(grid, 1, 'right'), 7);
+  assert.equal(widgetNeighbor(grid, 7, 'left'), 1);
+  assert.equal(widgetNeighbor(grid, 1, 'down'), null);
+  assert.equal(widgetNeighbor(grid, 1, 'up'), 'toolbar');
+  assert.equal(widgetNeighbor(computeWidgetColumns(order, () => false, sizes), 1, 'right'), null);
+  for (const item of all) {
+    for (let slot = 0; slot < order.length; slot++) {
+      const moved = placeWidget(order, item.id, slot, sizes);
+      assert.deepEqual(moved.filter(Boolean).sort(), [...ids].sort());
+      const occupied = new Set();
+      for (const w of computeWidgetColumns(moved, () => true, sizes).flat()) {
+        assert.ok(w.slot % 3 + w.rows <= 3);
+        for (let i = 0; i < w.rows; i++) {
+          assert.ok(!occupied.has(w.slot + i));
+          occupied.add(w.slot + i);
+        }
+      }
+    }
+  }
+});
+
+test('Mover atraviesa un widget, ocupa un hueco, cancela y guarda sin arrastrar a los vecinos', async t => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('', { url: 'http://localhost' });
+  global.window = dom.window;
+  global.document = window.document;
+  global.localStorage = window.localStorage;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = require('react-dom/client').createRoot(document.createElement('div'));
+  t.after(async () => {
+    await React.act(() => root.unmount());
+    dom.window.close();
+    delete global.window;
+    delete global.document;
+    delete global.localStorage;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+  let now = 1000;
+  const layout = load('../services/widgetLayout.ts');
+  const panel = load('../components/WidgetEditPanel.tsx', { '@/services/widgetLayout': layout });
+  const { useFocusNavigation } = load('../hooks/useFocusNavigation.ts', {
+    '@/services/widgetLayout': layout,
+    '@/components/WidgetEditPanel': panel,
+    '@/services/soundService': { soundService: { playNavigation() {}, playActivation() {}, playExitMenu() {} } },
+  }, { Date: { now: () => now } });
+  const empty = { current: null };
+  const initial = panel.loadWidgetOrder({});
+  let nav, order, sizes;
+  const results = [];
+  function Home() {
+    const [widgetOrder, setWidgetOrder] = React.useState(initial);
+    const [widgetSizes, setWidgetSizes] = React.useState({});
+    sizes = widgetSizes;
+    order = widgetOrder;
+    nav = useFocusNavigation({
+      currentData: [null, { id: '1' }], widgetOrder, setWidgetOrder,
+      widgetVisibility: { store: false }, widgetSizes, setWidgetSizes,
+      notices: [-1, -3].map(slot => ({ slot, open: () => results.push(slot) })),
+      welcomeWidgetsRef: { current: {
+        cycleResult: (id, delta) => results.push([id, delta]),
+        openResult: id => results.push([id]),
+      } },
+      widgetColumns: layout.computeWidgetColumns(order, id => id !== 'store', widgetSizes),
+      scrollRef: empty, mainScrollRef: empty, mediaScrollRef: empty, newsScrollRef: empty, libraryGridRef: empty,
+      mountTimeRef: { current: 0 }, selectedMediaIndex: null, resetInteraction() {}, setInputMode() {},
+    });
+    return null;
+  }
+  const key = async key => {
+    now += 200;
+    await React.act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key })); });
+  };
+  await React.act(async () => root.render(React.createElement(Home)));
+  await React.act(async () => {
+    nav.setFocusArea('welcome_widgets');
+    nav.setFocusIndex(initial.indexOf('news'));
+  });
+  await key('q');
+  await key('e');
+  await key('Enter');
+  assert.deepEqual(results, [['news', -1], ['news', 1], ['news']]);
+  await key('ArrowUp');
+  assert.equal(nav.focusIndex, -1);
+  await key('ArrowRight');
+  await key('Enter');
+  assert.equal(results.at(-1), -3);
+  await key('ArrowDown');
+  assert.equal(nav.focusIndex, initial.indexOf('controller'));
+  await React.act(async () => nav.startWidgetMove('controller'));
+  await key('ArrowUp');
+  assert.equal(order[0], 'controller');
+  assert.equal(order[1], '');
+  await key('e');
+  assert.equal(sizes.controller, 1);
+  assert.deepEqual(panel.loadWidgetSizes(), {});
+  await key('Escape');
+  assert.deepEqual(sizes, {});
+  assert.deepEqual(order, initial);
+  assert.ok(nav.isWidgetEditOpen);
+  await key('x');
+  await key('ArrowRight');
+  await key('ArrowRight');
+  assert.equal(order[7], 'controller');
+  assert.equal(order[4], 'trophies');
+  assert.equal(order[1], 'store');
+  assert.deepEqual(panel.loadWidgetOrder({}), initial);
+  await key('Enter');
+  assert.deepEqual(panel.loadWidgetOrder({}), order);
+  assert.ok(nav.isWidgetEditOpen);
+  await key('x');
+  await key('e');
+  await key('Enter');
+  assert.equal(panel.loadWidgetSizes().controller, 1);
+  assert.equal(order[6], 'controller');
+});
+
+test('Widgets scale with the carousel and move mode centers the selected column', () => {
+  const empty = () => null;
+  const views = [];
+  let padding;
+  const View = ({ style, children }) => {
+    views.push(Object.assign({}, ...[style].flat(Infinity).filter(Boolean)));
+    return React.createElement('div', null, children);
+  };
+  const { WelcomeWidgets } = load('../components/WelcomeWidgets.tsx', {
+    'react-native': {
+      View, Text: View, TouchableOpacity: View, Platform: { OS: 'web' },
+      StyleSheet: { create: styles => styles },
+      ScrollView: ({ contentContainerStyle, children }) => {
+        padding = contentContainerStyle.paddingLeft;
+        return children;
+      },
+    },
+    'expo-image': { Image: empty },
+    '@expo/vector-icons': { Ionicons: empty },
+    './AnimatedSpinningBorders': { ScaleFadeBorder: empty },
+    './WidgetEditPanel': { getWidgetMaxSize: () => 2 },
+    '@/hooks/useLauncherSettled': { useIntroDone: () => false },
+    '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
+  });
+  for (const scale of [2 / 3, 1, 2]) {
+    for (const moving of [false, true]) {
+      views.length = 0;
+      const html = renderToStaticMarkup(React.createElement(WelcomeWidgets, {
+        windowWidth: 1920 * scale, windowHeight: 1080 * scale, gamepadInfo: {},
+        notices: [{ slot: -3, label: 'widgets.newTheme' }],
+        columns: [[], [{ id: 'trophies', slot: 4, rows: 1 }]],
+        focusArea: moving ? 'welcome_widgets' : 'main_carousel', focusIndex: 4,
+        isMoveMode: moving, movingWidgetId: moving ? 'trophies' : null,
+      }));
+      assert.equal(padding, (moving ? 708 : 180) * scale);
+      assert.equal(html.includes('widgets.newTheme'), !moving);
+      assert.ok(views.some(v => v.width === 504 * scale));
+      assert.ok(views.some(v => v.minHeight === Math.round(152 * scale)));
+      assert.ok(views.some(v => v.left === 528 * scale && v.bottom === Math.round(176 * scale)));
+      assert.equal(views.filter(v => v.borderBottomColor === '#eee').length, moving ? 4 : 0);
+    }
+  }
+});
+
+test('System notices use verified versions and track unseen themes per profile', async () => {
+  let version = '1.2.0';
+  const notices = load('../services/systemNotices.ts', {
+    '../package.json': { version: '1.1.9' },
+    '@/constants/themes': { VISUAL_THEMES: [{ id: 'old' }, { id: 'new' }] },
+    react: { useSyncExternalStore: (_, read) => read() },
+  }, {
+    localStorage: { getItem: key => key.endsWith('.a') ? '["old"]' : null, setItem() {} },
+    fetch: async () => ({ ok: true, json: async () => [{ version, link: 'https://example.com/update' }] }),
+  });
+  assert.equal(notices.useThemeNotice('a'), 'new');
+  notices.markThemesSeen('a');
+  assert.equal(notices.useThemeNotice('a'), null);
+  assert.equal(notices.useThemeNotice('b'), '');
+  await notices.checkLauncherUpdate();
+  assert.equal(notices.useRelease().version, version);
+  version = '1.1.9';
+  await notices.checkLauncherUpdate();
+  assert.equal(notices.useRelease(), undefined);
 });

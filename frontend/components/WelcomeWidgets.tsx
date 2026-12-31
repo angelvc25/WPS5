@@ -15,15 +15,18 @@ import { fetchSteamStoreOffers } from '../services/steamSpecialsService';
 import { fetchStoreOffers, StoreOffer } from '../services/storeService';
 import { toastService } from '../services/toastService';
 import { ScaleFadeBorder } from './AnimatedSpinningBorders';
+import PSIcon from './PSIcon';
+import { PSIcons } from '@/constants/psIcons';
 import SpinningBorderWidgets from './SpinningBorderWidgets';
-import { computeWidgetColumns, DEFAULT_WIDGET_IDS, getWidgetMaxSize } from './WidgetEditPanel';
+import type { WidgetLayoutItem } from '@/services/widgetLayout';
+import { getWidgetMaxSize } from './WidgetEditPanel';
 
 /** Borde giratorio animado para widgets del home. Usa ScaleFadeBorder (enter/exit) + SpinningBorderSearch. */
 const WidgetFocusBorder: React.FC<{ cardH: number }> = ({ cardH }) => {
   if (Platform.OS !== 'web') return null;
   // spread pequeño para que el borde no sobresalga demasiado en widgets pequeños
-  const spread = 4;
-  const radius = 15;
+  const spread = Math.round(cardH * 6 / 152);
+  const radius = Math.round(cardH * 22 / 152);
   return (
     <ScaleFadeBorder fromScaleX={1.02} fromScaleY={1.08}>
       <SpinningBorderWidgets size={cardH} spread={spread} borderRadius={radius} />
@@ -36,9 +39,12 @@ export interface WelcomeWidgetsHandle {
    * (lanzar el mismo juego que estÃ¡ jugando, o abrir su perfil de Steam). Pensado para
    * ser invocado desde el manejador de teclado/mando de index.tsx. */
   triggerFriendAction: () => void;
+  cycleResult: (id: 'store' | 'news', direction: -1 | 1) => void;
+  openResult: (id: 'store' | 'news') => void;
 }
 
 interface WelcomeWidgetsProps {
+  notices: import('@/services/systemNotices').SystemNotice[];
   focusArea: string;
   focusIndex: number;
   setFocusArea: (area: any) => void;
@@ -65,12 +71,8 @@ interface WelcomeWidgetsProps {
   windowWidth: number;
   windowHeight: number;
   // Styles passed from index
-  widgetContainerStyle: any;
-  widgetContainerStyle2: any;
-  wviewStyle: any;
-  /** Map of widget id -> visible (true = show). Missing keys = show. */
-  widgetVisibility?: Record<string, boolean>;
-  widgetOrder?: string[];
+  columns: WidgetLayoutItem[][];
+  onMoveTo: (slot: number) => void;
   /** Map of widget id -> size (0 normal, 1 ampliado, 2 ampliado al máximo). */
   widgetSizes?: Record<string, number>;
   isMoveMode?: boolean;
@@ -78,6 +80,7 @@ interface WelcomeWidgetsProps {
   /** Id del widget que se está editando en WidgetEditPanel (con foco). Si viene definido y está
    *  visible en el grid, el resto de widgets se atenúan para resaltarlo. null = sin atenuar. */
   editingWidgetId?: string | null;
+  editingSlot: number;
   /** Ofertas de tienda ya resueltas desde index.tsx (respeta storeSource del usuario). */
   externalStoreOffers?: StoreOffer[];
   /** Fuente de la tienda configurada en ajustes ('ps5' | 'steam'). */
@@ -85,10 +88,6 @@ interface WelcomeWidgetsProps {
   /** Abre la vista de trofeos completa al pulsar el widget de trofeos. */
   onOpenTrophies?: () => void;
 }
-
-/** Si es true, los widgets ampliados crecen HACIA ARRIBA (la base del grid no se mueve, como en PS5).
- *  Si es false, el grid crece hacia abajo empujando el contenido. */
-const GROW_UPWARD = false;
 
 /** Opacidad de los widgets NO enfocados mientras el panel de edición está abierto. */
 const EDIT_DIM_OPACITY = 0.25;
@@ -98,7 +97,7 @@ const RESIZE_MS = 380;
 const EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /** Margen (px) que se deja alrededor de los widgets para que el ScrollView no recorte bordes/brillos/flechas. */
-const SCROLL_BLEED = 24;
+const SCROLL_BLEED = 8;
 
 /** "Hace 1 día", "Hace 3 horas"... a partir de un timestamp (segundos o ms). Usa el idioma del navegador. */
 const formatTimeAgo = (ts?: number): string => {
@@ -119,63 +118,19 @@ const formatTimeAgo = (ts?: number): string => {
 
 
 // ─── PS5 Move Mode Arrows ────────────────────────────────────────────────────
-const MoveModeArrows: React.FC = () => (
-  <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-    <View style={moveArrowStyles.topWrap}>
-      <Text style={moveArrowStyles.arrowText}>▲</Text>
+function MoveModeArrows({ scale }: { scale: number }) {
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', zIndex: 30 }]}>
+      {(['top', 'right', 'bottom', 'left'] as const).map((edge, i) => (
+        <View key={edge} style={{
+          position: 'absolute', [edge]: -(i % 2 ? 45 : 41) * scale,
+          borderLeftWidth: 11 * scale, borderRightWidth: 11 * scale, borderBottomWidth: 15 * scale,
+          borderColor: 'transparent', borderBottomColor: '#eee', transform: [{ rotate: (i * 90) + 'deg' }],
+        }} />
+      ))}
     </View>
-    <View style={moveArrowStyles.bottomWrap}>
-      <Text style={moveArrowStyles.arrowText}>▼</Text>
-    </View>
-    <View style={moveArrowStyles.leftWrap}>
-      <Text style={moveArrowStyles.arrowText}>◀</Text>
-    </View>
-    <View style={moveArrowStyles.rightWrap}>
-      <Text style={moveArrowStyles.arrowText}>▶</Text>
-    </View>
-  </View>
-);
-
-const moveArrowStyles = StyleSheet.create({
-  topWrap: {
-    position: 'absolute',
-    top: -19,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 99999,
-  },
-  bottomWrap: {
-    position: 'absolute',
-    bottom: -19,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 99999,
-  },
-  leftWrap: {
-    position: 'absolute',
-    left: -19,
-    top: 0,
-    bottom: 0,
-    justifyContent: 'center',
-    zIndex: 99999,
-  },
-  rightWrap: {
-    position: 'absolute',
-    right: -19,
-    top: 0,
-    bottom: 0,
-    justifyContent: 'center',
-    zIndex: 99999,
-  },
-  arrowText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '900',
-    textShadow: '0px 1px 4px rgba(0,0,0,0.9)',
-  },
-});
+  );
+}
 
 // Caché a nivel de módulo para los amigos de Steam.
 // Persiste aunque WelcomeWidgets se desmonte y monte al navegar entre la tarjeta de Bienvenida y los juegos en el carrusel.
@@ -198,55 +153,44 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
   handleLaunchApp,
   windowWidth,
   windowHeight,
-  widgetContainerStyle,
-  widgetContainerStyle2,
-  wviewStyle,
-  widgetVisibility,
-  widgetOrder,
+  columns,
+  onMoveTo,
   widgetSizes,
   isMoveMode = false,
   movingWidgetId = null,
   editingWidgetId = null,
+  editingSlot,
+  notices,
   externalStoreOffers,
   storeSource = 'ps5',
   onOpenTrophies,
 }: WelcomeWidgetsProps, ref) => {
-  const isWidgetVisible = (id: string) => widgetVisibility?.[id] !== false;
-  const activeOrder = widgetOrder && widgetOrder.length === 10 ? widgetOrder : DEFAULT_WIDGET_IDS;
 
   /** 0 | 1 | 2, respetando el máximo permitido para ese widget. */
   const getSize = (id: string): 0 | 1 | 2 => {
     const v = Math.round(widgetSizes?.[id] ?? 0);
     return Math.max(0, Math.min(getWidgetMaxSize(id), v)) as 0 | 1 | 2;
   };
-  // Columnas de capacidad 3: si un widget ampliado no cabe, los demás ruedan a la derecha
-  const columns = computeWidgetColumns(activeOrder, isWidgetVisible, getSize);
-  const focusedColumn = columns.findIndex((col) => col.some((c) => c.slot === focusIndex));
+  const editing = editingWidgetId != null;
+  const previewScale = Math.min(windowWidth / 1920, windowHeight / 1080);
+  const px = (n: number) => Math.round(n * previewScale);
+  const widgetWidth = px(504);
+  const columnGap = px(24);
+  const inset = isMoveMode ? (windowWidth - widgetWidth) / 2 : px(180);
+  // Keep looking at the same column after the selected widget is switched off.
+  const focusedColumn = Math.floor((editing ? editingSlot : focusIndex) / 3);
   const { t, language } = useTranslation();
   const horizontalScrollRef = useRef<ScrollView>(null);
 
-  useEffect(() => {
-    if (focusArea === 'welcome_widgets') {
-      const col = Math.max(0, focusedColumn);
-
-      const cardWidth = Math.max(1, Math.round(420 * (windowWidth / 1920)));
-      const gap = Math.max(1, Math.round(10 * Math.min(windowWidth / 1920, windowHeight / 1080)));
-
-      let xOffset = 0;
-      if (col > 1) {
-        xOffset = (col - 1) * (cardWidth + gap);
-      }
-
-      if (horizontalScrollRef.current) {
-        horizontalScrollRef.current.scrollTo({
-          x: xOffset,
-          animated: true,
-        });
-      }
-    }
-  }, [focusIndex, focusedColumn, focusArea, windowWidth, windowHeight]);
+  const scrollColumn = editing || isMoveMode ? Math.max(0, focusedColumn)
+    : focusArea === 'welcome_widgets' ? Math.max(0, focusedColumn - 2) : 0;
+  const scrollX = scrollColumn * (widgetWidth + columnGap);
+  React.useLayoutEffect(() => {
+    horizontalScrollRef.current?.scrollTo({ x: scrollX, animated: !isMoveMode });
+  }, [scrollX, isMoveMode]);
 
   const introDone = useIntroDone();
+  const [newsIndex, setNewsIndex] = useState(0);
   const [realNews, setRealNews] = useState<SteamNewsItem[]>([]);
   // Usa las ofertas externas pasadas desde index.tsx (que ya respetan storeSource del usuario).
   // Si no vienen externas (backward compat), carga PS5 Store como fallback.
@@ -350,7 +294,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
     if (!introDone) return;
     fetchSteamNewsByName('Helldivers 2', language).then(data => {
       if (data && data.length > 0) {
-        setRealNews(data.slice(0, 3));
+        setRealNews(data);
       }
     });
   }, [introDone, language]);
@@ -531,30 +475,39 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
 
   // Permite que index.tsx dispare esta misma acción desde el manejador de
   // teclado/mando (Enter / botón X), igual que ya se hace con LibraryGridHandle.
+  const activeNews = realNews[newsIndex] ?? realNews[0];
+  const activeOffer = storeOffers[activeOfferIndex] ?? storeOffers[0];
+  const cycleResult = (id: 'store' | 'news', delta: -1 | 1) => {
+    const count = id === 'news' ? realNews.length : storeOffers.length;
+    if (count < 2) return;
+    const setIndex = id === 'news' ? setNewsIndex : setActiveOfferIndex;
+    setIndex(i => ((i < count ? i : 0) + count + delta) % count);
+  };
+  const openResult = (id: 'store' | 'news') => {
+    const url = id === 'news' ? activeNews?.url : activeOffer?.url ||
+      (storeSource === 'steam' ? 'https://store.steampowered.com' : 'https://store.playstation.com');
+    if (url) Linking.openURL(url);
+  };
   useImperativeHandle(ref, () => ({
+    cycleResult, openResult,
     triggerFriendAction: () => {
       handleFriendAction(topFriend);
     },
   }));
 
   useEffect(() => {
-    if (storeOffers.length <= 1) return;
+    if (storeOffers.length <= 1 || focusArea === 'welcome_widgets' || editing) return;
     const timer = setInterval(() => {
       setActiveOfferIndex(prev => (prev + 1) % storeOffers.length);
     }, 8000);
     return () => clearInterval(timer);
-  }, [storeOffers.length]);
-
-  const activeOffer = storeOffers[activeOfferIndex] || storeOffers[0] || null;
+  }, [storeOffers.length, focusArea, editing]);
 
   const styles = useMemo(() => {
     const scaleW = windowWidth / 1920;
     const scaleH = windowHeight / 1080;
 
-    // Escala uniforme (para fuentes, Ã­conos, radios, etc.):
-    // usa el eje MÃS grande en vez del mÃ¡s chico, para no encoger todo
-    // en ventanas ultra-wide donde el alto queda corto respecto al ancho.
-    const scale = Math.min(Math.max(Math.max(scaleW, scaleH), 0.6), 1.25);
+    const scale = previewScale * 1.3;
 
     const s = (px: number) => Math.max(1, Math.round(px * scale));
     const sH = (px: number) => Math.max(1, Math.round(px * Math.min(Math.max(scaleH, 0.6), 1.25)));
@@ -571,7 +524,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
         width: 'auto',
       },
       widgetTouchable: {
-        width: sW(370),
+        width: widgetWidth,
       },
       widgetRow: {
         flexDirection: 'row',
@@ -602,26 +555,12 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
           }
           : null),
       } as any,
-      welcomeWidgetCard2: {
-        flex: 1,
-        height: sH(88),
-        borderRadius: s(20),
-        padding: s(13),
-        borderWidth: 0,
-        overflow: 'hidden',
-        position: 'relative',
-        justifyContent: 'center',
-        backgroundColor: 'var(--wps-accent-widgets, #0d1015)',
-        marginBottom: s(50),
-        maxWidth: sW(370),
-      } as any,
       welcomeWidgetCardFocused: {
         //borderColor: '#FFFFFF',
         //borderWidth: 1.5,
       } as any,
       welcomeWidgetCardBeingMoved: {
-        borderColor: '#FFFFFF',
-        borderWidth: 2,
+
         borderRadius: s(12),
         backgroundColor: '#121622',
       } as any,
@@ -630,13 +569,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
         fontSize: s(17),
         fontFamily: 'SSTMedium',
         fontWeight: '500',
-        letterSpacing: 0.1,
-      },
-      widgetTitle2: {
-        color: '#fffc5dff',
-        fontSize: s(17),
-        fontFamily: 'SSTLight',
-        fontWeight: '300',
         letterSpacing: 0.1,
       },
       widgetSubtitle: {
@@ -681,25 +613,25 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
         justifyContent: 'flex-end',
       },
     });
-  }, [windowWidth, windowHeight]);
+  }, [windowWidth, windowHeight, editing, previewScale, widgetWidth]);
 
   // ─── Tamaños (L1/R1) ───────────────────────────────────────────────────────
   const metrics = useMemo(() => {
     const scaleW = windowWidth / 1920;
     const scaleH = windowHeight / 1080;
-    const scale = Math.min(Math.max(Math.max(scaleW, scaleH), 0.6), 1.25);
+    const scale = previewScale * 1.3;
     const s = (px: number) => Math.max(1, Math.round(px * scale));
     const sH = (px: number) => Math.max(1, Math.round(px * Math.min(Math.max(scaleH, 0.6), 1.25)));
     return {
       s,
-      cardH: sH(100),          // alto de 1 fila (igual que welcomeWidgetCard)
+      cardH: Math.round(152 * previewScale),
       // Escala de medidas FIJAS del contenido (iconos, avatares, imágenes) en proporción al alto de la tarjeta.
       // Con 'cardH' se encogen igual que la tarjeta; antes quedaban en px fijos y se salían por debajo de 1080p.
-      vs: (px: number) => Math.max(1, Math.round((px * sH(100)) / 100)),
-      vGap: s(20) + 12,        // separación vertical entre widgets de una misma columna
-      colGap: s(15),           // separación horizontal entre columnas
+      vs: (px: number) => Math.max(1, Math.round((px * 150 * previewScale) / 100)),
+      vGap: columnGap,
+      colGap: columnGap,           // separación horizontal entre columnas
     };
-  }, [windowWidth, windowHeight]);
+  }, [windowWidth, windowHeight, editing, previewScale, columnGap]);
 
   /** Tamaño 0 = 1 fila, 1 = 2 filas, 2 = 3 filas de alto. */
   const rowsFor = (id: string) => getSize(id) + 1;
@@ -709,11 +641,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
     return { height: h, minHeight: h, maxHeight: h } as any;
   };
 
-  // ─── Atenuado al editar desde WidgetEditPanel ──────────────────────────────
-  // Solo se atenúa si el widget enfocado del panel está visible en el grid
-  // (si está oculto no hay nada que resaltar y no se toca la opacidad).
-  const isEditingActive =
-    editingWidgetId != null && columns.some((col) => col.some((c) => c.id === editingWidgetId));
   const editDimStyle = (dimmed: boolean): any => ({
     opacity: dimmed ? EDIT_DIM_OPACITY : 1,
     ...(Platform.OS === 'web'
@@ -831,7 +758,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
     const perRow = 3;
     const pad = s(13);
     const gapV = s(10);
-    const innerW = Math.max(1, Math.round(370 * Math.min(Math.max(windowWidth / 1920, 0.6), 1.25))) - pad * 2;
+    const innerW = widgetWidth - pad * 2;
     const availH = heightForRows(nRows) - pad * 2;
     const diam = Math.max(
       20,
@@ -1044,7 +971,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
     const rank = (f: SteamFriend) => (f.gameextrainfo ? 0 : f.personastate > 0 ? 1 : 2);
     const sorted = [...friends].sort((a, b) => rank(a) - rank(b));
     const pad = s(13);
-    const innerW = Math.max(1, Math.round(370 * Math.min(Math.max(windowWidth / 1920, 0.6), 1.25))) - pad * 2;
+    const innerW = widgetWidth - pad * 2;
     const availH = heightForRows(size + 1) - pad * 2;
     const isActive = (f: SteamFriend) => Boolean(f.gameextrainfo || f.personastate > 0);
     const avatarSrc = (f: SteamFriend) => (f.avatar ? { uri: f.avatar } : require('@/assets/images/amigos.png'));
@@ -1157,7 +1084,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
   // Noticias ampliado (tamaños 1 y 2): imagen a tarjeta completa, titular abajo
   const renderNewsExpanded = () => {
     const { s } = metrics;
-    const item = realNews[0];
+    const item = activeNews;
     const imgSrc = item?.image_url ? { uri: item.image_url } : require('@/assets/images/Store.png');
     return (
       <>
@@ -1343,7 +1270,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
               )}
               {getSize('controller') === 0 ? (
                 <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: vs(10) }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: vs(10), justifyContent: 'space-between' }}>
                     <View style={{ width: vs(80), height: vs(80), justifyContent: 'center', alignItems: 'center' }}>
                       {Platform.OS === 'web' && (
                         <div
@@ -1377,18 +1304,12 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                         )}
                       </View>
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.textStack}>
-                        <Text style={[styles.widgetSubtitle, { color: '#FFF' }]}>
-                          {gamepadInfo.connected ? gamepadInfo.name.split('(')[0].trim() : t('widgets.controller')}
-                        </Text>
-                        <Text style={styles.widgetSubtitle}>{gamepadInfo.connected ? (batteryPct != null ? `${batteryPct}%` : '—') : t('widgets.disconnected')}</Text>
-                      </View>
-                    </View>
+                    {[1, 2].map(slot => (
+                      <View key={slot} style={{ width: vs(80), height: vs(80), borderRadius: vs(40), borderWidth: vs(4), borderColor: 'rgba(255,255,255,.1)' }} />
+                    ))}
                   </View>
                 </>
               ) : renderControllersExpanded()}
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -1454,42 +1375,27 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 </View>
               )}
               {getSize('trophies') === 0 ? (
-                <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <Image source={require('@/assets/images/logo-trophy.png')} contentFit="contain" style={{ width: 20, height: 20 }} />
-                      <Text style={styles.widgetTitle}>{t('widgets.trophies')}</Text>
-                    </View>
-                    <Text style={styles.widgetBadge}>Total: {trophyTotals.unlocked}</Text>
+                <View style={{ flex: 1, justifyContent: 'space-around' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: px(9) }}>
+                    <Image source={require('@/assets/images/logo-trophy.png')} contentFit="contain" style={{ width: px(30), height: px(30) }} />
+                    <Text style={[styles.widgetTitle, { flex: 1 }]}>{t('widgets.trophies')}</Text>
+                    <Text style={styles.widgetTitle}>Total: {trophyTotals.unlocked}</Text>
                   </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    {/* PLATINO */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Image source={require('@/assets/images/platino.png')} contentFit="contain" style={{ width: 25, height: 25 }} />
-                      <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 15 }}>{trophyTotals.platinum}</Text>
-                    </View>
-
-                    {/* ORO */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Image source={require('@/assets/images/oro.png')} contentFit="contain" style={{ width: 25, height: 25 }} />
-                      <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 15 }}>{trophyTotals.gold}</Text>
-                    </View>
-
-                    {/* PLATA */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Image source={require('@/assets/images/plata.png')} contentFit="contain" style={{ width: 25, height: 25 }} />
-                      <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 15 }}>{trophyTotals.silver}</Text>
-                    </View>
-
-                    {/* BRONCE */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Image source={require('@/assets/images/bronce.png')} contentFit="contain" style={{ width: 25, height: 25 }} />
-                      <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SSTBold', marginTop: 15 }}>{trophyTotals.bronze}</Text>
-                    </View>
+                  <View style={{ flexDirection: 'row' }}>
+                    {[
+                      [require('@/assets/images/platino.png'), trophyTotals.platinum],
+                      [require('@/assets/images/oro.png'), trophyTotals.gold],
+                      [require('@/assets/images/plata.png'), trophyTotals.silver],
+                      [require('@/assets/images/bronce.png'), trophyTotals.bronze],
+                    ].map(([image, count], i) => (
+                      <View key={i} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: px(6) }}>
+                        <Image source={image} contentFit="contain" style={{ width: px(35), height: px(35) }} />
+                        <Text style={styles.widgetTitle}>{count}</Text>
+                      </View>
+                    ))}
                   </View>
-                </>
+                </View>
               ) : renderTrophiesExpanded()}
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -1501,7 +1407,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
             onPress={() => {
               setFocusArea('welcome_widgets');
               setFocusIndex(slotIndex);
-              Linking.openURL(activeOffer?.url || (storeSource === 'steam' ? 'https://store.steampowered.com' : 'https://store.playstation.com'));
+              openResult('store');
             }}
           >
             <View style={[styles.welcomeWidgetCard, cardSizeStyle(id), isBeingMoved && styles.welcomeWidgetCardBeingMoved, (focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved)) && styles.welcomeWidgetCardFocused]}>
@@ -1555,11 +1461,11 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 5 }}>
                     {storeSource === 'steam' ? (
-                    <Image source={require('@/assets/images/SteamStore.png')} contentFit="contain" style={{ width: 18, height: 18 }} />
+                    <Image source={require('@/assets/images/SteamStore.png')} contentFit="contain" style={{ width: px(28), height: px(28) }} />
                   ) : (
-                    <Image source={require('@/assets/images/PlaystationStore_copi.png')} contentFit="cover" style={{ width: 18, height: 18 }} />
+                    <Image source={require('@/assets/images/PlaystationStore_copi.png')} contentFit="cover" style={{ width: px(28), height: px(28) }} />
                   )}
-                    <View>
+                    <View style={{ flex: 1 }}>
                       <Text style={styles.widgetTitle}>{storeSource === 'steam' ? 'Steam Store' : t('widgets.store')}</Text>
                       <Text style={styles.widgetSubtitle} numberOfLines={1}>
                         {activeOffer ? activeOffer.title : t('widgets.latestOffers')}
@@ -1569,21 +1475,20 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 10, zIndex: 10 }}>
                     {activeOffer?.discountPercent && (
                       <View style={{ backgroundColor: '#0070D1', paddingHorizontal: 3, paddingVertical: 1, borderRadius: 3 }}>
-                        <Text style={{ color: '#fff', fontSize: 10, fontFamily: 'SSTBold' }}>-{activeOffer.discountPercent}%</Text>
+                        <Text style={{ color: '#fff', fontSize: px(15), fontFamily: 'SSTBold' }}>-{activeOffer.discountPercent}%</Text>
                       </View>
                     )}
-                    <Text style={{ fontSize: 12, fontFamily: 'SSTBold', color: "#fff" }} numberOfLines={1}>
+                    <Text style={{ fontSize: px(18), fontFamily: 'SSTBold', color: "#fff" }} numberOfLines={1}>
                       {activeOffer ? activeOffer.price : 'US$69.99'}
                     </Text>
                     {activeOffer?.originalPrice && (
-                      <Text style={{ fontSize: 10, fontFamily: 'SSTLight', color: "rgba(255,255,255,0.5)", textDecorationLine: 'line-through' }} numberOfLines={1}>
+                      <Text style={{ fontSize: px(15), fontFamily: 'SSTLight', color: "rgba(255,255,255,0.5)", textDecorationLine: 'line-through' }} numberOfLines={1}>
                         {activeOffer.originalPrice}
                       </Text>
                     )}
                   </View>
                 </>
               ) : renderStoreExpanded()}
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -1595,9 +1500,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
             onPress={() => {
               setFocusArea('welcome_widgets');
               setFocusIndex(slotIndex);
-              if (realNews.length > 0 && realNews[0].url) {
-                Linking.openURL(realNews[0].url);
-              }
+              openResult('news');
             }}
           >
             <View style={[styles.welcomeWidgetCard, cardSizeStyle(id), isBeingMoved && styles.welcomeWidgetCardBeingMoved, { flexDirection: 'row', justifyContent: 'space-between' }, (focusArea === 'welcome_widgets' && (focusIndex === slotIndex || isBeingMoved)) && styles.welcomeWidgetCardFocused]}>
@@ -1654,20 +1557,19 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                   <View style={{ flex: 1, marginRight: vs(10) }}>
                     <Text style={styles.widgetTitle}>{t('widgets.news')}</Text>
                     <Text style={styles.widgetSubtitle} numberOfLines={1}>
-                      {realNews.length > 0 ? realNews[0].title : t('widgets.discoverGames')}
+                      {realNews.length > 0 ? activeNews.title : t('widgets.discoverGames')}
                     </Text>
                     <Text style={[styles.widgetSubtitle, { opacity: 0.6 }]} numberOfLines={1}>
-                      {realNews.length > 0 ? `Helldivers 2 â€” ${formatSteamDate(realNews[0].date, language)}` : 'Apex Legends | Ayer'}
+                      {realNews.length > 0 ? `Helldivers 2 | ${formatSteamDate(activeNews.date, language)}` : 'Apex Legends | Ayer'}
                     </Text>
                   </View>
                   <Image
-                    source={realNews.length > 0 && realNews[0].image_url ? { uri: realNews[0].image_url } : require("@/assets/images/Store.png")}
+                    source={realNews.length > 0 && activeNews.image_url ? { uri: activeNews.image_url } : require("@/assets/images/Store.png")}
                     style={{ width: vs(70), height: vs(70), borderRadius: vs(6) }}
                     contentFit="cover"
                   />
                 </>
               ) : renderNewsExpanded()}
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -1740,7 +1642,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                   <Text style={styles.widgetSubtitle} numberOfLines={1}>{t('widgets.shortcuts')}</Text>
                 </View>
               </View>
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -1828,7 +1729,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                   )}
                 </>
               ) : renderRecentExpanded()}
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -1962,7 +1862,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                   )}
                 </>
               ) : renderFriendsExpanded()}
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -2062,7 +1961,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                   })()}
                 </>
               ) : renderStorageExpanded()}
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -2131,7 +2029,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                 <Text style={styles.widgetTitle}>{t('widgets.surpriseMe')}</Text>
               </View>
               <Text style={styles.widgetSubtitle}>{t('widgets.surpriseMeDesc')}</Text>
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -2204,7 +2101,6 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                   <Text style={styles.widgetSubtitle} numberOfLines={1}>{t('widgets.customize')}</Text>
                 </View>
               </View>
-              {isBeingMoved && <MoveModeArrows />}
             </View>
           </TouchableOpacity>
         );
@@ -2215,197 +2111,108 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
 
 
 
-  // Filas máximas ocupadas por una columna (2 = comportamiento por defecto)
-  const maxColumnRows = columns.reduce(
-    (m, col) => Math.max(m, col.reduce((sum, c) => sum + c.rows, 0)),
-    2
-  );
-  const growUpOffset = GROW_UPWARD ? -(maxColumnRows - 2) * (metrics.cardH + metrics.vGap) : 0;
+  const showTopRow = editing || isMoveMode || columns.some(col => col.some(item => item.slot % 3 === 0));
+  const gridRows = showTopRow ? 3 : 2;
+  const step = metrics.cardH + metrics.vGap;
 
+  const bleed = px(60);
   return (
-    <ScrollView
-      ref={horizontalScrollRef}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      // El ScrollView horizontal recorta todo lo que sobresale de su caja (borde giratorio, brillo,
-      // flechas del modo mover). Se reserva un margen interno (SCROLL_BLEED) y se compensa con margen
-      // negativo para que los widgets no cambien de posición.
-      // Ancho: el panel padre tiene paddingLeft pero no paddingRight, y el margen izquierdo negativo corre la caja
-      // hacia la izquierda sin ensancharla. Resultado: el ScrollView terminaba ~(SCROLL_BLEED - 3)px antes del borde
-      // derecho de la pantalla y recortaba el último widget con una franja vacía. Se suma ese desplazamiento al ancho
-      // para que la caja llegue exactamente hasta el borde.
-      style={{
-        width: Platform.OS === 'web' ? (`calc(100% + ${SCROLL_BLEED - 3}px)` as any) : '100%',
-        marginTop: -SCROLL_BLEED,
-        marginBottom: -SCROLL_BLEED,
-        marginLeft: -(SCROLL_BLEED - 3),
-      }}
-      contentContainerStyle={{
-        flexDirection: 'column',
-        paddingTop: SCROLL_BLEED,
-        paddingBottom: SCROLL_BLEED,
-        paddingLeft: SCROLL_BLEED,
-        paddingRight: SCROLL_BLEED,
-      }}
-      scrollEnabled={true}
-    >
-      <View style={{ width: 'auto' }}>
+    <>
         <style>{`
         @keyframes wc-expand-in {
           from { opacity: 0; transform: translateY(8px) scale(0.98); }
           to   { opacity: 1; transform: translateY(0) scale(1); }
         }
-        @keyframes widget-shimmer {
-          0% {
-            transform: translate3d(-160%, 120%, 0) rotate(-45deg);
-            opacity: 0;
-          }
-          15% {
-            opacity: 1;
-          }
-          50% {
-            opacity: 1;
-          }
-          70% {
-            transform: translate3d(130%, -120%, 0) rotate(-45deg);
-            opacity: 0;
-          }
-          100% {
-            transform: translate3d(130%, -120%, 0) rotate(-45deg);
-            opacity: 0;
-          }
-        }
-
-        .widget-shimmer-line {
-          position: absolute;
-          top: 50%;
-          left: -60%;
-          width: 140%;
-          height: 420%;
-          background: linear-gradient(
-            to right,
-            transparent 0%,
-            rgba(255,255,255,0.01) 20%,
-            rgba(255,255,255,0.18) 50%,
-            rgba(255,255,255,0.01) 80%,
-            transparent 100%
-          );
-          animation: widget-shimmer 5s cubic-bezier(0.42, 0, 0.58, 1) infinite;
-          pointer-events: none;
-          z-index: 2;
-        }
       `}</style>
 
-        {/* === EA SPORTS WIDGET (BANNER) === */}
-        <View style={[{ width: '100%' }, editDimStyle(isEditingActive)]}>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={{ width: '100%' }}
-            onPress={() => {
-              setFocusArea('welcome_widgets');
-              setFocusIndex(10);
-            }}
-          >
-            <View style={[styles.welcomeWidgetCard2, (focusArea === 'welcome_widgets' && focusIndex === 10) && styles.welcomeWidgetCardFocused]}>
-              {/* DEGRADADO */}
-              {Platform.OS === 'web' && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: `
-                    linear-gradient(
-                      90deg,
-                      rgba(207, 241, 253, 0.14) 0%,
-                      rgba(207, 240, 255, 0.06) 35%,
-                      rgba(255,255,255,0.02) 50%,
-                      rgba(255,255,255,0.00) 65%,
-                      rgba(0, 0, 0, 0) 100%
-                    )
-                  `,
-                    pointerEvents: 'none',
-                    zIndex: 1,
-                    opacity: focusArea === 'welcome_widgets' ? 1 : 0,
-                    transition: 'opacity 450ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  }}
-                />
-              )}
-
-              {/* SHIMMER */}
-              {Platform.OS === 'web' && focusArea === 'welcome_widgets' && focusIndex === 10 && (
-                <div
-                  className="widget-shimmer-line"
-                  style={{
-                    animationDuration: '7s',
-                    opacity: 0.8,
-                  }}
-                />
-              )}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Image source={require('@/assets/images/psplus.png')} contentFit="contain" style={{ width: 13, height: 13 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.widgetTitle2} numberOfLines={1}>
-                    {t('widgets.discoverPsPlus')}
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </TouchableOpacity>
-
-          {/* Change background / Add App quick options
-        <View style={styles.quickOptionsContainer}>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => {
-              setFocusArea('welcome_widgets');
-              setHomeBgModalVisible(true);
-            }}
-          >
-            <Image source={require('@/assets/images/cambioFondo.png')} style={{ width: 37, height: 37, resizeMode: 'contain' }} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => {
-              setFocusArea('welcome_widgets');
-              setAddModalVisible(true);
-            }}
-          >
-            <Ionicons name="add" size={35} color="#FFF" />
-          </TouchableOpacity>
-        </View> */}
+      {!editing && !isMoveMode && notices.length > 0 && (
+        <View style={{ position: 'absolute', bottom: step * 3, left: inset, right: inset, zIndex: 3,
+          flexDirection: 'row', gap: px(24) }}>
+          {notices.map(({ slot, icon, label, open }) => {
+            const focused = focusArea === 'welcome_widgets' && focusIndex === slot;
+            const color = focused ? '#101216' : slot === -2 ? '#ffb86b' : '#f9da53';
+            return (
+              <TouchableOpacity key={slot} accessibilityRole="button" accessibilityLabel={label}
+                onPress={() => {
+                  setFocusArea('welcome_widgets');
+                  setFocusIndex(slot);
+                  open();
+                }}
+                style={{
+                  flexDirection: 'row', alignItems: 'center', flexShrink: 1,
+                  height: px(56), borderRadius: px(28), paddingHorizontal: px(18), gap: px(12),
+                  backgroundColor: focused ? '#eee' : 'var(--wps-accent-widgets, #0d1015)',
+                }}>
+                <Ionicons name={icon} size={px(26)} color={color} />
+                <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: 'SSTLight', fontSize: px(21), color }}>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-
-        {/* === WELCOME WIDGETS GRID (columnas apiladas, alineadas abajo) === */}
-        <View
-          style={[
-            styles.widgetGrid,
-            {
-              flexDirection: 'row',
-              alignItems: 'flex-end',
-              gap: metrics.colGap,
-              marginTop: growUpOffset,
-            },
-          ]}
-        >
-          {columns.map((col, k) => (
-            <View key={`col-${k}`} style={{ flexDirection: 'column', gap: metrics.vGap }}>
-              {col.map(({ id, slot }) => (
-                <View
-                  key={id}
-                  style={[
-                    { position: 'relative', overflow: 'visible' },
-                    editDimStyle(isEditingActive && id !== editingWidgetId),
-                  ]}
-                >
-                  {renderWidget(id, slot, Boolean(isMoveMode && movingWidgetId === id))}
+      )}
+      <ScrollView
+        ref={horizontalScrollRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ width: '100%', marginVertical: -bleed, height: heightForRows(gridRows) + 2 * bleed, flexGrow: 0, flexShrink: 0 }}
+        contentContainerStyle={{
+          paddingVertical: bleed,
+          paddingLeft: editing ? px(SCROLL_BLEED) : inset,
+          paddingRight: editing ? Math.max(px(SCROLL_BLEED), windowWidth * 0.632 - widgetWidth - px(SCROLL_BLEED)) : inset,
+        }}
+      >
+        <View style={[styles.widgetGrid, {
+          height: heightForRows(gridRows),
+          width: columns.length * (widgetWidth + columnGap) - columnGap,
+        }]}>
+          {columns.map((col, k) => (editing || isMoveMode) && [0, 1, 2].map(row => {
+            if (col.some(item => row >= item.slot % 3 && row < item.slot % 3 + item.rows)) return null;
+            const slot = k * 3 + row;
+            const fits = movingWidgetId && row + rowsFor(movingWidgetId) <= 3;
+            return (
+              <TouchableOpacity key={slot} disabled={!isMoveMode || !fits} onPress={() => onMoveTo(slot)}
+                style={{
+                  position: 'absolute', bottom: (2 - row) * step, left: k * (widgetWidth + columnGap),
+                  width: widgetWidth, height: metrics.cardH,
+                }} />
+            );
+          }))}
+          {columns.flat().map(({ id, slot, rows }) => (
+            <View key={id} pointerEvents={isMoveMode ? 'none' : 'auto'} style={[
+              {
+                position: 'absolute', bottom: (3 - slot % 3 - rows) * step,
+                left: Math.floor(slot / 3) * (widgetWidth + columnGap),
+                overflow: 'visible', zIndex: movingWidgetId === id || slot === focusIndex ? 2 : 1,
+              },
+              editDimStyle((editing && id !== editingWidgetId) || (isMoveMode && id !== movingWidgetId)),
+              isMoveMode && { transitionProperty: 'left, bottom, opacity', transitionDuration: '170ms' },
+            ]}>
+              {renderWidget(id, slot, Boolean(isMoveMode && movingWidgetId === id))}
+              {isMoveMode && movingWidgetId === id && <MoveModeArrows scale={previewScale} />}
+              {!editing && !isMoveMode && focusArea === 'welcome_widgets' && focusIndex === slot &&
+                (id === 'store' || id === 'news') && (id === 'store' ? storeOffers : realNews).length > 1 && (
+                <View style={{
+                  position: 'absolute', left: -px(6), right: -px(6), bottom: -px(52),
+                  height: px(44), paddingHorizontal: px(10), borderRadius: px(4),
+                  backgroundColor: 'rgba(0,0,0,.94)', flexDirection: 'row', alignItems: 'center',
+                }}>
+                  <Text numberOfLines={1} style={[styles.widgetTitle, { flex: 1 }]}>
+                    {id === 'news' ? t('widgets.news') : storeSource === 'steam' ? 'Steam Store' : t('widgets.store')}
+                  </Text>
+                  {([-1, 1] as const).map(delta => (
+                    <TouchableOpacity key={delta} onPress={() => cycleResult(id, delta)} style={{ padding: px(6) }}>
+                      <PSIcon char={delta < 0 ? PSIcons.l1 : PSIcons.r1} size={px(30)} color="#eee" />
+                    </TouchableOpacity>
+                  ))}
                 </View>
-              ))}
+              )}
             </View>
           ))}
         </View>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </>
   );
 });
 

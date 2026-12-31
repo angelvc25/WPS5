@@ -60,8 +60,7 @@ export const homeStyles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    left: 30,
-    gap: 35,
+    gap: 62,
   },
   tabTouchable: {
     position: 'relative',
@@ -69,7 +68,7 @@ export const homeStyles = StyleSheet.create({
   },
   navItem: {
     color: 'rgba(255,255,255,0.5)',
-    fontSize: 30,
+    fontSize: 36,
     fontFamily: 'SSTLight',
     fontWeight: '200',
     letterSpacing: 0.2,
@@ -92,7 +91,7 @@ export const homeStyles = StyleSheet.create({
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 40,
+    gap: 54,
   },
   headerIconBtn: {
     width: 36,
@@ -391,27 +390,6 @@ export const homeStyles = StyleSheet.create({
   settingsSecondaryBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', padding: 15, borderRadius: 15, gap: 12, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.1)' },
   settingsSecondaryBtnText: { color: '#FFF', fontSize: 14, fontWeight: '600' },
   defaultAvatarContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.05)' },
-
-  // === WIDGET MOVE MODE FOOTER ===
-  moveModeFooter: {
-    position: 'absolute' as const,
-    bottom: 30,
-    right: 48,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: 20,
-    zIndex: 99999,
-    backgroundColor: 'rgba(12, 12, 12, 1)',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 2,
-    boxShadow: '0px 4px 12px rgba(0, 0, 0, 0.5)',
-    elevation: 20,
-  },
-  moveHintItem: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 },
-  moveHintBadge: { width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center' as const, justifyContent: 'center' as const },
-  moveHintBadgeText: { color: '#FFF', fontSize: 12, fontWeight: '700' as const },
-  moveHintText: { color: 'rgba(255,255,255,0.85)', fontSize: 13, fontFamily: 'SSTMedium', fontWeight: '500' as const },
 
   // === USER MODAL ===
   userModalOverlay: { flex: 1, backgroundColor: 'rgba(10, 10, 15, 0.95)', justifyContent: 'center', alignItems: 'center' },
