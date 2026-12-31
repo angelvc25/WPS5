@@ -2704,9 +2704,9 @@ export default function ConsoleHome() {
         </View>
 
         {/* MINI TOOLBAR � visible when welcome widgets are focused (PS5 style) */}
-        <View style={[styles.miniHeaderToolbar, topBarMiniStyle]}>
+        <View style={[styles.miniHeaderToolbar, { top: 138 * homeScale, right: 222 * homeScale }, topBarMiniStyle]}>
           {focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar' ? (
-            <View style={styles.miniToolbarRow}>
+            <View style={[styles.miniToolbarRow, { transform: [{ scale: homeScale }] }]}>
               {[
                 { id: 'edit', icon: 'create-outline' as const, type: 'ion' as const },
                 { id: 'grid', icon: require('@/assets/images/gamesGrid2.png'), type: 'img' as const },

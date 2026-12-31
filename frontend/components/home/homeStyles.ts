@@ -46,8 +46,6 @@ export const homeStyles = StyleSheet.create({
   },
   miniHeaderToolbar: {
     position: 'absolute',
-    top: 16,
-    right: 50,
     zIndex: 10,
     flexDirection: 'row',
     alignItems: 'center',
@@ -55,7 +53,8 @@ export const homeStyles = StyleSheet.create({
   miniToolbarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 28,
+    gap: 52,
+    transformOrigin: 'right top',
   },
   headerLeft: {
     flexDirection: 'row',
