@@ -1,12 +1,11 @@
-import { OpenPanelIcon, useControlBar } from '@/components/ControlPanel';
-import React, { useEffect, useCallback, useState, useRef } from 'react';
+import { ActionPanel, OpenPanelIcon, useControlBar } from '@/components/ControlPanel';
+import React, { useEffect, useCallback, useState } from 'react';
 import {
     View,
     Text,
     StyleSheet,
     TouchableOpacity,
     Platform,
-    Pressable,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,8 +15,6 @@ import Animated, {
     useAnimatedStyle,
     withTiming,
     Easing,
-    FadeIn,
-    FadeOut,
 } from 'react-native-reanimated';
 import RadarFocusWrapper from '@/components/RadarFocusWrapper';
 import PSIcon from '@/components/PSIcon';
@@ -300,6 +297,7 @@ export default function OverlayScreen() {
         soundService.playActivation?.();
         setConfirmingClose(false);
         setFocusedPopupIndex(0);
+        setFocusedNavIndex(GAME_ICON_INDEX);
         setGameMenuOpen(prev => !prev);
     }, []);
 
@@ -310,6 +308,7 @@ export default function OverlayScreen() {
             if (activeGame) void (window as any).electronAPI?.resumeGame?.();
             else hideOverlay();
         } else if (action === 'pause') {
+            if (!activeGame) return;
             setConfirmingClose(false);
             setPauseFailed(false);
             void (window as any).electronAPI?.setOverlayPause?.(!activeGame?.pauseOnOverlay).then(refreshActiveGame);
@@ -319,6 +318,7 @@ export default function OverlayScreen() {
             void handleCloseGame();
         } else {
             soundService.playNavigation();
+            setFocusedPopupIndex(POPUP_ACTIONS.indexOf('close'));
             setConfirmingClose(true);
         }
     }, [isBusy, confirmingClose, activeGame, refreshActiveGame, hideOverlay, handleReturnHome, handleCloseGame]);
@@ -475,17 +475,32 @@ export default function OverlayScreen() {
                 <OverlayCards game={activeGame} focused={cardsFocused} onFocusChange={setCardsFocused} />
             )}
 
-            {/* Backdrop to close game-menu popup */}
-            {gameMenuOpen && (
-                <Pressable
-                    style={StyleSheet.absoluteFill}
-                    onPress={() => {
-                        soundService.playBack?.();
-                        setGameMenuOpen(false);
-                        setConfirmingClose(false);
-                    }}
-                />
-            )}
+            <ActionPanel open={gameMenuOpen} index={GAME_ICON_INDEX}
+                title={activeGame?.title ?? t('overlay.unknownGame')}
+                onClose={() => {
+                    soundService.playBack?.();
+                    setGameMenuOpen(false);
+                    setConfirmingClose(false);
+                }}
+                actions={POPUP_ACTIONS} focus={focusedPopupIndex} onSelect={handleMenuAction}
+                onFocus={index => {
+                    if (index !== focusedPopupIndex) setConfirmingClose(false);
+                    setFocusedPopupIndex(index);
+                }}
+                items={{
+                    resume: { icon: 'play', label: t('overlay.resume'), disabled: isBusy },
+                    home: { icon: 'home', label: t('overlay.backToHome'), disabled: isBusy },
+                    pause: {
+                        icon: activeGame?.pauseOnOverlay ? 'checkbox' : 'square-outline',
+                        label: t('overlay.pauseGame'), disabled: isBusy || !activeGame,
+                        description: t(pauseFailed ? 'overlay.pauseFailed' : 'overlay.offlineOnly'),
+                    },
+                    close: {
+                        icon: 'close-circle-outline', danger: true, disabled: isBusy || !activeGame,
+                        label: t(confirmingClose ? 'overlay.confirmClose' : 'overlay.close'),
+                    },
+                }}
+            />
 
             <MusicExpandedCard isOpen={isMusicOpen} onClose={handleCloseMusic} />
             <FriendsExpandedCard isOpen={isFriendsOpen} onClose={handleCloseFriends} />
@@ -502,57 +517,6 @@ export default function OverlayScreen() {
 
             {/* The nav bar — matches FloatingSystemNav exactly */}
             <Animated.View style={[styles.menuContainer, { bottom: bar.bottom }, menuStyle]}>
-                {/* ── Game actions popup: anchored inside menuContainer, above the icon ── */}
-                {gameMenuOpen && (
-                    <Animated.View
-                        entering={FadeIn.duration(180)}
-                        exiting={FadeOut.duration(140)}
-                        style={styles.gameMenuPopup}
-                    >
-                        <TouchableOpacity activeOpacity={0.75} disabled={isBusy}
-                            onPress={() => handleMenuAction('resume')}
-                            style={[styles.gameMenuRow, focusedPopupIndex === 0 && styles.gameMenuRowFocused]}>
-                            <View style={styles.gameMenuIconWrap}><Ionicons name="play" size={18} color="#FFF" /></View>
-                            <Text style={styles.gameMenuLabel}>{t('overlay.resume')}</Text>
-                        </TouchableOpacity>
-                        <View style={styles.gameMenuDivider} />
-
-                        <TouchableOpacity activeOpacity={0.75} disabled={isBusy}
-                            onPress={() => handleMenuAction('home')}
-                            style={[styles.gameMenuRow, focusedPopupIndex === 1 && styles.gameMenuRowFocused]}>
-                            <View style={styles.gameMenuIconWrap}><Ionicons name="home" size={18} color="#FFF" /></View>
-                            <Text style={styles.gameMenuLabel}>{t('overlay.backToHome')}</Text>
-                        </TouchableOpacity>
-                        <View style={styles.gameMenuDivider} />
-
-                        <TouchableOpacity activeOpacity={0.75} disabled={isBusy || !activeGame}
-                            onPress={() => handleMenuAction('pause')}
-                            style={[styles.gameMenuRow, focusedPopupIndex === 2 && styles.gameMenuRowFocused]}>
-                            <View style={styles.gameMenuIconWrap}><Ionicons name={activeGame?.pauseOnOverlay ? 'checkbox' : 'square-outline'} size={18} color="#FFF" /></View>
-                            <View>
-                                <Text style={styles.gameMenuLabel}>{t('overlay.pauseGame')}</Text>
-                                <Text style={{ color: '#ccc', fontSize: 12 }}>{t(pauseFailed ? 'overlay.pauseFailed' : 'overlay.offlineOnly')}</Text>
-                            </View>
-                        </TouchableOpacity>
-                        <View style={styles.gameMenuDivider} />
-
-                        {/* Close game */}
-                        <TouchableOpacity
-                            activeOpacity={0.75}
-                            disabled={isBusy}
-                            onPress={() => handleMenuAction('close')}
-                            style={[styles.gameMenuRow, focusedPopupIndex === 3 && styles.gameMenuRowFocused]}
-                        >
-                            <View style={[styles.gameMenuIconWrap, styles.gameMenuIconDanger]}>
-                                <Ionicons name="close-circle-outline" size={18} color="#FFF" />
-                            </View>
-                            <Text style={[styles.gameMenuLabel, styles.gameMenuLabelDanger]}>
-                                {confirmingClose ? t('overlay.confirmClose') : t('overlay.close')}
-                            </Text>
-                        </TouchableOpacity>
-                    </Animated.View>
-                )}
-
                 <BlurView intensity={0} tint="dark" style={[styles.pillContainer, bar.bar]}>
                     {/* Home button — index 0 */}
                     <TouchableOpacity
@@ -589,7 +553,7 @@ export default function OverlayScreen() {
                     >
                         <RadarFocusWrapper
                             id="overlay-game-icon"
-                            isFocused={gameMenuOpen || (!cardsFocused && focusedNavIndex === GAME_ICON_INDEX)}
+                            isFocused={!gameMenuOpen && !cardsFocused && focusedNavIndex === GAME_ICON_INDEX}
                             size={58}
                             innerSize={0}
                         >
@@ -612,7 +576,8 @@ export default function OverlayScreen() {
                                 )}
                             </View>
                         </RadarFocusWrapper>
-                        {!cardsFocused && focusedNavIndex === GAME_ICON_INDEX && <View style={styles.tooltip}>
+                        {gameMenuOpen && <View style={{ position: "absolute", bottom: -3, width: 5, height: 5, borderRadius: 3, backgroundColor: "#fff" }} />}
+                        {!gameMenuOpen && !cardsFocused && focusedNavIndex === GAME_ICON_INDEX && <View style={styles.tooltip}>
                             <Text style={styles.tooltipText} numberOfLines={1}>
                                 {activeGame?.title ?? t('overlay.unknownGame')}
                             </Text>
@@ -785,56 +750,5 @@ const styles = StyleSheet.create({
         color: 'rgba(255,255,255,0.6)',
         fontSize: 12,
         fontFamily: 'SSTMedium',
-    },
-    // ── Game actions popup: rendered inside menuContainer, floats ABOVE the nav ──
-    gameMenuPopup: {
-        position: 'absolute',
-        bottom: '100%',     // anchor to top of menuContainer (above the pill)
-        marginBottom: 10,
-        alignSelf: 'center',
-        backgroundColor: 'rgba(18, 18, 28, 0.95)',
-        borderRadius: 14,
-        paddingVertical: 6,
-        paddingHorizontal: 4,
-        minWidth: 220,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.12)',
-        boxShadow: '0px 8px 22px rgba(0, 0, 0, 0.55)',
-        zIndex: 50,
-    } as any,
-    gameMenuRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 16,
-        paddingVertical: 13,
-        borderRadius: 10,
-    },
-    gameMenuRowFocused: {
-        backgroundColor: 'rgba(255,255,255,0.1)',
-    },
-    gameMenuIconWrap: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        backgroundColor: 'rgba(255,255,255,0.12)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    gameMenuIconDanger: {
-        backgroundColor: 'rgba(255,59,48,0.25)',
-    },
-    gameMenuLabel: {
-        color: '#FFF',
-        fontSize: 15,
-        fontFamily: 'SSTMedium',
-    },
-    gameMenuLabelDanger: {
-        color: '#FF6B6B',
-    },
-    gameMenuDivider: {
-        height: 1,
-        backgroundColor: 'rgba(255,255,255,0.08)',
-        marginHorizontal: 12,
     },
 });

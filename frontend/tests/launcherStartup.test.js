@@ -536,7 +536,7 @@ test('Control center panels stay centered over their slots at different resoluti
   for (const [w, h] of [[1280, 720], [1920, 1080], [3440, 1440], [3840, 2160]]) {
     const m = controlMetrics(w, h);
     const step = (m.button.width + 2 * m.button.marginHorizontal) * m.bar.transform[0].scale;
-    for (const [index, width] of [[2, 700], [3, 700], [4, 580], [5, 700], [6, 700], [8, 576]]) {
+    for (const [index, width] of [[1, 700], [2, 700], [3, 700], [4, 580], [5, 700], [6, 700], [8, 576], [10, 700]]) {
       const panel = m.panel(index, width);
       const center = panel.left + width / 2;
       assert.ok(Math.abs(center - (w / 2 + (index - 5) * step)) < .01);
@@ -600,6 +600,74 @@ test('Music scales its original 580 by 660 layout as a unit', () => {
   }
 });
 
+test('Power and overlay actions use the shared panel and closing a game requires confirmation', async t => {
+  const native = { ...require('react-native-web'), useWindowDimensions: () => ({ width: 1920, height: 1080 }) };
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<main></main>');
+  global.window = dom.window;
+  global.document = window.document;
+  document.hasFocus = () => true;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = require('react-dom/client').createRoot(document.querySelector('main'));
+  t.after(async () => {
+    await React.act(() => root.unmount());
+    dom.window.close();
+    delete global.window;
+    delete global.document;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+  const calls = [];
+  window.electronAPI = {
+    getActiveGameInfo: async () => ({ id: 'test', title: 'Sample' }),
+    closeCurrentGame: async id => { calls.push(id); return { success: false }; },
+  };
+  const empty = () => null;
+  const mocks = {
+    'react-native': native, '@expo/vector-icons': { Ionicons: empty },
+    'react-native-reanimated': { View: native.View, useSharedValue: value => ({ value }),
+      useAnimatedStyle: fn => fn(), withTiming: value => value, Easing: { out: empty } },
+    'expo-blur': { BlurView: native.View },
+    '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
+    '@/services/soundService': { soundService: { playNavigation: empty } },
+    '@/hooks/useConsoleNotifications': { useConsoleNotifications: empty },
+    '@/hooks/useGamepadInput': { useGamepadInput: empty },
+    '@/constants/psIcons': { PSIcons: {} }, '@/components/AccessoryStatus': { AccessoryStatus: empty },
+  };
+  for (const name of ['MusicExpandedCard', 'FriendsExpandedCard', 'DownloadsExpandedCard', 'SoundExpandedCard',
+    'NotificationsExpandedCard', 'OverlayCards', 'ConsoleNotificationsHost', 'PSIcon', 'RadarFocusWrapper']) {
+    mocks['@/components/' + name] = empty;
+  }
+  mocks['./FocusMotion'] = load('../components/FocusMotion.tsx', mocks);
+  mocks['./ControlPanel'] = mocks['@/components/ControlPanel'] = load('../components/ControlPanel.tsx', mocks);
+  const press = key => React.act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key })); });
+  const dialog = () => document.querySelector('[role=dialog]');
+  const Power = load('../components/PowerExpandedCard.tsx', mocks).default;
+  await React.act(() => root.render(React.createElement(Power, {
+    index: 10, isOpen: true, onClose: empty, onSelectAction: id => calls.push(id),
+  })));
+  assert.equal(dialog().style.left, '1050px');
+  assert.match(dialog().firstChild.style.animation, /controlRise 300ms/);
+  await press('ArrowDown');
+  await press('ArrowDown');
+  await press('Enter');
+  assert.deepEqual(calls, ['close']);
+  const Overlay = load('../app/overlay.tsx', mocks).default;
+  await React.act(async () => root.render(React.createElement(Overlay)));
+  await press('Enter');
+  assert.equal(dialog().style.left, '258px');
+  assert.match(dialog().textContent, /Sample.*overlay.resume.*overlay.close/);
+  for (let i = 0; i < 3; i++) await press('ArrowDown');
+  await press('Enter');
+  assert.match(dialog().textContent, /overlay.confirmClose/);
+  await press('ArrowUp');
+  assert.doesNotMatch(dialog().textContent, /overlay.confirmClose/);
+  await press('ArrowDown');
+  await press('Enter');
+  assert.deepEqual(calls, ['close']);
+  await press('Enter');
+  assert.deepEqual(calls, ['close', 'test']);
+});
+
 test('Accessories reads the controller battery and returns from the guide before closing', async t => {
   const { JSDOM } = require('jsdom');
   const dom = new JSDOM('<main></main>');
@@ -625,7 +693,7 @@ test('Accessories reads the controller battery and returns from the guide before
     '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
   }, { navigator: { getGamepads: () => [] } });
   let closed = false;
-  await React.act(() => root.render(React.createElement(AccessoryStatus, { open: true, onClose: () => { closed = true; } })));
+  await React.act(async () => root.render(React.createElement(AccessoryStatus, { open: true, onClose: () => { closed = true; } })));
   const press = key => React.act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key })); });
   assert.match(document.body.textContent, /DualSense63%/);
   await press('ArrowDown');

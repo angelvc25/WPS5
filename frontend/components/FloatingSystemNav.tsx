@@ -1,5 +1,5 @@
 import { OpenPanelIcon, useControlBar } from './ControlPanel';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, Pressable } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
@@ -103,9 +103,6 @@ export default function FloatingSystemNav({
   const bar = useControlBar();
   const [isRendered, setIsRendered] = useState(isFocused);
 
-  const powerBtnRef = useRef<any>(null);
-  const [powerAnchor, setPowerAnchor] = useState({ top: 0, left: 0 });
-
   // Game Base – Friends expanded card (controlado por padre si se provee, sino local)
   const [internalFriendsOpen, setInternalFriendsOpen] = useState(false);
   const isFriendsOpen = controlledFriendsOpen !== undefined ? controlledFriendsOpen : internalFriendsOpen;
@@ -173,31 +170,9 @@ export default function FloatingSystemNav({
     }
   }, [isFocused]);
 
-  useEffect(() => {
-    if (isPowerOpen) {
-      powerBtnRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
-        setPowerAnchor({ top: y, left: x + width / 2 });
-      });
-    }
-  }, [isPowerOpen]);
-
   const handlePressItem = (index: number) => {
-    if ([2, 3, 4, 5, 6, 8].includes(index)) {
+    if ([2, 3, 4, 5, 6, 8, 10].includes(index)) {
       onPressItem(index);
-      return;
-    }
-    if (index === 10) {
-      if (isNotificationsOpen) setIsNotificationsOpen(false);
-      if (isFriendsOpen) setIsFriendsOpen(false);
-      if (isMusicOpen) setIsMusicOpen(false);
-      if (isDownloadsOpen) setIsDownloadsOpen(false);
-      if (isSoundOpen) setIsSoundOpen(false);
-      if (!isPowerOpen) {
-        setIsPowerOpen(true);
-        soundService.playActivation?.();
-      } else {
-        soundService.playNavigation();
-      }
       return;
     }
     if (isFriendsOpen) setIsFriendsOpen(false);
@@ -309,8 +284,7 @@ export default function FloatingSystemNav({
           if (onSelectPowerAction) onSelectPowerAction(action);
           else onPressItem(10);
         }}
-        anchorLeft={powerAnchor.left}
-        anchorTop={powerAnchor.top}
+        index={10}
       />
 
       <Animated.View style={[styles.menuContainer, { bottom: bar.bottom }, menuStyle, { zIndex: 2 }]}>
@@ -337,20 +311,18 @@ export default function FloatingSystemNav({
             const isDownloadsActive = isDownloadsOpen && index === 5;
             const isSoundActive = isSoundOpen && index === 6;
             const isPowerActive = isPowerOpen && index === 10;
-            const panelOpen = isSoundActive || isNotificationsActive || isFriendsActive || isDownloadsActive || isMusicActive || (index === 8 && accessoriesOpen);
-            const showActiveRing = isActive || isPowerActive;
+            const panelOpen = isPowerActive || isSoundActive || isNotificationsActive || isFriendsActive || isDownloadsActive || isMusicActive || (index === 8 && accessoriesOpen);
             return (
               <TouchableOpacity
                 key={index}
-                ref={index === 10 ? powerBtnRef : undefined}
                 activeOpacity={0.7}
                 onPress={() => handlePressItem(index)}
                 style={[styles.iconButton, bar.button]}
               >
                 {panelOpen ? (
                   <OpenPanelIcon icon={item.icon} />
-                ) : showActiveRing ? (
-                  <RadarFocusWrapper id={`sys-nav-${index}`} isFocused={showActiveRing} size={58} innerSize={0}>
+                ) : isActive ? (
+                  <RadarFocusWrapper id={`sys-nav-${index}`} isFocused={isActive} size={58} innerSize={0}>
                     <Ionicons
                       name={item.icon}
                       size={24}

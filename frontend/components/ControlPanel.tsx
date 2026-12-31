@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Sweep, type Direction } from './FocusMotion';
-import { useWindowDimensions } from 'react-native';
+import { Sweep, type Direction, useTravel } from './FocusMotion';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 // Both bars have eleven slots, with Downloads in the middle.
@@ -57,8 +57,43 @@ export function PanelFocus({ direction }: { direction: Direction }) {
   </div>;
 }
 
+export type PanelAction = {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  description?: string;
+  danger?: boolean;
+  disabled?: boolean;
+};
+
+export function ActionPanel<T extends string>({ open, onClose, index, title, actions, items, focus, onFocus, onSelect }: {
+  open: boolean; onClose: () => void; index: 1 | 5 | 10; title: string;
+  actions: readonly T[]; items: Record<T, PanelAction>; focus: number;
+  onFocus: (index: number) => void; onSelect: (action: T) => void;
+}) {
+  const direction = useTravel(focus);
+  return <ControlPanel open={open} index={index} onClose={onClose}>
+    <View style={panelHeader}><Text numberOfLines={1} style={panelTitle}>{title}</Text></View>
+    {actions.map((id, i) => {
+      const item = items[id];
+      const active = focus === i;
+      const color = item.danger ? '#ff938b' : '#f4f5f6';
+      return <Pressable key={id} accessibilityRole="button" accessibilityState={{ disabled: !!item.disabled }}
+        disabled={item.disabled} onHoverIn={() => onFocus(i)} onPress={() => onSelect(id)}
+        style={{ ...panelRow, minHeight: item.description ? 102 : 82, gap: 18,
+          opacity: item.disabled ? .5 : 1, backgroundColor: active ? '#ffffff0b' : 'transparent' }}>
+        {active && <PanelFocus direction={direction} />}
+        <Ionicons name={item.icon} size={28} color={color} />
+        <View style={{ flex: 1, gap: 5 }}>
+          <Text style={{ color, fontFamily: 'SSTLight', fontSize: 25 }}>{item.label}</Text>
+          {item.description && <Text style={{ color: '#bec1c7', fontFamily: 'SSTLight', fontSize: 18 }}>{item.description}</Text>}
+        </View>
+      </Pressable>;
+    })}
+  </ControlPanel>;
+}
+
 export function ControlPanel({ open, onClose, index, children }: {
-  open: boolean; onClose: () => void; index: 2 | 3 | 5 | 6 | 8; children: React.ReactNode;
+  open: boolean; onClose: () => void; index: 1 | 2 | 3 | 5 | 6 | 8 | 10; children: React.ReactNode;
 }) {
   const metrics = useControlBar();
   const [visible, setVisible] = useState(open);
