@@ -1494,7 +1494,7 @@ function AppSourceBadge({ appName, counterStyle }: { appName: string; counterSty
   );
 }
 
-function NowPlayingCardBody({
+export function NowPlayingCardBody({
   session,
   isExpanded,
   isActive,
@@ -1559,7 +1559,7 @@ function NowPlayingCardBody({
 
       <View style={styles.mediaExpandedArtWrap}>
         {session.thumbnail ? (
-          <Image source={{ uri: session.thumbnail }} style={styles.mediaExpandedArt} contentFit="cover" />
+          <Image source={{ uri: session.thumbnail }} style={styles.mediaExpandedArt} contentFit="contain" />
         ) : (
           <View style={[styles.mediaExpandedArt, styles.mediaArtFallback]}>
             <Ionicons name="musical-notes" size={64} color="rgba(255,255,255,0.25)" />
@@ -2331,6 +2331,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   mediaExpandedArtWrap: {
+    flexShrink: 1,
+    minHeight: 0,
     alignSelf: 'center',
     width: '72%',
     aspectRatio: 1,

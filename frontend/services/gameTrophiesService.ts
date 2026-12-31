@@ -56,6 +56,7 @@ export interface TrophyGameRef {
 }
 
 export interface TrophyContext {
+  refreshSteam?: boolean;
   /** SteamID64 del usuario (si hay cuenta de Steam configurada). */
   steamId?: string | null;
   /** API key de Steam. */
@@ -207,11 +208,7 @@ export async function fetchGameTrophies(
 
   // ── Steam legítimo (cuenta configurada) ─────────────────────────────────
   if (ctx.steamId && appId) {
-    const cached = getCachedSteamGameAchievements(ctx.steamId, Number(appId), lang);
-    if (cached !== undefined) {
-      return { summary: cached, source: cached ? 'steam' : null };
-    }
-    const summary = await fetchSteamGameAchievements(apiKey, ctx.steamId, Number(appId), false, lang);
+    const summary = await fetchSteamGameAchievements(apiKey, ctx.steamId, Number(appId), ctx.refreshSteam, lang);
     // Sin datos no se cae a AchievementWatcher: mostraría datos incorrectos
     // para juegos oficiales de Steam (perfil privado, sin estadísticas...).
     return { summary, source: summary ? 'steam' : null };

@@ -572,6 +572,9 @@ function broadcastMediaSessions() {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('media-sessions-changed', sessions);
       }
+      if (isOverlayVisible()) {
+        overlayWindow.webContents.send('media-sessions-changed', sessions);
+      }
     })
     .catch((err) => {
       console.warn('[MediaSessions] broadcast:', err.message);

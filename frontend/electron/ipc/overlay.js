@@ -38,6 +38,8 @@ function registerOverlayIpc(ctx) {
       image: info.image,
       installDir: info.installDir,
       source: info.source,
+      ...info.trophyGame,
+      ...(info.source === 'steam' && info.appId ? { path: `steam://rungameid/${info.appId}` } : {}),
       pauseOnOverlay: !!info.pauseOnOverlay,
     };
   });

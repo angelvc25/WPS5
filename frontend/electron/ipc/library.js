@@ -718,6 +718,13 @@ function registerLibraryIpc(ctx) {
         appId: null,
         source: 'native',
         nativePid: child.pid,
+        trophyGame: {
+          path: appRecord?.path || targetExe,
+          platform: appRecord?.platform || 'PC',
+          launchArgs: appRecord?.launchArgs,
+          retroSystem: appRecord?.retroSystem,
+          raGameId: appRecord?.raGameId,
+        },
       };
       enableOverlayHotkey();
       startGamepadOverlayListener();

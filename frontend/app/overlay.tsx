@@ -33,8 +33,10 @@ import DownloadsExpandedCard from '@/components/DownloadsExpandedCard';
 import ConsoleNotificationsHost from '@/components/ConsoleNotificationsHost';
 import { useConsoleNotifications } from '@/hooks/useConsoleNotifications';
 
-interface ActiveGameInfo {
-    id: string;
+import OverlayCards from '@/components/OverlayCards';
+import type { TrophyGameRef } from '@/services/gameTrophiesService';
+
+interface ActiveGameInfo extends TrophyGameRef {
     title: string;
     image?: string | null;
     installDir?: string | null;
@@ -73,6 +75,8 @@ export default function OverlayScreen() {
     const [gameMenuOpen, setGameMenuOpen] = useState(false);
     const [confirmingClose, setConfirmingClose] = useState(false);
     const [focusedNavIndex, setFocusedNavIndex] = useState(GAME_ICON_INDEX);
+    const [windowVisible, setWindowVisible] = useState(true);
+    const [cardsFocused, setCardsFocused] = useState(false);
     const [focusedPopupIndex, setFocusedPopupIndex] = useState(0);
     const [isMusicOpen, setIsMusicOpen] = useState(false);
     const [isFriendsOpen, setIsFriendsOpen] = useState(false);
@@ -106,8 +110,10 @@ export default function OverlayScreen() {
         if (Platform.OS !== 'web' || !(window as any).electronAPI?.getActiveGameInfo) return;
         try {
             const info = await (window as any).electronAPI.getActiveGameInfo();
+            if (!info) setCardsFocused(false);
             setActiveGame(info || null);
         } catch {
+            setCardsFocused(false);
             setActiveGame(null);
         }
     }, []);
@@ -125,6 +131,12 @@ export default function OverlayScreen() {
         setIsSoundOpen(false);
         refreshActiveGame();
 
+        // Unmount cards while hidden so playback and captures refresh on the next show.
+        const onVisibilityChange = () => {
+            setWindowVisible(!document.hidden);
+            if (document.hidden) setCardsFocused(false);
+        };
+        if (Platform.OS === 'web') document.addEventListener('visibilitychange', onVisibilityChange);
         const offFailure = Platform.OS === 'web' && (window as any).electronAPI?.onOverlayPauseFailed?.(() => {
             setPauseFailed(true);
             refreshActiveGame();
@@ -132,6 +144,7 @@ export default function OverlayScreen() {
         let unsubscribe: (() => void) | undefined;
         if (Platform.OS === 'web' && (window as any).electronAPI?.onOverlayShown) {
             unsubscribe = (window as any).electronAPI.onOverlayShown(() => {
+                setCardsFocused(false);
                 setPauseFailed(false);
                 opacity.value = 0;
                 translateY.value = 50;
@@ -148,7 +161,11 @@ export default function OverlayScreen() {
                 refreshActiveGame();
             });
         }
-        return () => { unsubscribe?.(); if (offFailure) offFailure(); };
+        return () => {
+            if (Platform.OS === 'web') document.removeEventListener('visibilitychange', onVisibilityChange);
+            unsubscribe?.();
+            if (offFailure) offFailure();
+        };
     }, [refreshActiveGame]);
 
     const menuStyle = useAnimatedStyle(() => ({
@@ -346,6 +363,13 @@ export default function OverlayScreen() {
                 }
             }
 
+            if (cardsFocused) return;
+            if (!gameMenuOpen && activeGame && e.key === 'ArrowUp') {
+                soundService.playNavigation();
+                setCardsFocused(true);
+                return;
+            }
+
             // Escape / Circle — close popup or hide overlay
             if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
                 if (gameMenuOpen) {
@@ -408,6 +432,8 @@ export default function OverlayScreen() {
         return () => window.removeEventListener('keydown', handleKeyDown, true);
     }, [
         gameMenuOpen,
+        cardsFocused,
+        activeGame,
         hideOverlay,
         focusedNavIndex,
         focusedPopupIndex,
@@ -453,6 +479,11 @@ export default function OverlayScreen() {
                 />
             )}
 
+            {Platform.OS === 'web' && windowVisible && activeGame && !gameMenuOpen && !isMusicOpen && !isFriendsOpen
+                && !isNotificationsOpen && !isSoundOpen && !isDownloadsOpen && (
+                <OverlayCards game={activeGame} focused={cardsFocused} onFocusChange={setCardsFocused} />
+            )}
+
             {/* Backdrop to close game-menu popup */}
             {gameMenuOpen && (
                 <Pressable
@@ -473,7 +504,7 @@ export default function OverlayScreen() {
                 anchorLeft={notificationsAnchor.left}
                 anchorTop={notificationsAnchor.top}
             />
-            {focusedNavIndex === 8 && !gameMenuOpen && <AccessoryStatus />}
+            {!cardsFocused && focusedNavIndex === 8 && !gameMenuOpen && <AccessoryStatus />}
             <SoundExpandedCard isOpen={isSoundOpen} onClose={() => setIsSoundOpen(false)} />
             <DownloadsExpandedCard isOpen={isDownloadsOpen} onClose={handleCloseDownloads} />
 
@@ -540,7 +571,7 @@ export default function OverlayScreen() {
                         style={styles.iconButton}
                         onPress={() => void handleReturnHome()}
                     >
-                        {focusedNavIndex === 0 ? (
+                        {!cardsFocused && focusedNavIndex === 0 ? (
                             <RadarFocusWrapper id="overlay-home" isFocused size={58} innerSize={0}>
                                 <Ionicons
                                     name="home"
@@ -554,7 +585,7 @@ export default function OverlayScreen() {
                                 <Ionicons name="home" size={24} color="rgba(255,255,255,1)" />
                             </View>
                         )}
-                        {focusedNavIndex === 0 && (
+                        {!cardsFocused && focusedNavIndex === 0 && (
                             <View style={styles.tooltip}>
                                 <Text style={styles.tooltipText}>{t('overlay.backToHome')}</Text>
                             </View>
@@ -565,17 +596,17 @@ export default function OverlayScreen() {
                     <TouchableOpacity
                         activeOpacity={0.7}
                         style={styles.iconButton}
-                        onPress={handleGameIconPress}
+                        onPress={() => { setCardsFocused(false); handleGameIconPress(); }}
                     >
                         <RadarFocusWrapper
                             id="overlay-game-icon"
-                            isFocused={gameMenuOpen || focusedNavIndex === GAME_ICON_INDEX}
+                            isFocused={gameMenuOpen || (!cardsFocused && focusedNavIndex === GAME_ICON_INDEX)}
                             size={58}
                             innerSize={0}
                         >
                             <View style={[
                                 styles.gameIconCircle,
-                                (gameMenuOpen || focusedNavIndex === GAME_ICON_INDEX) && styles.gameIconCircleFocused,
+                                (gameMenuOpen || (!cardsFocused && focusedNavIndex === GAME_ICON_INDEX)) && styles.gameIconCircleFocused,
                             ]}>
                                 {activeGame?.image ? (
                                     <Image
@@ -587,17 +618,16 @@ export default function OverlayScreen() {
                                     <Ionicons
                                         name="game-controller"
                                         size={20}
-                                        color={(gameMenuOpen || focusedNavIndex === GAME_ICON_INDEX) ? '#000' : 'rgba(255,255,255,0.9)'}
+                                        color={(gameMenuOpen || (!cardsFocused && focusedNavIndex === GAME_ICON_INDEX)) ? '#000' : 'rgba(255,255,255,0.9)'}
                                     />
                                 )}
                             </View>
                         </RadarFocusWrapper>
-                        {/* Game title tooltip — always shown so popup renders above it */}
-                        <View style={styles.tooltip}>
+                        {!cardsFocused && focusedNavIndex === GAME_ICON_INDEX && <View style={styles.tooltip}>
                             <Text style={styles.tooltipText} numberOfLines={1}>
                                 {activeGame?.title ?? t('overlay.unknownGame')}
                             </Text>
-                        </View>
+                        </View>}
                     </TouchableOpacity>
 
                     {/* Remaining nav items — notificaciones(2), amigos(3), música(4) y
@@ -605,7 +635,7 @@ export default function OverlayScreen() {
                         solo visuales en el overlay, respondiendo al anillo de foco */}
                     {NAV_ICON_ITEMS.slice(1).map((item, i) => {
                         const navIdx = i + 2; // home=0, game=1, rest start at 2
-                        const isFocused = focusedNavIndex === navIdx;
+                        const isFocused = !cardsFocused && focusedNavIndex === navIdx;
                         // Muestra el anillo de foco también si la card correspondiente está abierta
                         const isActive = isFocused
                             || (navIdx === 2 && isNotificationsOpen)
@@ -620,6 +650,7 @@ export default function OverlayScreen() {
                                 activeOpacity={0.7}
                                 style={styles.iconButton}
                                 onPress={() => {
+                                    setCardsFocused(false);
                                     setFocusedNavIndex(navIdx);
                                     if ([2, 3, 4, 5, 6].includes(navIdx)) {
                                         handleNavIconActivate(navIdx);
@@ -648,6 +679,7 @@ export default function OverlayScreen() {
                 {/* PS hints */}
                 <View style={styles.hintsRow}>
                     <View style={styles.hintItem}>
+                        {activeGame && <PSIcon char={cardsFocused ? PSIcons.dpadDown : PSIcons.dpadUp} size={14} color="rgba(255,255,255,0.7)" />}
                         <PSIcon char={PSIcons.dpadLeft} size={14} color="rgba(255,255,255,0.7)" />
                         <PSIcon char={PSIcons.dpadRight} size={14} color="rgba(255,255,255,0.7)" />
                         <Text style={styles.hintText}>{t('common.navigate')}</Text>
@@ -658,7 +690,7 @@ export default function OverlayScreen() {
                     </View>
                     <View style={styles.hintItem}>
                         <PSIcon char={PSIcons.circle} size={14} color="rgba(255,255,255,0.7)" />
-                        <Text style={styles.hintText}>{t('overlay.resume')}</Text>
+                        <Text style={styles.hintText}>{t(cardsFocused ? 'common.back' : 'overlay.resume')}</Text>
                     </View>
                 </View>
             </Animated.View>
