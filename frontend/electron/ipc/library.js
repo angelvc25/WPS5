@@ -396,7 +396,7 @@ function registerLibraryIpc(ctx) {
   });
 
   // ── Lanzamiento de juegos y aplicaciones ──────────────────────────────
-  ipcMain.handle('launch-app', async (_event, id, executablePath, extraLaunchArgs) => {
+  ipcMain.handle('launch-app', async (_event, id, executablePath, extraLaunchArgs, artwork) => {
     if (!executablePath) return { success: false, error: 'missing-executable-path' };
     // Las instalaciones se abren mediante open-external-url y nunca registran lastPlayed.
     if (/^steam:\/\/install\//i.test(executablePath) ||
@@ -429,6 +429,10 @@ function registerLibraryIpc(ctx) {
       }
     }
 
+    const gameTitle = appRecord?.title || (typeof artwork?.title === 'string' ? artwork.title : undefined);
+    const cover = resolveAppRecordThumbnail({ image: artwork?.cover }) || resolveAppRecordThumbnail(appRecord);
+    const backdrop = resolveAppRecordThumbnail({ image: artwork?.backdrop }) ||
+      resolveAppRecordThumbnail({ image: appRecord?.backgroundImage, imageBase64: appRecord?.backgroundImageBase64 });
     const lowerPath = executablePath.toLowerCase();
 
     // Steam
@@ -442,8 +446,9 @@ function registerLibraryIpc(ctx) {
         return { success: true, suspended: false };
       }
       startSteamGameWatch(id, appId, installDir, 'Steam', {
-        title: appRecord?.title,
-        image: resolveAppRecordThumbnail(appRecord),
+        title: gameTitle,
+        image: cover,
+        backdrop,
       });
       return { success: true, suspended: true };
     }
@@ -480,8 +485,9 @@ function registerLibraryIpc(ctx) {
         state.epicFallbackTimers.delete(id);
       }
       startSteamGameWatch(id, epicAppName, installDir, 'Epic', {
-        title: appRecord?.title,
-        image: resolveAppRecordThumbnail(appRecord),
+        title: gameTitle,
+        image: cover,
+        backdrop,
       });
       return { success: true, suspended: true };
     }
@@ -509,8 +515,9 @@ function registerLibraryIpc(ctx) {
         (g.aumid && g.aumid.toLowerCase() === aumid.toLowerCase()) || g.id === id
       );
       startSteamGameWatch(id, aumid, watchDir, 'Xbox', {
-        title: appRecord?.title,
-        image: resolveAppRecordThumbnail(appRecord),
+        title: gameTitle,
+        image: cover,
+        backdrop,
       }, {
         packageFamilyName,
         packageName: shellCacheEntry?.storePackageName || shellCacheEntry?.packageName || shellCfg.identityName || null,
@@ -569,8 +576,9 @@ function registerLibraryIpc(ctx) {
 
       if (installDir) {
         startSteamGameWatch(id, path.basename(installDir), installDir, 'Xbox', {
-          title: appRecord?.title,
-          image: resolveAppRecordThumbnail(appRecord),
+          title: gameTitle,
+          image: cover,
+          backdrop,
         }, {
           packageFamilyName,
           packageName: xboxPackageName,
@@ -661,7 +669,7 @@ function registerLibraryIpc(ctx) {
 
       const nativeSession = gameSessionManager.startSession({
         id,
-        title: appRecord?.title || path.basename(targetExe),
+        title: gameTitle || path.basename(targetExe),
         image: resolveAppRecordThumbnail(appRecord),
         installDir: gameCwd,
         source: 'native',
@@ -712,8 +720,9 @@ function registerLibraryIpc(ctx) {
 
       state.activeGameInfo = {
         id,
-        title: appRecord?.title || path.basename(targetExe),
-        image: resolveAppRecordThumbnail(appRecord),
+        title: gameTitle || path.basename(targetExe),
+        image: cover,
+        backdrop,
         installDir: gameCwd,
         appId: null,
         source: 'native',
@@ -736,7 +745,7 @@ function registerLibraryIpc(ctx) {
         try {
           const gameMeta = {
             id,
-            title: appRecord?.title || path.basename(targetExe),
+            title: gameTitle || path.basename(targetExe),
             image: resolveAppRecordThumbnail(appRecord),
           };
           const platform = String(appRecord?.platform || '').toLowerCase();

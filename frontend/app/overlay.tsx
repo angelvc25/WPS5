@@ -7,15 +7,8 @@ import {
     TouchableOpacity,
     Platform,
 } from 'react-native';
-import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import Animated, {
-    useSharedValue,
-    useAnimatedStyle,
-    withTiming,
-    Easing,
-} from 'react-native-reanimated';
 import RadarFocusWrapper from '@/components/RadarFocusWrapper';
 import PSIcon from '@/components/PSIcon';
 import { PSIcons } from '@/constants/psIcons';
@@ -37,6 +30,8 @@ import type { TrophyGameRef } from '@/services/gameTrophiesService';
 interface ActiveGameInfo extends TrophyGameRef {
     title: string;
     image?: string | null;
+    backdrop?: string | null;
+    steamCover?: string | null;
     installDir?: string | null;
     pauseOnOverlay?: boolean;
     source?: 'steam' | 'epic' | 'native';
@@ -73,7 +68,9 @@ export default function OverlayScreen() {
     const [gameMenuOpen, setGameMenuOpen] = useState(false);
     const [confirmingClose, setConfirmingClose] = useState(false);
     const [focusedNavIndex, setFocusedNavIndex] = useState(GAME_ICON_INDEX);
-    const [windowVisible, setWindowVisible] = useState(true);
+    const [windowVisible, setWindowVisible] = useState(false);
+    const [minimized, setMinimized] = useState(false);
+    const root = React.useRef<HTMLDivElement>(null);
     const [cardsFocused, setCardsFocused] = useState(false);
     const [focusedPopupIndex, setFocusedPopupIndex] = useState(0);
     const [isMusicOpen, setIsMusicOpen] = useState(false);
@@ -97,16 +94,12 @@ export default function OverlayScreen() {
         onConnected: () => { },
     });
 
-    // ── Animation ──────────────────────────────────────────────────────────
-    const opacity = useSharedValue(0);
-    const translateY = useSharedValue(50);
-
     const refreshActiveGame = useCallback(async () => {
         if (Platform.OS !== 'web' || !(window as any).electronAPI?.getActiveGameInfo) return;
         try {
             const info = await (window as any).electronAPI.getActiveGameInfo();
             if (!info) setCardsFocused(false);
-            setActiveGame(info || null);
+            setActiveGame(info ? { ...info, image: info.image || info.steamCover || info.backdrop } : null);
         } catch {
             setCardsFocused(false);
             setActiveGame(null);
@@ -114,61 +107,66 @@ export default function OverlayScreen() {
     }, []);
 
     useEffect(() => {
-        opacity.value = withTiming(1, { duration: 250, easing: Easing.out(Easing.ease) });
-        translateY.value = withTiming(0, { duration: 250, easing: Easing.out(Easing.ease) });
-        setGameMenuOpen(false);
-        setConfirmingClose(false);
-        setFocusedNavIndex(GAME_ICON_INDEX);
-        setIsMusicOpen(false);
-        setIsFriendsOpen(false);
-        setIsNotificationsOpen(false);
-        setIsDownloadsOpen(false);
-        setIsSoundOpen(false);
-        setAccessoriesOpen(false);
-        refreshActiveGame();
-
-        // Unmount cards while hidden so playback and captures refresh on the next show.
-        const onVisibilityChange = () => {
-            setWindowVisible(!document.hidden);
-            if (document.hidden) setCardsFocused(false);
+        const api = (window as any).electronAPI;
+        const layer = root.current!;
+        let animation: Animation | undefined;
+        let disposed = false;
+        let prepared = false;
+        const show = () => {
+            setWindowVisible(true);
+            setMinimized(false);
+            setCardsFocused(false);
+            setPauseFailed(false);
+            setGameMenuOpen(false);
+            setConfirmingClose(false);
+            setFocusedNavIndex(GAME_ICON_INDEX);
+            setIsMusicOpen(false);
+            setIsFriendsOpen(false);
+            setIsNotificationsOpen(false);
+            setIsDownloadsOpen(false);
+            setIsSoundOpen(false);
+            setAccessoriesOpen(false);
+            if (!prepared) refreshActiveGame();
+            prepared = false;
+            animation?.cancel();
+            layer.style.opacity = '1';
+            if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+                animation = layer.animate?.([
+                    { opacity: 0, transform: 'translateY(26px)' },
+                    { opacity: 1, transform: 'translateY(0)' },
+                ], { duration: 260, easing: 'cubic-bezier(.2,.75,.25,1)' });
+            }
         };
-        if (Platform.OS === 'web') document.addEventListener('visibilitychange', onVisibilityChange);
-        const offFailure = Platform.OS === 'web' && (window as any).electronAPI?.onOverlayPauseFailed?.(() => {
+        const onVisibilityChange = () => {
+            if (!document.hidden) return;
+            animation?.cancel();
+            layer.style.opacity = '0';
+            setWindowVisible(false);
+            setCardsFocused(false);
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        const offFailure = api?.onOverlayPauseFailed?.(() => {
             setPauseFailed(true);
             refreshActiveGame();
         });
-        let unsubscribe: (() => void) | undefined;
-        if (Platform.OS === 'web' && (window as any).electronAPI?.onOverlayShown) {
-            unsubscribe = (window as any).electronAPI.onOverlayShown(() => {
-                setCardsFocused(false);
-                setPauseFailed(false);
-                opacity.value = 0;
-                translateY.value = 50;
-                opacity.value = withTiming(1, { duration: 250, easing: Easing.out(Easing.ease) });
-                translateY.value = withTiming(0, { duration: 250, easing: Easing.out(Easing.ease) });
-                setGameMenuOpen(false);
-                setConfirmingClose(false);
-                setFocusedNavIndex(GAME_ICON_INDEX);
-                setIsMusicOpen(false);
-                setIsFriendsOpen(false);
-                setIsNotificationsOpen(false);
-                setIsDownloadsOpen(false);
-                setIsSoundOpen(false);
-                setAccessoriesOpen(false);
-                refreshActiveGame();
+        const offMinimized = api?.onGameMinimized?.(() => setMinimized(true));
+        const unsubscribe = api?.onOverlayShown?.(show);
+        if (api?.overlayReady) {
+            refreshActiveGame().then(() => {
+                if (disposed) return;
+                prepared = true;
+                api.overlayReady();
             });
-        }
+        } else show();
         return () => {
-            if (Platform.OS === 'web') document.removeEventListener('visibilitychange', onVisibilityChange);
+            disposed = true;
+            animation?.cancel();
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            offMinimized?.();
             unsubscribe?.();
-            if (offFailure) offFailure();
+            offFailure?.();
         };
     }, [refreshActiveGame]);
-
-    const menuStyle = useAnimatedStyle(() => ({
-        opacity: opacity.value,
-        transform: [{ translateY: translateY.value }],
-    }));
 
     // ── Actions ────────────────────────────────────────────────────────────
     const hideOverlay = useCallback(() => {
@@ -456,7 +454,32 @@ export default function OverlayScreen() {
 
     // ── Render ─────────────────────────────────────────────────────────────
     return (
-        <View style={styles.root}>
+        <div ref={root} style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', opacity: 0 }}>
+            <style>{`
+                .overlay-cover { width: 52px; height: 52px; border-radius: 8px; overflow: hidden;
+                    position: relative; display: grid; place-items: center; background: #202737;
+                    color: white; font: 20px SSTBold,sans-serif; transition: transform 160ms ease; }
+                .overlay-cover.selected { outline: 2px solid #ffffffce; outline-offset: 3px; transform: scale(1.06) }
+                .overlay-cover img { width: 100%; height: 100%; object-fit: cover }
+                .overlay-backdrop { position:absolute; inset:0; overflow:hidden; background:#151b28;
+                    animation: overlayBackdrop 180ms ease-out }
+                .overlay-backdrop img { width:100%; height:100%; object-fit:cover; filter:blur(12px) brightness(.65); transform:scale(1.06) }
+                @keyframes overlayBackdrop { from { opacity:0 } to { opacity:1 } }
+                @media (prefers-reduced-motion: reduce) {
+                    .overlay-cover { transition:none }
+                    .overlay-backdrop { animation:none }
+                }
+            `}</style>
+            {minimized && <div className="overlay-backdrop">
+                {(activeGame?.backdrop || activeGame?.image) && (
+                    <img src={activeGame.backdrop || activeGame.image || undefined} alt=""
+                        onError={event => {
+                            if (activeGame.image && event.currentTarget.getAttribute('src') !== activeGame.image) {
+                                event.currentTarget.src = activeGame.image;
+                            } else event.currentTarget.hidden = true;
+                        }} />
+                )}
+            </div>}
             {/* Bottom gradient identical to FloatingSystemNav */}
             {Platform.OS === 'web' && (
                 <div
@@ -516,7 +539,7 @@ export default function OverlayScreen() {
             <ConsoleNotificationsHost />
 
             {/* The nav bar — matches FloatingSystemNav exactly */}
-            <Animated.View style={[styles.menuContainer, { bottom: bar.bottom }, menuStyle]}>
+            <View style={[styles.menuContainer, { bottom: bar.bottom }]}>
                 <BlurView intensity={0} tint="dark" style={[styles.pillContainer, bar.bar]}>
                     {/* Home button — index 0 */}
                     <TouchableOpacity
@@ -551,31 +574,18 @@ export default function OverlayScreen() {
                         style={[styles.iconButton, bar.button]}
                         onPress={() => { setCardsFocused(false); handleGameIconPress(); }}
                     >
-                        <RadarFocusWrapper
-                            id="overlay-game-icon"
-                            isFocused={!gameMenuOpen && !cardsFocused && focusedNavIndex === GAME_ICON_INDEX}
-                            size={58}
-                            innerSize={0}
-                        >
-                            <View style={[
-                                styles.gameIconCircle,
-                                (gameMenuOpen || (!cardsFocused && focusedNavIndex === GAME_ICON_INDEX)) && styles.gameIconCircleFocused,
-                            ]}>
-                                {activeGame?.image ? (
-                                    <Image
-                                        source={{ uri: activeGame.image }}
-                                        style={styles.gameIconImg}
-                                        contentFit="cover"
-                                    />
-                                ) : (
-                                    <Ionicons
-                                        name="game-controller"
-                                        size={20}
-                                        color={(gameMenuOpen || (!cardsFocused && focusedNavIndex === GAME_ICON_INDEX)) ? '#000' : 'rgba(255,255,255,0.9)'}
-                                    />
-                                )}
-                            </View>
-                        </RadarFocusWrapper>
+                        <div className={gameMenuOpen || (!cardsFocused && focusedNavIndex === GAME_ICON_INDEX)
+                            ? 'overlay-cover selected' : 'overlay-cover'}>
+                            {activeGame?.image ? (
+                                <img key={activeGame.image} src={activeGame.image} alt={activeGame.title}
+                                    onError={() => setActiveGame(game => {
+                                        if (!game || game.image !== activeGame.image) return game;
+                                        const next = game.image === game.backdrop ? null :
+                                            game.image === game.steamCover ? game.backdrop : game.steamCover || game.backdrop;
+                                        return { ...game, image: next === game.image ? null : next };
+                                    })} />
+                            ) : activeGame?.title?.slice(0, 2).toUpperCase() || <Ionicons name="game-controller" size={24} color="#fff" />}
+                        </div>
                         {gameMenuOpen && <View style={{ position: "absolute", bottom: -3, width: 5, height: 5, borderRadius: 3, backgroundColor: "#fff" }} />}
                         {!gameMenuOpen && !cardsFocused && focusedNavIndex === GAME_ICON_INDEX && <View style={styles.tooltip}>
                             <Text style={styles.tooltipText} numberOfLines={1}>
@@ -648,16 +658,12 @@ export default function OverlayScreen() {
                         <Text style={styles.hintText}>{t(cardsFocused ? 'common.back' : 'overlay.resume')}</Text>
                     </View>
                 </View>
-            </Animated.View>
-        </View>
+            </View>
+        </div>
     );
 }
 
 const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: 'transparent',
-    },
     // ── Nav bar ──
     menuContainer: {
         position: 'absolute',
@@ -686,26 +692,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: 'transparent',
-    },
-    // ── Game icon (switcher slot) ──
-    gameIconCircle: {
-        width: 40,
-        height: 40,
-        borderRadius: 29,
-        overflow: 'hidden',
-        backgroundColor: 'rgba(255,255,255,0.15)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 2,
-        borderColor: 'rgba(255,255,255,0.55)',
-    },
-    gameIconCircleFocused: {
-        backgroundColor: '#FFFFFF',
-        borderColor: '#FFFFFF',
-    },
-    gameIconImg: {
-        width: '100%',
-        height: '100%',
     },
     tooltip: {
         position: 'absolute',

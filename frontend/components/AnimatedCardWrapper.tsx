@@ -10,12 +10,13 @@ function ensureCardCss() {
     from { opacity: 0; transform: translateX(150px) scale(0.7); }
     to   { opacity: 1; transform: translateX(0) scale(1); }
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .wps5-card-focus {
-      transition-property: transform, margin-left, margin-right;
-      transition-duration: 280ms;
-      transition-timing-function: cubic-bezier(.25,.46,.45,.94);
-    }
+  [data-wps-moving] .wps5-card-focus {
+    --distance: calc(var(--card-index) - var(--carousel-position));
+    --proximity: max(0, 1 - max(var(--distance), -1 * var(--distance)));
+    /* Suavizar el máximo al cruzar una tarjeta con la dirección pulsada. */
+    --weight: calc(var(--proximity) * var(--proximity) * (3 - 2 * var(--proximity)));
+    transform: scale(calc(1 + .585 * var(--weight))) !important;
+    margin-inline: calc((4 + 33 * var(--weight)) * var(--card-unit)) !important;
   }`;
   document.head.appendChild(s);
 }
@@ -45,8 +46,10 @@ export const AnimatedCardWrapper = React.memo(({
   const animateEntry = React.useRef(!syncedCard || !introReady);
   const wasWaitingForSplashRef = React.useRef(!splashDone);
 
-  // Chromium interpola el foco sin tres actualizaciones JS por fotograma.
-  const animStyle: React.CSSProperties = {
+  // En movimiento, las dos tarjetas comparten la misma posición fraccionaria.
+  const animStyle: React.CSSProperties & Record<'--card-index' | '--card-unit', string> = {
+    '--card-index': String(entryIndex),
+    '--card-unit': `${cardSize / 106}px`,
     display: 'flex',
     flexDirection: 'column',
     transformOrigin: 'top center',

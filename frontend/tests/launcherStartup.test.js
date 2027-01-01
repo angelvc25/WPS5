@@ -23,6 +23,39 @@ function load(file, mocks = {}, globals = {}) {
   return exports;
 }
 
+test('El carrusel conserva la posición al repetir e invertir la dirección', () => {
+  let now = 0, frame, reduced = false;
+  const { animateCarousel } = load('../services/carouselMotion.ts', {}, {
+    performance: { now: () => now },
+    window: { matchMedia: () => ({ matches: reduced }) },
+    requestAnimationFrame: callback => { frame = callback; return 1; },
+    cancelAnimationFrame: () => { frame = undefined; },
+  });
+  const { JSDOM } = require('jsdom');
+  const node = new JSDOM('').window.document.createElement('div');
+  const position = { current: 1 };
+  const move = target => animateCarousel(node, position, target, 114);
+  let stop = move(2);
+  for (const [target, next] of [[2, 3], [3, 4], [4, 3]]) {
+    frame(now += 130);
+    const x = node.scrollLeft;
+    assert.ok(x > (target - 1) * 114 && x < target * 114);
+    assert.equal(Number(node.style.getPropertyValue('--carousel-position')) * 114, x);
+    stop();
+    assert.equal(frame, undefined);
+    stop = move(next);
+    assert.equal(node.scrollLeft, x);
+  }
+  frame(now += 200);
+  assert.equal(node.scrollLeft, 342);
+  assert.equal(node.dataset.wpsMoving, undefined);
+  stop();
+  reduced = true;
+  move(1);
+  assert.equal(node.scrollLeft, 114);
+  assert.equal(frame, undefined);
+});
+
 test('Reanimated recibe los cambios de movimiento del sistema sin recargar', async t => {
   const { JSDOM } = require('jsdom');
   const dom = new JSDOM('');

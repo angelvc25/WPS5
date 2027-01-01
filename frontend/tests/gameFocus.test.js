@@ -114,6 +114,22 @@ test('a game that keeps focus yields once per opening and is restored on dismiss
   assert.deepEqual(children.map(child => child.args[0]), ['yield', 'game', 'yield', 'game', 'yield', 'game']);
 });
 
+test('only a confirmed minimization during the current opening enables backup art', t => {
+  const { controller, win, children } = setup(t);
+  win.isFocused = () => true;
+  const game = { nativePid: 456 };
+  const minimized = t.mock.fn();
+  for (const code of [1, 0, 0]) {
+    controller.focus(win, true, game, minimized);
+    t.mock.timers.tick(350);
+    const check = children.at(-1);
+    assert.equal(check.args[0], 'minimized');
+    if (children.length === 3) controller.transition('game', game);
+    check.emit('close', code);
+  }
+  assert.equal(minimized.mock.callCount(), 1);
+});
+
 test('a focused overlay never minimizes the game, even after Alt+Tab', t => {
   const { controller, win, children } = setup(t);
   win.isFocused = () => true;

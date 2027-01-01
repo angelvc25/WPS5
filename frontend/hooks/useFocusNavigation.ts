@@ -100,7 +100,6 @@ export interface UseFocusNavigationOptions {
   mountTimeRef: React.MutableRefObject<number>;
 
   // Refs de scroll
-  scrollRef: React.RefObject<ScrollView | null>;
   mainScrollRef: React.RefObject<any>;
   mediaScrollRef: React.RefObject<ScrollView | null>;
   newsScrollRef: React.RefObject<ScrollView | null>;
@@ -167,9 +166,6 @@ export interface UseFocusNavigationOptions {
   // Dimensiones de ventana (para auto-scroll)
   windowWidth: number;
   windowHeight: number;
-
-  // ITEM_WIDTH del carrusel (para auto-scroll horizontal)
-  ITEM_WIDTH: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1372,15 +1368,6 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
       setFocusIndex(visible[0].slot);
     }
   }, [options.widgetColumns, options.notices, focusArea, focusIndex, isWidgetMoveMode]);
-
-  // ── Auto-scroll: carrusel horizontal ──────────────────────────────────────
-  useEffect(() => {
-    const { scrollRef, ITEM_WIDTH: iw, currentData } = options;
-    if (scrollRef.current) {
-      const scrollX = activeIndex * iw;
-      scrollRef.current.scrollTo({ x: scrollX, animated: true });
-    }
-  }, [activeIndex, options.currentData, options.ITEM_WIDTH]);
 
   // ── Auto-scroll: scroll vertical principal ────────────────────────────────
   useEffect(() => {

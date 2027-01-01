@@ -91,6 +91,7 @@ class GameFocus {
             IntPtr window = game.MainWindowHandle;
             switch (args[0]) {
                 case "pause": return Pause(game);
+                case "minimized": return IsIconic(window) ? 0 : 1;
                 case "yield":
                     // Do not disturb an Alt+Tab to a third application.
                     if (GetForegroundWindow() == window) ShowWindowAsync(window, 6);

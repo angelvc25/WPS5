@@ -12,6 +12,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
+import { animateCarousel } from '../services/carouselMotion';
 import AnimatedCardWrapper from './AnimatedCardWrapper';
 import SpinningBorder, { SpinningBorderStyles } from './SpinningBorderConic';
 
@@ -477,6 +478,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     </View>
   );
 }, (prev, next) => {
+  if (prev.index !== next.index) return false;
   if (prev.isActive !== next.isActive) return false;
   if (next.isActive) {
     if (prev.focusArea !== next.focusArea) return false;
@@ -525,6 +527,14 @@ const ConsoleCarouselComponent = ({
   isLaunching = false,
 }: ConsoleCarouselProps) => {
   const { t } = useTranslation();
+
+  const position = React.useRef(activeIndex);
+  React.useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    const node = scroll.getScrollableNode() as HTMLElement;
+    return animateCarousel(node, position, activeIndex, ITEM_WIDTH);
+  }, [activeIndex, ITEM_WIDTH, scrollRef]);
 
   const favoriteMedia = React.useMemo(() => media.filter(m => m.isFavorite), [media]);
   const favoriteGames = React.useMemo(() => games.filter(g => g.isFavorite), [games]);
@@ -698,7 +708,7 @@ const ConsoleCarouselComponent = ({
         scrollEventThrottle={16}
         onLayout={() => {
           if (scrollRef.current) {
-            scrollRef.current.scrollTo({ x: activeIndex * ITEM_WIDTH, animated: false });
+            scrollRef.current.scrollTo({ x: position.current * ITEM_WIDTH, animated: false });
           }
         }}
       >

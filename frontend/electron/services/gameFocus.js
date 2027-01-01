@@ -61,7 +61,7 @@ function createGameFocus({ spawn, executable, onPauseFailed }) {
     return id;
   }
 
-  function focus(win, overlay, info) {
+  function focus(win, overlay, info, onMinimized) {
     const id = transition(overlay ? 'overlay' : 'home', info);
     let acquired = false;
     const attempt = (allowFallback = false) => {
@@ -91,6 +91,15 @@ function createGameFocus({ spawn, executable, onPauseFailed }) {
       if (!win.webContents.isFocused()) win.webContents.focus();
     };
     attempt();
+    // Algunos juegos se minimizan por sí solos al perder el foco.
+    if (overlay && info && onMinimized) {
+      setTimeout(() => {
+        if (revision !== id || win.isDestroyed() || !win.isVisible()) return;
+        run('minimized', info)?.once('close', code => {
+          if (code === 0 && revision === id && !win.isDestroyed() && win.isVisible()) onMinimized();
+        });
+      }, 350);
+    }
     for (const ms of [80, 220, 500]) setTimeout(() => attempt(ms === 220), ms);
   }
 

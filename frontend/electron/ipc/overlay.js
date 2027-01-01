@@ -36,6 +36,10 @@ function registerOverlayIpc(ctx) {
       id: info.id,
       title: info.title,
       image: info.image,
+      backdrop: info.backdrop,
+      steamCover: info.source === 'steam' && /^\d+$/.test(info.appId)
+        ? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${info.appId}/library_600x900.jpg`
+        : null,
       installDir: info.installDir,
       source: info.source,
       ...info.trophyGame,

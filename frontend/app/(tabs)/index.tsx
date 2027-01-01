@@ -851,7 +851,6 @@ export default function ConsoleHome() {
     currentData,
     libraryTab,
     mountTimeRef,
-    scrollRef,
     mainScrollRef,
     mediaScrollRef,
     newsScrollRef,
@@ -927,7 +926,6 @@ export default function ConsoleHome() {
     setIsNotificationsCardOpen,
     windowWidth,
     windowHeight,
-    ITEM_WIDTH,
     collections,
   });
 
@@ -1683,6 +1681,11 @@ export default function ConsoleHome() {
     const targetItem = item.isLastPlayed ? lastPlayedGame! : item;
     if (!targetItem || targetItem.id === '1' || targetItem.id === '5' || targetItem.id === 'more_library') return;
 
+    const artwork = {
+      title: targetItem.title,
+      cover: targetItem.image?.uri ?? (typeof targetItem.image === 'string' ? targetItem.image : null),
+      backdrop: targetItem.backgroundImage?.uri ?? (typeof targetItem.backgroundImage === 'string' ? targetItem.backgroundImage : null),
+    };
     const launchPath = resolveSteamLaunchPath(targetItem, installedSteamAppIds);
     if (handleStoreInstall(targetItem, launchPath, t, scheduleEpicSyncOnResume)) {
       soundService.playActivation();
@@ -1777,7 +1780,7 @@ export default function ConsoleHome() {
     if (launchPath.startsWith('http')) {
       doFadeThenLaunch(() => {
         if (Platform.OS === 'web' && (window as any).electronAPI) {
-          (window as any).electronAPI.launchApp(targetItem.id, launchPath, targetItem.launchArgs).then(() => {
+          (window as any).electronAPI.launchApp(targetItem.id, launchPath, targetItem.launchArgs, artwork).then(() => {
             loadApps();
             setTimeout(() => {
               setIsLaunching(false);
@@ -1801,7 +1804,7 @@ export default function ConsoleHome() {
       libraryGridRef.current?.closeDetail();
       setIsLibraryDetailVisible(false);
       doFadeThenLaunch(() => {
-      (window as any).electronAPI.launchApp(targetItem.id, launchPath, targetItem.launchArgs).then((result: any) => {
+      (window as any).electronAPI.launchApp(targetItem.id, launchPath, targetItem.launchArgs, artwork).then((result: any) => {
         if (result?.success === false) throw new Error(result.error || 'launch');
         if (activeUser?.id && launchStartTimeRef.current[targetItem.id]) {
           sessionOwner.current.set(targetItem.id, { profile: activeUser.id, start: Date.now(), title: targetItem.title });

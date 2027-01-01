@@ -497,9 +497,12 @@ function isMediaBrowserName(name) {
 }
 
 function resolveAppRecordThumbnail(appRecord) {
-  if (!appRecord?.image || typeof appRecord.image !== 'string') return undefined;
-  if (/^https?:\/\//i.test(appRecord.image)) return appRecord.image;
-  if (fs.existsSync(appRecord.image)) return toLocalFileUri(appRecord.image);
+  for (const value of [appRecord?.imageBase64, appRecord?.image]) {
+    const image = typeof value === 'string' ? value.trim() : '';
+    if (!image) continue;
+    if (/^(?:https?:\/\/|local-file:\/\/|data:image\/)/i.test(image)) return image;
+    if (path.isAbsolute(image) && fs.existsSync(image)) return toLocalFileUri(image);
+  }
   return undefined;
 }
 
@@ -1486,9 +1489,14 @@ function createOverlayWindow() {
     if (level >= 2) console.error('[Overlay:renderer]', message, `(${source}:${line})`);
   });
 
-  loadOverlayContent(overlayWindow); // ← CAMBIO: antes overlayWindow.loadURL(resolveOverlayEntry())
-
   const created = overlayWindow;
+  created.webContents.ipc.once('overlay-ready', () => {
+    if (overlayWindow !== created || created.isDestroyed()) return;
+    created.overlayReady = true;
+    if (created.openPending) showOverlay();
+  });
+
+  loadOverlayContent(created);
   let blurTimer;
   created.on('focus', () => {
     clearTimeout(blurTimer);
@@ -1554,19 +1562,27 @@ function syncOverlayPause() {
 
 function showOverlay() {
   const win = createOverlayWindow();
+  if (!win.overlayReady) {
+    win.openPending = true;
+    return;
+  }
+  win.openPending = false;
   if (win.isMinimized()) win.restore();
   win.setIgnoreMouseEvents(false);
   win.setAlwaysOnTop(true, 'screen-saver');
   win.show();
   win.moveTop();
   const running = !gameBackgrounded && gameSessionManager.getActiveSession()?.status === 'running';
-  gameFocus.focus(win, true, running ? activeGameInfo : null);
+  gameFocus.focus(win, true, running ? activeGameInfo : null, () => {
+    if (win === overlayWindow && isOverlayVisible()) win.webContents.send('overlay-game-minimized');
+  });
   syncOverlayPause();
   win.webContents.send('overlay-shown');
   hideWindowsTaskbar();
 }
 
 function hideOverlayWindow() {
+  if (overlayWindow) overlayWindow.openPending = false;
   gameFocus.release();
   if (!isOverlayVisible()) return;
   overlayWindow.hide();
@@ -1593,7 +1609,8 @@ function toggleOverlay(gamepadSource = null) {
     lastGamepadToggleTime = now;
   }
   console.log('[Overlay]', gamepadSource || 'keyboard', isOverlayVisible() ? 'dismiss' : 'show');
-  if (isOverlayVisible()) dismissOverlay();
+  if (overlayWindow?.openPending) overlayWindow.openPending = false;
+  else if (isOverlayVisible()) dismissOverlay();
   else showOverlay();
 }
 
@@ -2059,6 +2076,7 @@ function startSteamGameWatch(id, appId, installDir, sourceLabel = 'Steam', gameM
     id,
     title: gameMeta.title || sourceLabel,
     image: gameMeta.image || null,
+    backdrop: gameMeta.backdrop || null,
     installDir,
     appId,
     source: sourceLabel.toLowerCase(),

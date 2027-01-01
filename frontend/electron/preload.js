@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getUsers: () => ipcRenderer.invoke('get-users'),
   saveApp: (appData) => ipcRenderer.invoke('save-app', appData),
   saveUsers: (users) => ipcRenderer.invoke('save-users', users),
-  launchApp: (id, path, launchArgs) => ipcRenderer.invoke('launch-app', id, path, launchArgs),
+  launchApp: (id, path, launchArgs, artwork) => ipcRenderer.invoke('launch-app', id, path, launchArgs, artwork),
   selectFile: () => ipcRenderer.invoke('select-file'),
   selectImage: () => ipcRenderer.invoke('select-image'),
   selectVideo: () => ipcRenderer.invoke('select-video'),
@@ -146,6 +146,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getLauncherPlayBehavior: () => ipcRenderer.invoke('get-launcher-play-behavior'),
   showMainWindowToSwitchGame: () => ipcRenderer.invoke('show-main-window-to-switch-game'),
   quitToDesktop: () => ipcRenderer.invoke('quit-to-desktop'),
+  overlayReady: () => ipcRenderer.send('overlay-ready'),
+  onGameMinimized: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('overlay-game-minimized', listener);
+    return () => ipcRenderer.removeListener('overlay-game-minimized', listener);
+  },
   onOverlayShown: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('overlay-shown', listener);
