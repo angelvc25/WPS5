@@ -25,6 +25,7 @@ import { isRetroPlatform } from '@/constants/platforms';
 import { useTranslation } from '@/contexts/LanguageContext';
 import PSIcon from './PSIcon';
 import { PSIcons } from '@/constants/psIcons';
+import { Sweep } from './FocusMotion';
 import SpinningBorderSearch from './SpinningBorderSearch';
 import BackgroundVideo from './BackgroundVideo';
 import VirtualKeyboard from './VirtualKeyboard';
@@ -120,7 +121,7 @@ const PLATFORM_BADGE_IMAGES: Record<string, any> = {
 
 // Mismo esquema de colores/logos que usa LibraryGrid para el badge de plataforma,
 // adaptado al tamaño reducido de los tiles de resultados de búsqueda.
-const PlatformBadge = React.memo(({ platformId, retroLabel }: { platformId: string; retroLabel?: string }) => {
+const PlatformBadge = React.memo(({ platformId, retroLabel, styles }: { platformId: string; retroLabel?: string; styles: TileStyles }) => {
   const isRetro = platformId === 'Retro' || isRetroPlatform(platformId);
   const isPS3 = platformId === 'PS3';
   const isPS5 =
@@ -147,30 +148,30 @@ const PlatformBadge = React.memo(({ platformId, retroLabel }: { platformId: stri
               : 'white';
 
   return (
-    <View style={[badgeStyles.platformRow, { backgroundColor: bgColor }]}>
+    <View style={[styles.platformRow, { backgroundColor: bgColor }]}>
       {isSteam ? (
-        <Image source={PLATFORM_BADGE_IMAGES.Steam} style={badgeStyles.platformBadgeImage} contentFit="contain" />
+        <Image source={PLATFORM_BADGE_IMAGES.Steam} style={styles.platformBadgeImage} contentFit="contain" />
       ) : isEpic ? (
-        <Image source={PLATFORM_BADGE_IMAGES.Epic} style={badgeStyles.platformBadgeImage} contentFit="contain" />
+        <Image source={PLATFORM_BADGE_IMAGES.Epic} style={styles.platformBadgeImage} contentFit="contain" />
       ) : isPS3 ? (
-        <Text style={badgeStyles.platformBadgeTextWhite}> {badgeLabel}</Text>
+        <Text style={styles.platformBadgeTextWhite}> {badgeLabel}</Text>
       ) : isSwitch ? (
-        <Image source={PLATFORM_BADGE_IMAGES.Switch} style={badgeStyles.platformBadgeImage} contentFit="contain" />
+        <Image source={PLATFORM_BADGE_IMAGES.Switch} style={styles.platformBadgeImage} contentFit="contain" />
       ) : isXbox ? (
-        <Image source={PLATFORM_BADGE_IMAGES.Xbox} style={badgeStyles.platformBadgeImage} contentFit="contain" />
+        <Image source={PLATFORM_BADGE_IMAGES.Xbox} style={styles.platformBadgeImage} contentFit="contain" />
       ) : isPS5 ? (
-        <Text style={badgeStyles.platformBadgeTextBlack}> {badgeLabel}</Text>
+        <Text style={styles.platformBadgeTextBlack}> {badgeLabel}</Text>
       ) : isRetro ? (
-        <View style={[badgeStyles.platformRow2, { backgroundColor: 'transparent' }]}>
+        <View style={[styles.platformRow2, { backgroundColor: 'transparent' }]}>
           <Image
             source={require('@/assets/images/retroBadge.png')}
-            style={badgeStyles.platformBadgeImage3}
+            style={styles.platformBadgeImage3}
             contentFit="contain"
           />
-          <Text style={badgeStyles.platformBadgeTextRetro}>{badgeLabel}</Text>
+          <Text style={styles.platformBadgeTextRetro}>{badgeLabel}</Text>
         </View>
       ) : (
-        <Text style={badgeStyles.platformBadgeTextItalic}> {badgeLabel}</Text>
+        <Text style={styles.platformBadgeTextItalic}> {badgeLabel}</Text>
       )}
     </View>
   );
@@ -183,21 +184,22 @@ interface ResultTileProps {
   isFocused: boolean;
   cardSize: number;
   focusPad: number;
+  styles: TileStyles;
   onPress: () => void;
 }
 
-const ResultTile = React.memo<ResultTileProps>(({ entry, isFocused, cardSize, focusPad, onPress }) => (
+const ResultTile = React.memo<ResultTileProps>(({ entry, isFocused, cardSize, focusPad, styles, onPress }) => (
   <View
     style={[
       styles.tileOuter,
       {
         width: cardSize + focusPad * 2,
         height: cardSize + focusPad * 2,
-        padding: focusPad - 3,
+        padding: focusPad,
       },
     ]}
   >
-    {isFocused && <SpinningBorderSearch size={cardSize} spread={4} borderRadius={0} />}
+    {isFocused && <SpinningBorderSearch size={cardSize} spread={0} borderRadius={focusPad * 2} />}
     <TouchableOpacity
       style={[styles.resultTile, { width: cardSize, height: cardSize }]}
       onPress={onPress}
@@ -208,7 +210,7 @@ const ResultTile = React.memo<ResultTileProps>(({ entry, isFocused, cardSize, fo
           <Image source={entry.image} style={styles.coverImage} contentFit="cover" transition={120} />
         ) : (
           <View style={styles.coverFallback}>
-            <Ionicons name="game-controller-outline" size={32} color="rgba(255,255,255,0.35)" />
+            <Ionicons name="game-controller-outline" size={Math.round(cardSize * .16)} color="rgba(255,255,255,0.35)" />
           </View>
         )}
 
@@ -230,7 +232,7 @@ const ResultTile = React.memo<ResultTileProps>(({ entry, isFocused, cardSize, fo
         )}
 
         <View style={styles.coverMeta}>
-          {entry.platformLabel ? <PlatformBadge platformId={entry.platformLabel} /> : null}
+          {entry.platformLabel ? <PlatformBadge platformId={entry.platformLabel} styles={styles} /> : null}
           <Text style={styles.resultTitle} numberOfLines={2}>{entry.title}</Text>
           <Text style={styles.resultSubtitle} numberOfLines={1}>{entry.subtitle}</Text>
         </View>
@@ -281,10 +283,11 @@ const SearchView: React.FC<SearchViewProps> = ({
   const resultsRef = useRef<SearchEntry[]>([]);
 
   const scale = useMemo(() => Math.min(windowWidth / 1920, windowHeight / 1080), [windowWidth, windowHeight]);
-  const s = (v: number) => Math.round(v * scale);
-  const cardSize = s(250);
-  const cardFocusPad = s(5);
-  const cardGap = s(10);
+  const s = useCallback((v: number) => Math.round(v * scale), [scale]);
+  const tileStyles = useMemo(() => createTileStyles(s), [s]);
+  const cardSize = s(304);
+  const cardFocusPad = s(6);
+  const cardGap = s(12);
   const cardOuterSize = cardSize + cardFocusPad * 2;
 
   focusAreaRef.current = focusArea;
@@ -694,52 +697,41 @@ const SearchView: React.FC<SearchViewProps> = ({
 
   const ui = useMemo(() => StyleSheet.create({
     root: { flex: 1, backgroundColor: '#0b0c10' },
-    spotlight: {
-      position: 'absolute',
-      top: -windowHeight * 0.15,
-      left: -windowWidth * 0.1,
-      width: windowWidth * 0.7,
-      height: windowHeight * 0.55,
-      borderRadius: windowWidth,
-      backgroundColor: 'rgba(255,255,255,0.04)',
-    },
     content: {
       flex: 1,
-      paddingTop: s(42),
+      paddingTop: s(52),
       paddingHorizontal: s(100),
     },
     tabsRow: {
       flexDirection: 'row',
-      gap: s(28),
-      marginBottom: s(22),
+      gap: s(50),
+      marginBottom: s(30),
     },
     tab: {
-      paddingBottom: s(6),
-      borderBottomWidth: 2,
+      paddingBottom: s(9),
+      borderBottomWidth: s(3),
       borderBottomColor: 'transparent',
     },
     tabActive: { borderBottomColor: '#ffffff' },
     tabFocused: { borderBottomColor: 'rgba(255,255,255,0.65)' },
-    tabText: { color: 'rgba(255,255,255,0.45)', fontSize: s(20), fontFamily: 'SSTLight' },
-    tabTextActive: { color: '#FFF' },
+    tabText: { color: 'rgba(255,255,255,0.65)', fontSize: s(32), fontFamily: 'SSTLight' },
+    tabTextActive: { color: '#FFF', fontFamily: 'SSTMedium' },
     searchRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: s(14),
-      marginBottom: s(28),
+      gap: s(20),
+      marginBottom: s(36),
     },
     searchBar: {
       flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: 'rgba(255,255,255,0.08)',
-      borderRadius: s(4),
-      paddingHorizontal: s(16),
-      height: s(56),
-      borderWidth: 2,
-      borderColor: 'transparent',
+      borderRadius: s(8),
+      paddingHorizontal: s(24),
+      height: s(80),
     },
-    searchBarFocused: { borderColor: 'rgba(255,255,255,0.35)' },
+    searchBarFocused: { backgroundColor: 'rgba(255,255,255,0.12)' },
     searchSpinnerWrap: {
       width: s(28),
       height: s(28),
@@ -747,62 +739,48 @@ const SearchView: React.FC<SearchViewProps> = ({
       justifyContent: 'center',
     },
     micButton: {
-      width: s(44),
-      height: s(44),
+      width: s(64),
+      height: s(64),
       alignItems: 'center',
       justifyContent: 'center',
     },
     searchInput: {
       flex: 1,
       color: '#ffffffff',
-      fontSize: s(20),
+      fontSize: s(28),
       fontFamily: 'SSTLight',
-      marginLeft: s(12),
+      marginLeft: s(18),
       marginRight: s(12),
       outlineStyle: 'none',
     } as any,
     sectionTitle: {
-      color: 'rgba(255,255,255,0.55)',
-      fontSize: s(16),
-      fontFamily: 'SSTLight',
-      marginBottom: s(14),
+      color: '#f0f1f4', fontSize: s(25), fontFamily: 'SSTRg', marginBottom: s(10),
     },
     subsTitle: {
-      color: 'rgba(255, 255, 255, 0.71)',
-      fontSize: s(16),
-      fontFamily: 'SSTLight',
-      marginTop: s(28),
-      marginBottom: s(14),
+      color: '#f0f1f4', fontSize: s(25), fontFamily: 'SSTRg', marginTop: s(30), marginBottom: s(22),
     },
-    subsRow: { flexDirection: 'row', gap: s(14) },
+    subsRow: { flexDirection: 'row', gap: s(24) },
     subTile: {
-      width: s(320),
-      height: s(112),
-      borderRadius: s(0),
-      backgroundColor: 'rgba(255,255,255,0.06)',
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: s(14),
-      gap: s(12),
-      borderWidth: 2,
-      borderColor: 'transparent',
+      width: s(478), height: s(144), borderRadius: s(12),
+      backgroundColor: 'rgba(255,255,255,0.09)',
+      flexDirection: 'row', alignItems: 'center', paddingHorizontal: s(24), gap: s(18),
     },
-    subTileFocused: { borderColor: '#FFF', backgroundColor: 'rgba(255,255,255,0.1)' },
-    subIcon: { width: s(58), height: s(58) },
-    subTitle: { color: '#ffffffb6', fontSize: s(17), fontFamily: 'SSTLight' },
+    subTileFocused: { backgroundColor: 'rgba(255,255,255,0.16)' },
+    subIcon: { width: s(80), height: s(80) },
+    subTitle: { color: '#fafafa', fontSize: s(25), fontFamily: 'SSTRg' },
+    subDetail: { color: '#ffffffb8', fontSize: s(19), fontFamily: 'SSTLight', flexShrink: 1 },
     emptyWrap: { paddingTop: s(40), alignItems: 'center' },
-    emptyText: { color: 'rgba(255,255,255,0.4)', fontSize: s(15), fontFamily: 'SSTLight' },
+    emptyText: { color: 'rgba(255,255,255,0.7)', fontSize: s(24), fontFamily: 'SSTLight' },
     footer: {
       position: 'absolute',
-      bottom: s(24),
-      right: s(72),
+      bottom: s(38),
+      right: s(100),
       flexDirection: 'row',
       alignItems: 'center',
       gap: s(8),
     },
-    footerKey: { color: 'rgba(255,255,255,0.85)', fontSize: s(13), fontFamily: 'SSTLight' },
-    footerText: { color: 'rgba(255,255,255,0.55)', fontSize: s(13), fontFamily: 'SSTLight' },
-  }), [s, windowWidth, windowHeight]);
+    footerText: { color: 'rgba(255,255,255,0.85)', fontSize: s(21), fontFamily: 'SSTRg' },
+  }), [s]);
 
   const searchContentAnimatedStyle = viewEntry;
 
@@ -827,8 +805,7 @@ const SearchView: React.FC<SearchViewProps> = ({
           isLooping
           muted
         />
-        {/* <View style={{ ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(11, 12, 16, 0.85)' }} pointerEvents="none" />
-        <View style={ui.spotlight} pointerEvents="none" /> */}
+        <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(6,9,17,0.25)' }]} pointerEvents="none" />
 
         <View style={[ui.content, searchContentAnimatedStyle]}>
           <View style={ui.tabsRow}>
@@ -868,15 +845,15 @@ const SearchView: React.FC<SearchViewProps> = ({
                 }
               }}
             >
-              {focusArea === 'search' && <SpinningBorderSearch size={s(56)} spread={3} borderRadius={s(4) + 3} />}
-              <Ionicons name="search" size={s(20)} color="rgba(255, 255, 255, 0.6)" />
+              {focusArea === 'search' && <Sweep direction="down" outline radius={s(8)} />}
+              <Ionicons name="search" size={s(32)} color="rgba(255, 255, 255, 0.6)" />
               <TextInput
                 ref={inputRef}
                 style={ui.searchInput}
                 value={query}
                 onChangeText={setQuery}
                 placeholder={t('search.placeholder')}
-                placeholderTextColor="rgba(255, 255, 255, 0.6)"
+                placeholderTextColor="rgba(255, 255, 255, 0.75)"
                 onFocus={() => {
                   setFocusArea('search');
                   // Solo con mando conectado: abrir teclado virtual al recibir foco
@@ -895,12 +872,12 @@ const SearchView: React.FC<SearchViewProps> = ({
                 {isSearching ? (
                   <ActivityIndicator size="small" color="rgba(255, 255, 255, 0.6)" />
                 ) : (
-                  <View style={{ width: s(20), height: s(20), borderRadius: s(10), borderWidth: 2, borderColor: 'rgba(255,255,255,0.6)' }} />
+                  <View style={{ width: s(26), height: s(26), borderRadius: s(13), borderWidth: s(3), borderColor: 'rgba(255,255,255,0.6)' }} />
                 )}
               </View>
             </TouchableOpacity>
             <TouchableOpacity style={ui.micButton} activeOpacity={0.7}>
-              <Ionicons name="mic-outline" size={s(22)} color="rgba(255,255,255,0.55)" />
+              <Ionicons name="mic-outline" size={s(34)} color="rgba(255,255,255,0.55)" />
             </TouchableOpacity>
           </View>
 
@@ -928,6 +905,7 @@ const SearchView: React.FC<SearchViewProps> = ({
                     isFocused={focusArea === 'results' && resultFocusIndex === idx}
                     cardSize={cardSize}
                     focusPad={cardFocusPad}
+                    styles={tileStyles}
                     onPress={() => handleSelectEntry(entry)}
                   />
                 ))}
@@ -953,16 +931,16 @@ const SearchView: React.FC<SearchViewProps> = ({
                       style={[ui.subTile, isSubFocused && ui.subTileFocused]}
                       onPress={() => sub.url && Linking.openURL(sub.url)}
                     >
-                      {isSubFocused && <SpinningBorderSearch size={s(112)} spread={3} borderRadius={3} />}
+                      {isSubFocused && <SpinningBorderSearch size={s(144)} spread={s(6)} borderRadius={s(18)} />}
                       {sub.image ? (
                         <Image source={sub.image} style={ui.subIcon} contentFit="contain" />
                       ) : (
                         <View style={[ui.subIcon, { alignItems: 'center', justifyContent: 'center' }]}>
-                          <Ionicons name="play-circle-outline" size={s(55)} color="#FFF" />
+                          <Ionicons name="play-circle-outline" size={s(76)} color="#FFF" />
                         </View>
                       )}
                       <Text style={ui.subTitle}>{sub.title}</Text>
-                      <Text style={[ui.subTitle, { fontSize: s(13), opacity: 0.6, marginTop: -s(2) }]}>{t(sub.subtitleKey as 'search.subscription')}</Text>
+                      <Text style={ui.subDetail} numberOfLines={1}>{t(sub.subtitleKey as 'search.subscription')}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -974,13 +952,13 @@ const SearchView: React.FC<SearchViewProps> = ({
         <View style={ui.footer}>
           <PSIcon
             char={PSIcons.r1}
-            size={26}
+            size={s(36)}
             color={'#fff'}
           />
           <Text style={ui.footerText}>/</Text>
           <PSIcon
             char={PSIcons.l1}
-            size={26}
+            size={s(36)}
             color={'#fff'}
           />
           <Text style={ui.footerText}>{t('search.changeTabs')}</Text>
@@ -999,18 +977,12 @@ const SearchView: React.FC<SearchViewProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
-  tileOuter: {
-    borderRadius: 6,
-    borderWidth: 3,
-    borderColor: 'transparent',
-    overflow: 'visible',
-  },
-  tileOuterFocused: {
-    borderColor: '#919191ff',
-  },
+type TileStyles = ReturnType<typeof createTileStyles>;
+
+const createTileStyles = (s: (value: number) => number) => StyleSheet.create({
+  tileOuter: { overflow: 'visible' },
   resultTile: {
-    borderRadius: 4,
+    borderRadius: s(8),
     overflow: 'hidden',
     backgroundColor: 'rgba(255,255,255,0.04)',
   },
@@ -1037,10 +1009,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 12,
-    paddingBottom: 12,
-    paddingTop: 28,
-    gap: 4,
+    paddingHorizontal: s(18),
+    paddingBottom: s(18),
+    paddingTop: s(28),
+    gap: s(6),
   },
   coverFallback: {
     flex: 1,
@@ -1048,67 +1020,64 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   resultTitle: {
-    color: '#ffffffaf',
-    fontSize: 14,
-    fontFamily: 'SSTLight',
-    fontWeight: '200',
-    lineHeight: 18,
+    color: '#fff',
+    fontSize: s(22),
+    fontFamily: 'SSTRg',
+    lineHeight: s(27),
     textShadow: '0px 0px 6px rgba(0,0,0,0.8)',
   },
   resultSubtitle: {
     color: 'rgba(255, 255, 255, 1)',
-    fontSize: 12,
+    fontSize: s(18),
     fontFamily: 'SSTMedium',
     textShadow: '0px 0px 4px rgba(0,0,0,0.8)',
   },
-});
 
-const badgeStyles = StyleSheet.create({
   platformRow: {
     alignSelf: 'flex-start',
-    borderRadius: 3,
-    paddingHorizontal: 6,
-    minWidth: 34,
-    height: 20,
+    borderRadius: s(4),
+    paddingHorizontal: s(9),
+    minWidth: s(46),
+    height: s(28),
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: s(6),
   },
   platformRow2: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    height: 20,
+    gap: s(6),
+    paddingHorizontal: s(9),
+    height: s(28),
   },
   platformBadgeImage: {
-    width: 42,
-    height: 15,
+    width: s(58),
+    height: s(21),
   },
   platformBadgeImage3: {
-    width: 18,
-    height: 15,
+    width: s(27),
+    height: s(21),
   },
   platformBadgeTextBlack: {
     color: '#000000',
     fontFamily: 'SSTBadge',
-    fontSize: 10,
+    fontSize: s(14),
   },
   platformBadgeTextWhite: {
     color: '#ffffffff',
     fontFamily: 'SSTBadge',
-    fontSize: 10,
+    fontSize: s(14),
   },
   platformBadgeTextItalic: {
     color: '#000000',
     fontFamily: 'SSTMediumIt',
-    fontSize: 10,
+    fontSize: s(14),
   },
   platformBadgeTextRetro: {
     color: 'white',
     fontFamily: 'SSTMediumIt',
-    fontSize: 10,
+    fontSize: s(14),
   },
 });
 
