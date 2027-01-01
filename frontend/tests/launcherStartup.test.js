@@ -568,6 +568,25 @@ test('Widgets scale with the carousel and move mode centers the selected column'
   }
 });
 
+test('Launcher only announces releases newer than the packaged version', async () => {
+  const pkg = require('../package.json');
+  assert.equal(require('../app.json').expo.version, pkg.version);
+  let version = pkg.version;
+  const notices = load('../services/systemNotices.ts', {
+    '../package.json': pkg,
+    '@/constants/themes': { VISUAL_THEMES: [] },
+  }, {
+    fetch: async () => ({ ok: true, json: async () => [{ version, link: 'https://example.com/update' }] }),
+  });
+  assert.equal(notices.version, pkg.version);
+  assert.equal(await notices.checkLauncherUpdate(), undefined);
+  const [major, minor, patch] = pkg.version.split('.').map(Number);
+  version = [major, minor, patch + 1].join('.');
+  assert.equal((await notices.checkLauncherUpdate()).version, version);
+  version = '1.1.7';
+  assert.equal(await notices.checkLauncherUpdate(), undefined);
+});
+
 test('System notices use verified versions and track unseen themes per profile', async () => {
   let version = '1.2.0';
   const notices = load('../services/systemNotices.ts', {
