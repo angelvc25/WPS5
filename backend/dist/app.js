@@ -23315,12 +23315,7 @@ var CATEGORY_GRID_HASH = "4ce7d410a4db2c8b635a48c1dcec375906ff63b19dadd87e073f8f
 var CATEGORIES = {
   PS5_GAMES: "4cbf39e2-5749-4970-ba81-93a489e4570c"
 };
-var COVER_ROLES = [
-  "EDITION_KEY_ART",
-  "GAMEHUB_COVER_ART",
-  "PORTRAIT_BANNER",
-  "MASTER"
-];
+var COVER_ROLES = ["EDITION_KEY_ART", "GAMEHUB_COVER_ART", "PORTRAIT_BANNER", "MASTER"];
 var BACKGROUND_ROLES = [
   "BACKGROUND",
   "SIXTEEN_BY_NINE_BANNER",
@@ -23329,8 +23324,7 @@ var BACKGROUND_ROLES = [
   "MASTER",
   "PORTRAIT_BANNER"
 ];
-var cache = null;
-var cacheTime = 0;
+var cache = /* @__PURE__ */ new Map();
 function getConfig() {
   return {
     locale: process.env.PSN_LOCALE || "es-CO",
@@ -23338,10 +23332,10 @@ function getConfig() {
     cacheDuration: Number(process.env.CACHE_DURATION_MS || 1e3 * 60 * 60)
   };
 }
-async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset = 0) {
+async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset = 0, filterBy = []) {
   const { locale } = getConfig();
   const variables = {
-    filterBy: [],
+    filterBy,
     facetOptions: [],
     id: categoryId,
     pageArgs: { size: pageSize, offset },
@@ -23362,6 +23356,7 @@ async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset =
     extensions: JSON.stringify(extensions)
   });
   const response = await fetch(`${GRAPHQL_URL}?${params}`, {
+    signal: AbortSignal.timeout(7500),
     headers: {
       "Content-Type": "application/json",
       "x-psn-store-locale-override": locale,
@@ -23376,7 +23371,9 @@ async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset =
     const reason = data.errors[0]?.error?.reason || data.errors[0]?.message || "unknown";
     throw new Error(`PlayStation Store GraphQL error: ${reason}`);
   }
-  return data?.data?.categoryGridRetrieve?.products || [];
+  const grid = data?.data?.categoryGridRetrieve;
+  if (!Array.isArray(grid?.products)) throw new Error("Cat\xE1logo de PlayStation no disponible");
+  return grid;
 }
 function pickProductImage(media = []) {
   for (const role of COVER_ROLES) {
@@ -23421,7 +23418,7 @@ function hasDiscount(product) {
 function mapProductToOffer(product, type) {
   const { storePath } = getConfig();
   const price = product.price || {};
-  const finalPrice = price.discountedPrice || price.basePrice || "Ver precio";
+  const finalPrice = price.isFree ? "Gratis" : price.discountedPrice || price.basePrice || "Ver precio";
   const originalPrice = hasDiscount(product) ? price.basePrice : void 0;
   return {
     id: product.id,
@@ -23430,37 +23427,127 @@ function mapProductToOffer(product, type) {
     originalPrice,
     discountPercent: parseDiscountPercent(price.discountText, price.basePrice, price.discountedPrice),
     image: pickProductImage(product.media),
+    cover: pickProductImage(product.media),
+    platforms: product.platforms,
+    logo: product.media?.find((m) => m.role === "LOGO" && m.type === "IMAGE")?.url,
+    screenshots: product.media?.filter((m) => m.role === "SCREENSHOT" && m.url).slice(0, 12).map((m) => m.url),
     backgroundImage: pickBackgroundImage(product.media),
     type,
     url: `https://store.playstation.com/${storePath}/product/${encodeURIComponent(product.id)}`
   };
 }
-async function fetchDealsFromPlayStation() {
-  const [dealsRaw, upcomingRaw] = await Promise.all([
-    fetchCategoryProducts(CATEGORIES.PS5_GAMES, { name: "sales30" }, 30),
-    fetchCategoryProducts(CATEGORIES.PS5_GAMES, { name: "productReleaseDate", isAscending: false }, 12)
-  ]);
-  const deals = dealsRaw.filter(hasDiscount).slice(0, 6).map((product) => mapProductToOffer(product, "offer"));
-  const dealIds = new Set(deals.map((item) => item.id));
-  const upcoming = upcomingRaw.filter((product) => !dealIds.has(product.id)).slice(0, 4).map((product) => mapProductToOffer(product, "release"));
-  return [...deals, ...upcoming];
+async function browsePlayStation({ start, sort, genre, release, edition } = {}) {
+  const [name, order] = String(sort).split("_");
+  const sortBy = {
+    name: ["productName", "sales30", "webBasePrice", "productReleaseDate"].includes(name) ? name : "productReleaseDate",
+    isAscending: order === "asc"
+  };
+  const filters = [];
+  if (typeof genre === "string" && /^[A-Z_]{1,40}$/.test(genre)) filters.push("productGenres:" + genre);
+  if (["FULL_GAME", "GAME_BUNDLE", "PREMIUM_EDITION"].includes(edition))
+    filters.push("storeDisplayClassification:" + edition);
+  if (["last_thirty_days", "next_thirty_days", "future_release_date"].includes(release))
+    filters.push("productReleaseDate:" + release);
+  const offset = /^\d{1,6}$/.test(String(start)) ? Number(start) : 0;
+  const { products, pageInfo } = await fetchCategoryProducts(CATEGORIES.PS5_GAMES, sortBy, 24, offset, filters);
+  const games = products.filter((p) => p.id && p.name).map((p) => mapProductToOffer(p, p.skus?.some((s) => s.type === "PREORDER") ? "release" : "offer"));
+  return { games, count: products.length, total: pageInfo?.totalCount ?? offset + products.length };
+}
+async function loadSection(key, params, forceRefresh) {
+  const previous = cache.get(key);
+  if (!forceRefresh && previous && Date.now() - previous.time < getConfig().cacheDuration) {
+    return previous.games;
+  }
+  try {
+    const { games } = await browsePlayStation(params);
+    cache.set(key, { games, time: Date.now() });
+    return games;
+  } catch (error) {
+    console.warn("[PlayStation]", key, error.message);
+    return previous?.games ?? [];
+  }
 }
 async function getDeals({ forceRefresh = false } = {}) {
-  const { cacheDuration } = getConfig();
-  if (!forceRefresh && cache && Date.now() - cacheTime < cacheDuration) {
-    return cache;
-  }
-  const deals = await fetchDealsFromPlayStation();
-  if (deals.length === 0) {
-    throw new Error("PlayStation Store no devolvi\xF3 ofertas");
-  }
-  cache = deals;
-  cacheTime = Date.now();
-  return deals;
+  const [popular, recent, upcoming] = await Promise.all([
+    loadSection("popular", { sort: "sales30" }, forceRefresh),
+    loadSection("recent", { release: "last_thirty_days" }, forceRefresh),
+    loadSection("upcoming", { release: "future_release_date", sort: "productReleaseDate_asc" }, forceRefresh)
+  ]);
+  const offers = /* @__PURE__ */ new Map();
+  for (const game of popular) offers.set(game.id, { ...game, topSeller: true });
+  for (const game of recent) offers.set(game.id, { ...offers.get(game.id), ...game, recent: true });
+  for (const game of upcoming) offers.set(game.id, { ...offers.get(game.id), ...game, type: "release" });
+  if (!offers.size) throw new Error("PlayStation Store no devolvi\xF3 ofertas");
+  return [...offers.values()].sort((a, b) => Number(!!b.discountPercent) - Number(!!a.discountPercent));
 }
 
 // src/routes/store.js
 var router = (0, import_express.Router)();
+router.get("/playstation/page", async (req, res) => {
+  try {
+    res.json(await browsePlayStation(req.query));
+  } catch {
+    res.status(502).json({ error: "PlayStation Store no disponible" });
+  }
+});
+router.get("/steam/page", async (req, res) => {
+  try {
+    const input = req.query;
+    if (typeof input.assets === "string" && /^\d{1,10}(,\d{1,10}){0,24}$/.test(input.assets)) {
+      const request = {
+        ids: input.assets.split(",").map((id) => ({ appid: Number(id) })),
+        context: { language: "spanish", country_code: "US" },
+        data_request: { include_assets: true }
+      };
+      const endpoint = new URL("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/");
+      endpoint.searchParams.set("input_json", JSON.stringify(request));
+      const response2 = await fetch(endpoint, { signal: AbortSignal.timeout(5e3) });
+      if (!response2.ok) throw new Error("Steam " + response2.status);
+      return res.json(await response2.json());
+    }
+    const { appid, start, sort_by, specials, maxprice, category2, tags } = input;
+    const url = new URL(appid ? "https://store.steampowered.com/api/appdetails" : "https://store.steampowered.com/search/results/");
+    const params = url.searchParams;
+    params.set("cc", "US");
+    params.set("l", "spanish");
+    if (appid) {
+      if (!/^\d{1,10}$/.test(appid)) throw new Error("Invalid Steam ID");
+      params.set("appids", appid);
+      params.set("filters", "basic,price_overview,release_date,publishers,genres,screenshots,ratings");
+    } else {
+      params.set("infinite", "1");
+      params.set("category1", "998");
+      params.set("count", "25");
+      params.set("start", /^\d{1,7}$/.test(start) ? start : "0");
+      if (["Released_DESC", "Released_ASC", "Price_ASC", "Price_DESC", "Name_ASC", "Name_DESC"].includes(sort_by)) params.set("sort_by", sort_by);
+      if (specials === "1") params.set("specials", "1");
+      if (["free", "10", "20", "50"].includes(maxprice)) params.set("maxprice", maxprice);
+      if (category2 === "28") params.set("category2", "28");
+      if (/^\d{1,6}$/.test(tags)) params.set("tags", tags);
+    }
+    const response = await fetch(url, { signal: AbortSignal.timeout(12e3) });
+    if (!response.ok) throw new Error("Steam " + response.status);
+    res.json(await response.json());
+  } catch {
+    res.status(502).json({ error: "Steam no disponible" });
+  }
+});
+router.get("/steam", async (req, res) => {
+  try {
+    const { term } = req.query;
+    const query = typeof term === "string" ? term.trim().slice(0, 100) : "";
+    const endpoint = query ? "storesearch" : "featuredcategories";
+    const params = new URLSearchParams({ l: "spanish", cc: "US" });
+    if (query) params.set("term", query);
+    const response = await fetch("https://store.steampowered.com/api/" + endpoint + "/?" + params, {
+      signal: AbortSignal.timeout(1e4)
+    });
+    if (!response.ok) throw new Error("Steam " + response.status);
+    res.json(await response.json());
+  } catch {
+    res.status(502).json({ error: "Steam no disponible" });
+  }
+});
 router.get("/deals", async (req, res) => {
   try {
     const forceRefresh = req.query.refresh === "1";
@@ -23609,6 +23696,11 @@ function mapSearchItem(item, locale) {
     description: labels.join(" \xB7 ") || null,
     platforms: Array.isArray(item.platforms) ? item.platforms : [],
     coverUrl,
+    price: item.price?.isFree ? "Gratis" : item.price?.discountedPrice || item.price?.basePrice,
+    originalPrice: item.price?.discountedPrice && item.price.discountedPrice !== item.price.basePrice ? item.price.basePrice : void 0,
+    discountPercent: Number(item.price?.discountText?.match(/(\d+)\s*%/)?.[1]) || void 0,
+    logo: item.media?.find((m) => m.role === "LOGO")?.url,
+    screenshots: item.media?.filter((m) => m.role === "SCREENSHOT" && m.url).slice(0, 12).map((m) => m.url),
     backgroundUrl: pickMediaUrl(item.media, BACKGROUND_ROLES2),
     url: `https://store.playstation.com/${storePath}/${route}/${item.id}`,
     route

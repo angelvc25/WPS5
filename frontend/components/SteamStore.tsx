@@ -14,15 +14,17 @@ import {
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { searchPlayStation, isPlayStationUrl } from '../services/playStationCatalog';
 import { withArtwork } from '../services/steamCatalog';
 import { Sweep, SpinningBorder, useTravel, type Direction } from './FocusMotion';
-import { Explore, Detail, Cover } from './SteamStorePages';
+import { Explore, Detail, Cover, StoreGrid } from './SteamStorePages';
 import VirtualKeyboard from './VirtualKeyboard';
 import { soundService } from '@/services/soundService';
 import { searchSteam } from '@/services/steamSpecialsService';
 import type { StoreOffer } from '@/services/storeService';
 
 interface Props {
+  ps?: boolean;
   userId: string;
   offers: StoreOffer[];
   open: boolean;
@@ -43,6 +45,59 @@ const fill = StyleSheet.absoluteFillObject;
 const muted = '#aaa9ac';
 const light = (fontSize: number, color = 'white') => ({ fontFamily: 'SSTLight', color, fontSize });
 const bold = (fontSize: number, color = 'white') => ({ fontFamily: 'SSTBold', color, fontSize });
+
+// Animate only the incoming page so rapid changes never leave two input handlers active.
+function useStoreTransition(page: number) {
+  const content = useRef<View>(null);
+  const background = useRef<View>(null);
+  const explore = useRef<View>(null);
+  const marker = useRef<View>(null);
+  const previous = useRef(page);
+  const lastMarker = useRef<DOMRect | undefined>(undefined);
+
+  React.useLayoutEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const from = previous.current;
+    previous.current = page;
+    const bar = marker.current as unknown as HTMLElement | null;
+    const before = lastMarker.current;
+    const after = bar?.getBoundingClientRect();
+    lastMarker.current = after;
+    if (page === from || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
+    const last = tabs.length - 1;
+    const wrap = (from === last && page === 0) || (from === 0 && page === last);
+    const direction = Math.sign(page - from) * (wrap ? -1 : 1);
+    const animations: Animation[] = [];
+    function enter(view: View | null, transform: string, duration: number, opacity: number) {
+      const node = view as unknown as HTMLElement | null;
+      if (!node?.animate) return;
+      animations.push(
+        node.animate(
+          [
+            { transform, opacity },
+            { transform: 'none', opacity: 1 },
+          ],
+          { duration, easing: 'cubic-bezier(.18,.78,.22,1)' },
+        ),
+      );
+    }
+
+    enter(page === 4 ? explore.current : content.current, 'translate3d(' + direction * 4 + '%,0,0)', 310, 0.12);
+    if (page !== 4) {
+      enter(background.current, 'translate3d(' + direction * 1.2 + '%,0,0) scale(1.045)', 460, 0.22);
+      if (before?.width && after?.width && !wrap && from !== 4) {
+        const dx = before.left + before.width / 2 - after.left - after.width / 2;
+        enter(marker.current, 'translateX(' + dx + 'px) scaleX(' + before.width / after.width + ')', 255, 0.85);
+      } else {
+        enter(marker.current, 'scaleX(.32)', 230, 0);
+      }
+    }
+    return () => animations.forEach((animation) => animation.cancel());
+  }, [page]);
+
+  return { content, background, explore, marker };
+}
 
 function Price({ game, size, showDiscount = true }: { game: StoreOffer; size: number; showDiscount?: boolean }) {
   return (
@@ -92,7 +147,9 @@ function Backdrop({ game }: { game: StoreOffer }) {
   const [failedUri, setFailedUri] = useState<string>();
   return (
     <Image
-      source={{ uri: failedUri === game.backgroundImage ? game.image : game.backgroundImage }}
+      source={{
+        uri: !game.backgroundImage || failedUri === game.backgroundImage ? game.image : game.backgroundImage,
+      }}
       onError={() => setFailedUri(game.backgroundImage)}
       style={fill}
       contentFit="cover"
@@ -101,10 +158,11 @@ function Backdrop({ game }: { game: StoreOffer }) {
   );
 }
 
-const discoverHero = 358;
-const discoverHeight = (banner: boolean) => (banner ? 664 : 496);
+const showcaseHero = 358;
+const showcaseHeight = (banner: boolean) => (banner ? 664 : 496);
 
 interface DiscoveryTileProps {
+  ps: boolean;
   game: StoreOffer;
   scale: number;
   active: boolean;
@@ -114,7 +172,7 @@ interface DiscoveryTileProps {
   open: () => void;
 }
 
-function DiscoveryTile({ game, scale, active, saved, banner, direction, open }: DiscoveryTileProps) {
+function DiscoveryTile({ ps, game, scale, active, saved, banner, direction, open }: DiscoveryTileProps) {
   const s = (v: number) => v * scale;
   const sale = !!game.discountPercent;
   return (
@@ -154,7 +212,13 @@ function DiscoveryTile({ game, scale, active, saved, banner, direction, open }: 
         {banner ? (
           <View style={{ ...fill, justifyContent: 'center', paddingLeft: s(64), gap: s(20) }}>
             <Text style={[bold(s(19), '#ffe4a4'), { letterSpacing: s(2.6) }]}>
-              {sale ? 'OFERTA ESPECIAL' : 'DESTACADO EN STEAM'}
+              {sale
+                ? 'OFERTA ESPECIAL'
+                : game.type === 'release'
+                  ? 'PRÓXIMAMENTE'
+                  : ps
+                    ? 'NOVEDAD EN PLAYSTATION'
+                    : 'NOVEDAD EN STEAM'}
             </Text>
             <Brand game={game} scale={scale * 0.81} />
             {sale && (
@@ -225,7 +289,7 @@ function DiscoveryTile({ game, scale, active, saved, banner, direction, open }: 
                       },
                     ]}
                   >
-                    STEAM
+                    {ps ? game.platforms?.join(' / ') || 'PlayStation' : 'STEAM'}
                   </Text>
                   {game.controller && <Ionicons name="game-controller" color="#eee" size={s(28)} />}
                 </View>
@@ -251,13 +315,14 @@ function DiscoveryTile({ game, scale, active, saved, banner, direction, open }: 
   );
 }
 
-function readSaved(key: string): StoreOffer[] {
+function readSaved(key: string, ps: boolean): StoreOffer[] {
   try {
     const games = JSON.parse(localStorage.getItem(key) || '[]');
     return Array.isArray(games)
-      ? games.filter(
-          (g) =>
-            /^steam_\d+$/.test(g?.id) && g.url === 'https://store.steampowered.com/app/' + g.id.slice(6) + '/',
+      ? games.filter((g) =>
+          ps
+            ? typeof g?.id === 'string' && isPlayStationUrl(g.url)
+            : /^steam_\d+$/.test(g?.id) && g.url === 'https://store.steampowered.com/app/' + g.id.slice(6) + '/',
         )
       : [];
   } catch {
@@ -269,10 +334,15 @@ export default function SteamStore(props: Props) {
   const { width, height } = useWindowDimensions();
   const scale = Math.min(width / 1920, height / 1080);
   const game = props.offers[0];
+  const name = props.ps ? 'PlayStation Store' : 'Steam';
   if (props.open) return <Catalog {...props} scale={scale} />;
   return (
     <View style={[props.previewStyle, { paddingTop: 160 * scale, paddingLeft: width * 0.078 }]}>
-      <Pressable onPress={props.enter} accessibilityRole="button" accessibilityLabel="Abrir Steam Store">
+      <Pressable
+        onPress={props.enter}
+        accessibilityRole="button"
+        accessibilityLabel={props.ps ? 'Abrir PlayStation Store' : 'Abrir Steam Store'}
+      >
         {game && <Brand key={game.id} game={game} scale={scale} />}
         <View style={[row, { gap: 24 * scale, marginVertical: 28 * scale }]}>
           <Text
@@ -291,7 +361,7 @@ export default function SteamStore(props: Props) {
           {game && <Price game={game} size={24 * scale} />}
         </View>
         <Text style={light(26 * scale)}>
-          {props.failed ? 'Steam sin actualizar' : !game ? 'Consultando Steam…' : 'Destacados de Steam'}
+          {props.failed ? name + ' sin actualizar' : !game ? 'Consultando ' + name + '…' : 'Destacados de ' + name}
         </Text>
         <View style={[row, { gap: 22 * scale, marginTop: 16 * scale, overflow: 'hidden' }]}>
           {props.offers.slice(0, 7).map((g) => (
@@ -307,6 +377,7 @@ export default function SteamStore(props: Props) {
 }
 
 function Catalog({
+  ps = false,
   scale,
   offers,
   close,
@@ -317,11 +388,14 @@ function Catalog({
   refresh,
 }: Props & { scale: number }) {
   const s = (v: number) => v * scale;
-  const key = 'steam-saved:' + userId;
-  const [saved, setSaved] = useState(() => readSaved(key));
+  const name = ps ? 'PlayStation Store' : 'Steam';
+  const title = ps ? name : 'Steam Store';
+  const key = (ps ? 'ps5-saved:' : 'steam-saved:') + userId;
+  const [saved, setSaved] = useState(() => readSaved(key, ps));
   const [exploring, setExploring] = useState(false);
   const [detail, setDetail] = useState<StoreOffer | null>(null);
   const [tab, setTab] = useState(0);
+  const motion = useStoreTransition(exploring ? 4 : tab);
   const [nav, setNav] = useState(0);
   const [line, setLine] = useState(0);
   const [col, setCol] = useState(0);
@@ -339,24 +413,24 @@ function Catalog({
     if (!term) return;
     let current = true;
     setResults([]);
-    setStatus('Buscando en Steam…');
-    searchSteam(term)
+    setStatus('Buscando en ' + name + '…');
+    (ps ? searchPlayStation(term) : searchSteam(term).then(withArtwork))
       .then((items) => {
         if (!current) return;
         setResults(items);
         setStatus(items.length ? '' : 'No se encontraron resultados');
       })
       .catch(() => {
-        if (current) setStatus('No se pudo consultar Steam. Pulsa Actualizar para reintentar.');
+        if (current) setStatus('No se pudo consultar ' + name + '. Pulsa Actualizar para reintentar.');
       });
     return () => {
       current = false;
     };
-  }, [term, attempt]);
+  }, [term, attempt, ps, name]);
 
   const [artwork, setArtwork] = useState<{ source: StoreOffer[]; games: StoreOffer[] }>();
   useEffect(() => {
-    if (!offers.length) return;
+    if (ps || !offers.length) return;
     let current = true;
     withArtwork(offers).then((games) => {
       if (current) setArtwork({ source: offers, games });
@@ -364,14 +438,16 @@ function Catalog({
     return () => {
       current = false;
     };
-  }, [offers]);
+  }, [offers, ps]);
   const catalog = artwork?.source === offers ? artwork.games : offers;
   const sections = useMemo(() => {
     const deals = catalog.filter((g) => g.discountPercent && g.type === 'offer');
-    const latest = catalog.filter((g) => g.steamCategory === 'new_releases');
+    const latest = catalog.filter((g) => (ps ? g.recent : g.steamCategory === 'new_releases'));
     const popular = catalog.filter((g) => g.topSeller);
     const soon = catalog.filter((g) => g.type === 'release');
-    const collection = saved.map((g) => catalog.find((o) => o.id === g.id) ?? g);
+    const collection = saved.map(
+      (g) => catalog.find((o) => o.id === g.id) ?? results.find((o) => o.id === g.id) ?? g,
+    );
     const group = (name: string, items: StoreOffer[], banner = false) => ({ name, items, banner });
     const promotions = deals
       .filter((g) => !g.expires || g.expires * 1000 > Date.now())
@@ -379,65 +455,105 @@ function Catalog({
     const ad = (name: string, index: number) => group(name, promotions.slice(index, index + 1), true);
     const fresh = group('Recién llegados', latest);
     const future = group('Próximos lanzamientos', soon);
+    const showcaseRows = (title: string, highlight: string, more: string, games: StoreOffer[]) => {
+      const split = Math.max(1, Math.min(8, Math.floor(games.length / 2)));
+      return [
+        group(title, games.slice(0, split)),
+        group(highlight, games.slice(split, split + 1), true),
+        group(more, games.slice(split + 1)),
+      ];
+    };
     const lists = [
       [
-        group(
-          'Ofertas destacadas',
-          catalog.filter((g) => g.steamCategory === 'specials'),
-        ),
+        group('Ofertas destacadas', ps ? deals : catalog.filter((g) => g.steamCategory === 'specials')),
         fresh,
         ad('Destacado', 0),
         group('Lo más vendido', popular),
-        ad('Más ofertas en Steam', 1),
+        ad('Más ofertas en ' + name, 1),
         future,
         group(
           'Gratis',
           catalog.filter((g) => g.price === 'Gratis'),
         ),
       ],
+      showcaseRows('Mayores descuentos', 'Oferta destacada', 'Más ofertas', promotions),
       [
-        group(
-          'Mayores descuentos',
-          deals.sort((a, b) => b.discountPercent! - a.discountPercent!),
-        ),
-      ],
-      [
-        fresh,
+        ...showcaseRows('Recién llegados', 'Estreno destacado', 'Más novedades', latest),
         group(
           'Con soporte completo para mando',
           latest.filter((g) => g.controller),
         ),
       ],
-      [future],
+      showcaseRows('Próximos lanzamientos', 'Lanzamiento destacado', 'Más por llegar', soon),
       [],
       [group('Guardados en este perfil', collection)],
       [group('Resultados para «' + term + '»', results)],
     ];
     return lists[tab].filter((g) => g.items.length);
-  }, [catalog, saved, tab, term, results]);
+  }, [catalog, saved, tab, term, results, ps, name]);
 
   const y = Math.min(line, sections.length - 1);
   const items = sections[Math.max(0, y)]?.items ?? [];
   const x = Math.min(col, items.length - 1);
   const game = items[Math.max(0, x)];
   const favorite = game && saved.some((g) => g.id === game.id);
-  const discover = tab === 0;
+  const showcase = tab >= 0 && tab <= 3;
   const travel = useTravel(y * 2000 + x, 1000);
-  const step = s(discover ? 402 : 360);
-  const sectionHeight = s(338);
-  const offset = discover
+  const step = s(402);
+  const [gridScroll, setGridScroll] = useState(0);
+  const [gridHeight, setGridHeight] = useState(0);
+  const gridRow = showcase ? 0 : Math.floor(Math.max(0, x) / 5);
+  const gridStep = s(320);
+  const gridHeader = s(98);
+  const manualRow = useRef<number | null>(null);
+  const offset = showcase
     ? y <= 0
       ? 0
-      : s(discoverHero + sections.slice(0, y).reduce((sum, item) => sum + discoverHeight(item.banner), 0))
-    : y > 0
-      ? y * sectionHeight
+      : s(showcaseHero + sections.slice(0, y).reduce((sum, item) => sum + showcaseHeight(item.banner), 0))
+    : gridRow > 0
+      ? gridHeader + gridRow * gridStep - s(12)
       : 0;
   useEffect(() => {
+    if (!showcase && manualRow.current === gridRow) {
+      manualRow.current = null;
+      return;
+    }
     vertical.current?.scrollTo({ y: offset, animated: true });
-  }, [offset, tab]);
+  }, [offset, tab, gridRow, showcase]);
   useEffect(() => {
-    rails.current[Math.max(0, y)]?.scrollTo({ x: Math.max(0, x - 1) * step, animated: true });
-  }, [x, y, step, tab]);
+    if (showcase) rails.current[Math.max(0, y)]?.scrollTo({ x: Math.max(0, x - 1) * step, animated: true });
+  }, [x, y, step, tab, showcase]);
+
+  useEffect(() => {
+    if (showcase || y < 0 || detail || exploring || typing) return;
+    if (col !== x) setCol(x);
+    const top = gridHeader + gridRow * gridStep - gridScroll;
+    if (!gridHeight || (top >= 0 && top + s(296) <= gridHeight)) return;
+    const timer = setTimeout(() => {
+      const first = Math.max(0, Math.ceil((gridScroll - gridHeader) / gridStep));
+      const target = Math.min(items.length - 1, first * 5 + (x % 5));
+      if (target !== x) {
+        manualRow.current = Math.floor(target / 5);
+        setCol(target);
+      }
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [
+    showcase,
+    y,
+    detail,
+    exploring,
+    typing,
+    col,
+    x,
+    gridHeader,
+    gridHeight,
+    gridRow,
+    gridStep,
+    gridScroll,
+    items.length,
+    scale,
+  ]);
 
   function toggle(g: StoreOffer) {
     const next = saved.some((o) => o.id === g.id)
@@ -455,13 +571,14 @@ function Catalog({
   }
   async function visit(g: StoreOffer) {
     try {
+      if (ps && !isPlayStationUrl(g.url)) throw new Error();
       const api = typeof window !== 'undefined' && (window as any).electronAPI;
       if (api?.openExternalUrl) {
         const result = await api.openExternalUrl(g.url);
         if (result?.success === false) throw new Error();
       } else await Linking.openURL(g.url);
     } catch {
-      setNotice('No se pudo abrir Steam');
+      setNotice('No se pudo abrir ' + name);
     }
   }
   function select(i: number) {
@@ -485,6 +602,7 @@ function Catalog({
       setTyping(true);
       return;
     }
+    if (i !== tab) setGridScroll(0);
     setTab(i);
     setLine(0);
     setCol(0);
@@ -512,12 +630,16 @@ function Catalog({
       if (k === 'q' || k === 'e') {
         select(tab === tabs.length ? 0 : (tab + (k === 'q' ? tabs.length - 1 : 1)) % tabs.length);
       } else if (k === 't' || k === '/') select(tabs.length);
-      else if (k === 'x' && game) toggle(game);
+      else if (k === 'x' && game && y >= 0) toggle(game);
+      else if (!showcase && y >= 0 && k === 'ArrowDown') {
+        if ((gridRow + 1) * 5 < items.length) setCol(Math.min(x + 5, items.length - 1));
+      } else if (!showcase && y >= 0 && k === 'ArrowUp' && gridRow > 0) setCol(x - 5);
       else if (k === 'ArrowUp') setLine(Math.max(-1, y - 1));
       else if (k === 'ArrowDown') setLine(Math.min(sections.length - 1, y + 1));
       else if (k === 'ArrowLeft' || k === 'ArrowRight') {
         const d = k === 'ArrowLeft' ? -1 : 1;
         if (y < 0) setNav(Math.max(0, Math.min(tabs.length + 2, nav + d)));
+        else if (!showcase && d < 0 && x % 5 === 0) return;
         else if (!sections[y]?.banner) setCol(Math.max(0, Math.min(items.length - 1, x + d)));
       } else if (k === 'Enter' || k === ' ') {
         soundService.playActivation();
@@ -537,9 +659,9 @@ function Catalog({
       : tab === 5
         ? 'Pulsa □ o X sobre un juego para guardarlo aquí.'
         : loading
-          ? 'Consultando Steam…'
+          ? 'Consultando ' + name + '…'
           : failed
-            ? 'No se pudo conectar con Steam. Pulsa Actualizar.'
+            ? 'No se pudo conectar con ' + name + '. Pulsa Actualizar.'
             : 'No hay títulos disponibles en esta sección.';
   const clock = updatedAt
     ? new Date(updatedAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })
@@ -556,8 +678,8 @@ function Catalog({
   const hero = (
     <View
       style={{
-        paddingHorizontal: discover ? '8.96%' : '8%',
-        height: s(discover ? discoverHero : 406),
+        paddingHorizontal: '8.96%',
+        height: s(showcaseHero),
         justifyContent: 'flex-end',
         paddingBottom: s(36),
         gap: s(15),
@@ -611,16 +733,14 @@ function Catalog({
       onRequestClose={Platform.OS === 'web' ? undefined : close}
     >
       <View style={{ flex: 1, backgroundColor: '#060709' }}>
-        {discover && (
-          <LinearGradient
-            style={fill}
-            colors={['#030507', '#101113', '#241e1d']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0.75 }}
-          />
-        )}
-        {(!discover || y <= 0) && (
-          <View style={{ ...fill, bottom: '18%' }}>
+        <LinearGradient
+          style={fill}
+          colors={showcase ? ['#030507', '#101113', '#241e1d'] : ['#020306', '#08090a', '#171718']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0.75 }}
+        />
+        {showcase && y <= 0 && (
+          <View ref={motion.background} style={{ ...fill, bottom: '18%' }}>
             {game && <Backdrop key={game.id} game={game} />}
             <LinearGradient
               style={fill}
@@ -635,17 +755,17 @@ function Catalog({
             />
           </View>
         )}
-        <View style={{ paddingHorizontal: discover ? '8.96%' : '8%', paddingTop: s(34) }}>
+        <View style={{ paddingHorizontal: '8.96%', paddingTop: s(34) }}>
           <View style={[row, { gap: s(18) }]}>
             <Image
-              source={require('@/assets/images/SteamStore.png')}
+              source={ps ? require('@/assets/images/Store.png') : require('@/assets/images/SteamStore.png')}
               style={{ width: s(64), height: s(64) }}
               contentFit="contain"
             />
-            <Text style={light(s(34))}>Steam Store</Text>
+            <Text style={light(s(34))}>{title}</Text>
             <View style={{ flex: 1 }} />
             <Text style={light(s(19), failed ? '#ffd398' : muted)}>
-              EE. UU. · USD{' '}
+              {!ps && 'EE. UU. · USD '}
               {loading
                 ? 'Actualizando…'
                 : failed
@@ -679,9 +799,11 @@ function Catalog({
                   ) : (
                     <Ionicons name={icons[i - tabs.length]} color={color} size={s(30)} />
                   )}
-                  {tab === i && !focused && (
+                  {tab === i && (
                     <View
+                      ref={motion.marker}
                       style={{
+                        opacity: focused ? 0 : 1,
                         position: 'absolute',
                         bottom: 0,
                         left: '20%',
@@ -696,121 +818,79 @@ function Catalog({
             })}
           </View>
         </View>
-        {!discover && hero}
-        <ScrollView
-          ref={vertical}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: s(420) }}
-        >
-          {discover && hero}
-          {sections.map((section, r) =>
-            discover ? (
-              <View key={section.name} style={{ height: s(discoverHeight(section.banner)) }}>
-                <Text style={[light(s(26), '#e3e3e4'), { marginLeft: '8.96%', height: s(54) }]}>
-                  {section.name}
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  ref={(node) => {
-                    rails.current[r] = node;
-                  }}
-                  contentContainerStyle={{ paddingHorizontal: '8.96%', paddingTop: s(10), gap: s(32) }}
-                >
-                  {section.items.map((g, c) => (
-                    <DiscoveryTile
-                      key={g.id}
-                      game={g}
-                      active={r === y && c === x && !detail && !exploring && !typing}
-                      direction={travel}
-                      scale={scale}
-                      banner={section.banner}
-                      saved={saved.some((o) => o.id === g.id)}
-                      open={() => {
-                        setLine(r);
-                        if (!section.banner) setCol(c);
-                        setDetail(g);
+        <View ref={motion.content} style={{ flex: 1, overflow: 'hidden' }}>
+          <ScrollView
+            key={tab + ':' + term}
+            ref={vertical}
+            onLayout={showcase ? undefined : (e) => setGridHeight(e.nativeEvent.layout.height)}
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onScroll={showcase ? undefined : (e) => setGridScroll(e.nativeEvent.contentOffset.y)}
+            contentContainerStyle={{ paddingBottom: showcase ? s(420) : s(24) }}
+          >
+            {showcase ? (
+              <>
+                {hero}
+                {sections.map((section, r) => (
+                  <View key={section.name} style={{ height: s(showcaseHeight(section.banner)) }}>
+                    <Text style={[light(s(26), '#e3e3e4'), { marginLeft: '8.96%', height: s(54) }]}>
+                      {section.name}
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      ref={(node) => {
+                        rails.current[r] = node;
                       }}
-                    />
-                  ))}
-                </ScrollView>
-              </View>
-            ) : (
-              <View key={section.name} style={{ height: sectionHeight }}>
-                <Text numberOfLines={1} style={[light(s(28)), { marginHorizontal: '8%', height: s(46) }]}>
-                  {section.name}
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  ref={(node) => {
-                    rails.current[r] = node;
-                  }}
-                  contentContainerStyle={{ paddingHorizontal: '8%', gap: s(20), paddingTop: s(6) }}
-                >
-                  {section.items.map((g, c) => {
-                    const active = r === y && c === x;
-                    return (
-                      <Pressable
-                        key={g.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={g.title + ' ' + g.price}
-                        onPress={() => {
-                          setLine(r);
-                          setCol(c);
-                          setDetail(g);
-                        }}
-                        style={{
-                          width: s(340),
-                          height: s(268),
-                          borderWidth: s(3),
-                          borderColor: active ? 'white' : 'transparent',
-                          borderRadius: s(9),
-                          padding: s(4),
-                        }}
-                      >
-                        <View
-                          style={{
-                            flex: 1,
-                            backgroundColor: active ? '#252529' : '#111214',
-                            borderRadius: s(4),
-                            overflow: 'hidden',
+                      contentContainerStyle={{ paddingHorizontal: '8.96%', paddingTop: s(10), gap: s(32) }}
+                    >
+                      {section.items.map((g, c) => (
+                        <DiscoveryTile
+                          ps={ps}
+                          key={g.id}
+                          game={g}
+                          active={r === y && c === x && !detail && !exploring && !typing}
+                          direction={travel}
+                          scale={scale}
+                          banner={section.banner}
+                          saved={saved.some((o) => o.id === g.id)}
+                          open={() => {
+                            setLine(r);
+                            if (!section.banner) setCol(c);
+                            setDetail(g);
                           }}
-                        >
-                          <Image
-                            source={{ uri: g.image }}
-                            style={{ width: '100%', height: s(182) }}
-                            contentFit={g.steamCategory === 'search' ? 'contain' : 'cover'}
-                          />
-                          <View style={{ paddingHorizontal: s(13), paddingTop: s(6), gap: s(6) }}>
-                            <Text numberOfLines={1} style={light(s(20))}>
-                              {g.title}
-                            </Text>
-                            <Price game={g} size={s(18)} />
-                          </View>
-                          {saved.some((o) => o.id === g.id) && (
-                            <View
-                              style={{
-                                position: 'absolute',
-                                right: s(9),
-                                top: s(9),
-                                padding: s(7),
-                                borderRadius: 40,
-                                backgroundColor: '#081222cc',
-                              }}
-                            >
-                              <Ionicons name="heart" color="white" size={s(19)} />
-                            </View>
-                          )}
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            ),
-          )}
-        </ScrollView>
+                        />
+                      ))}
+                    </ScrollView>
+                  </View>
+                ))}
+              </>
+            ) : (
+              <>
+                <View
+                  style={{ height: gridHeader, justifyContent: 'center', alignSelf: 'center', width: s(1576) }}
+                >
+                  <Text numberOfLines={1} style={light(s(27))}>
+                    {sections[0]?.name ?? message}
+                  </Text>
+                </View>
+                <StoreGrid
+                  ps={ps}
+                  games={items}
+                  index={x}
+                  saved={saved}
+                  paused={y < 0 || !!detail || exploring || typing}
+                  scroll={gridScroll - gridHeader}
+                  open={(g, i) => {
+                    setLine(0);
+                    setCol(i);
+                    setDetail(g);
+                  }}
+                />
+              </>
+            )}
+          </ScrollView>
+        </View>
         <View
           style={[
             row,
@@ -823,28 +903,32 @@ function Catalog({
           ]}
         >
           <Text style={light(s(19), muted)}>
-            {notice || (game && y >= 0 ? x + 1 + ' / ' + items.length : 'Steam Store')}
+            {notice || (game && y >= 0 ? x + 1 + ' / ' + items.length : title)}
           </Text>
           <Text style={light(s(19))}>
             L1 / R1 Pestañas △ Buscar □ {favorite ? 'Quitar' : 'Guardar'} ✕ Seleccionar ○ Volver
           </Text>
         </View>
         {exploring && (
-          <Explore
-            paused={!!detail}
-            saved={saved}
-            toggle={toggle}
-            preview={offers[0]}
-            open={setDetail}
-            close={() => {
-              setExploring(false);
-              setNav(tab);
-            }}
-            change={(d) => select(4 + d)}
-          />
+          <View ref={motion.explore} style={fill}>
+            <Explore
+              ps={ps}
+              paused={!!detail}
+              saved={saved}
+              toggle={toggle}
+              preview={offers[0]}
+              open={setDetail}
+              close={() => {
+                setExploring(false);
+                setNav(tab);
+              }}
+              change={(d) => select(4 + d)}
+            />
+          </View>
         )}
         {detail && (
           <Detail
+            ps={ps}
             game={detail}
             scale={scale}
             saved={saved.some((g) => g.id === detail.id)}
@@ -864,6 +948,7 @@ function Catalog({
           onClose={() => setTyping(false)}
           onConfirm={(value) => {
             if (!value.trim()) return;
+            setGridScroll(0);
             setTerm(value.trim());
             retry();
             setTab(tabs.length);

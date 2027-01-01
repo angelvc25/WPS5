@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, Pressable, ScrollView, useWindowDimensions } fr
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { browseSteam, filters, getSteamDetail, type SteamDetail } from '../services/steamCatalog';
+import { browsePlayStation, psFilters, getPlayStationDetail } from '../services/playStationCatalog';
+import { browseSteam, filters as steamFilters, getSteamDetail, type SteamDetail } from '../services/steamCatalog';
 import type { StoreOffer } from '../services/storeService';
 import { SpinningBorder, Sweep, useTravel } from './FocusMotion';
 import { soundService } from '@/services/soundService';
@@ -43,13 +44,128 @@ export function Cover({ game }: { game: StoreOffer }) {
       style={fill}
       contentPosition="center"
       contentFit="cover"
-      source={{ uri: failed === src ? game.image : src }}
+      source={{ uri: !src || failed === src ? game.image : src }}
       onError={() => setFailed(src)}
     />
   );
 }
 
+interface StoreGridProps {
+  ps: boolean;
+  games: StoreOffer[];
+  saved: StoreOffer[];
+  index: number;
+  paused: boolean;
+  scroll: number;
+  bottomSpace?: number;
+  open: (game: StoreOffer, index: number) => void;
+}
+
+export function StoreGrid({ ps, games, saved, index, paused, scroll, bottomSpace = 0, open }: StoreGridProps) {
+  const { width, height } = useWindowDimensions();
+  const scale = Math.min(width / 1920, height / 1080);
+  const s = (v: number) => scale * v;
+  const step = s(320);
+  const card = s(296);
+  const margin = (width - s(1576)) / 2;
+  const travel = useTravel(index, 5);
+  const from = Math.max(0, Math.floor(scroll / step) - 1);
+  const end = from + Math.ceil(height / step) + 3;
+  return (
+    <View style={{ marginHorizontal: margin, height: Math.ceil(games.length / 5) * step + bottomSpace }}>
+      {games.slice(from * 5, end * 5).map((g, n) => {
+        const i = from * 5 + n;
+        const focused = i === index && !paused;
+        return (
+          <Pressable
+            key={g.id}
+            accessibilityLabel={g.title + ' ' + g.price}
+            accessibilityRole="button"
+            accessibilityState={{ selected: focused }}
+            onPress={() => {
+              open(g, i);
+            }}
+            style={{
+              position: 'absolute',
+              top: Math.floor(i / 5) * step,
+              left: (i % 5) * step,
+              width: card,
+              height: card,
+              zIndex: focused ? 1 : 0,
+            }}
+          >
+            {focused && (
+              <>
+                <SpinningBorder />
+                <Sweep direction={travel} radius={s(3)} />
+              </>
+            )}
+            <View style={[fill, { backgroundColor: '#18181a' }]} />
+            <Cover game={g} />
+            <LinearGradient
+              style={fill}
+              colors={['#00000000', '#00000077', '#000000f5']}
+              locations={[focused ? 0.25 : 0.5, 0.77, 1]}
+            />
+            {saved.some((o) => o.id === g.id) && (
+              <Ionicons
+                name="heart"
+                size={s(24)}
+                color="white"
+                style={{ position: 'absolute', right: s(16), top: s(16) }}
+              />
+            )}
+            <View style={{ position: 'absolute', bottom: s(18), left: s(16), right: s(12), gap: s(13) }}>
+              {focused && (
+                <View style={[row, { gap: s(8) }]}>
+                  <Text
+                    style={[
+                      font(s(15), true, '#111'),
+                      {
+                        paddingHorizontal: s(12),
+                        paddingVertical: s(5),
+                        backgroundColor: '#ddd',
+                        borderRadius: s(4),
+                      },
+                    ]}
+                  >
+                    {ps ? g.platforms?.join(' / ') || 'PlayStation' : 'STEAM'}
+                  </Text>
+                  {!!g.discountPercent && (
+                    <Text
+                      style={[
+                        font(s(15), true, '#ffcb40'),
+                        { borderColor: '#a57d22', borderWidth: s(2), padding: s(4) },
+                      ]}
+                    >
+                      −{g.discountPercent} %
+                    </Text>
+                  )}
+                </View>
+              )}
+              {focused && (
+                <Text numberOfLines={1} style={font(s(22))}>
+                  {g.title}
+                </Text>
+              )}
+              <View style={[row, { gap: s(10) }]}>
+                <Text style={font(s(18), true)}>{g.price}</Text>
+                {!!g.originalPrice && (
+                  <Text style={[font(s(17), true, '#aaa'), { textDecorationLine: 'line-through' }]}>
+                    {g.originalPrice}
+                  </Text>
+                )}
+              </View>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 interface ExploreProps {
+  ps: boolean;
   paused: boolean;
   close: () => void;
   change: (direction: number) => void;
@@ -58,7 +174,9 @@ interface ExploreProps {
   saved: StoreOffer[];
   preview?: StoreOffer;
 }
-export function Explore({ paused, close, change, open, toggle, saved, preview }: ExploreProps) {
+export function Explore({ ps, paused, close, change, open, toggle, saved, preview }: ExploreProps) {
+  const filters = ps ? psFilters : steamFilters;
+  const browse = ps ? browsePlayStation : browseSteam;
   const { width, height } = useWindowDimensions();
   const scale = Math.min(width / 1920, height / 1080);
   const s = (v: number) => scale * v;
@@ -80,7 +198,7 @@ export function Explore({ paused, close, change, open, toggle, saved, preview }:
     let current = true;
     setLoading(true);
     setError(false);
-    browseSteam(selection, start)
+    browse(selection, start)
       .then((page) => {
         if (!current) return;
         setGames((old) =>
@@ -98,8 +216,8 @@ export function Explore({ paused, close, change, open, toggle, saved, preview }:
     return () => {
       current = false;
     };
-  }, [selection, start, retry]);
-  const travel = useTravel(index, 5);
+  }, [selection, start, retry, browse]);
+
   const line = Math.floor(index / 5);
   const manualRow = useRef<number | null>(null);
   const step = s(320);
@@ -212,14 +330,13 @@ export function Explore({ paused, close, change, open, toggle, saved, preview }:
     }, 220);
     return () => clearTimeout(timer);
   }, [paused, games.length, side, panel, header, scale, line, step, scroll, height, index]);
-  const card = s(296);
+
   const margin = (width - s(1576)) / 2;
   const activeFilters = selection
     .slice(1)
     .map((v, i) => (v ? filters[i + 1].name + ' · ' + filters[i + 1].options[v] : ''))
     .filter(Boolean);
-  const from = Math.max(0, Math.floor((scroll - header) / step) - 1);
-  const end = from + Math.ceil(height / step) + 3;
+
   return (
     <View style={screen}>
       <LinearGradient
@@ -235,7 +352,9 @@ export function Explore({ paused, close, change, open, toggle, saved, preview }:
         onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)}
       >
         <View style={{ height: header, marginHorizontal: margin }}>
-          <Text style={[font(s(48)), { position: 'absolute', bottom: s(101) }]}>Todos los juegos de Steam</Text>
+          <Text style={[font(s(48)), { position: 'absolute', bottom: s(101) }]}>
+            Todos los juegos de {ps ? 'PS5' : 'Steam'}
+          </Text>
           {preview && (
             <Pressable
               onPress={() => open(preview)}
@@ -249,102 +368,26 @@ export function Explore({ paused, close, change, open, toggle, saved, preview }:
                   { position: 'absolute', left: s(24), bottom: s(20), letterSpacing: s(2) },
                 ]}
               >
-                DESTACADO EN STEAM
+                {ps ? 'DESTACADO EN PLAYSTATION' : 'DESTACADO EN STEAM'}
               </Text>
             </Pressable>
           )}
         </View>
         <View style={{ height: s(58) }} />
-        <View style={{ marginHorizontal: margin, height: Math.ceil(games.length / 5) * step + height - step }}>
-          {games.slice(from * 5, end * 5).map((g, n) => {
-            const i = from * 5 + n;
-            const focused = i === index && !side && !panel && !paused;
-            return (
-              <Pressable
-                key={g.id}
-                accessibilityLabel={g.title + ' ' + g.price}
-                accessibilityRole="button"
-                onPress={() => {
-                  setIndex(i);
-                  setSide(false);
-                  open(g);
-                }}
-                style={{
-                  position: 'absolute',
-                  top: Math.floor(i / 5) * step,
-                  left: (i % 5) * step,
-                  width: card,
-                  height: card,
-                  zIndex: focused ? 1 : 0,
-                }}
-              >
-                {focused && (
-                  <>
-                    <SpinningBorder />
-                    <Sweep direction={travel} radius={s(3)} />
-                  </>
-                )}
-                <View style={[fill, { backgroundColor: '#18181a' }]} />
-                <Cover game={g} />
-                <LinearGradient
-                  style={fill}
-                  colors={['#00000000', '#00000077', '#000000f5']}
-                  locations={[focused ? 0.25 : 0.5, 0.77, 1]}
-                />
-                {saved.some((o) => o.id === g.id) && (
-                  <Ionicons
-                    name="heart"
-                    size={s(24)}
-                    color="white"
-                    style={{ position: 'absolute', right: s(16), top: s(16) }}
-                  />
-                )}
-                <View style={{ position: 'absolute', bottom: s(18), left: s(16), right: s(12), gap: s(13) }}>
-                  {focused && (
-                    <View style={[row, { gap: s(8) }]}>
-                      <Text
-                        style={[
-                          font(s(15), true, '#111'),
-                          {
-                            paddingHorizontal: s(12),
-                            paddingVertical: s(5),
-                            backgroundColor: '#ddd',
-                            borderRadius: s(4),
-                          },
-                        ]}
-                      >
-                        STEAM
-                      </Text>
-                      {!!g.discountPercent && (
-                        <Text
-                          style={[
-                            font(s(15), true, '#ffcb40'),
-                            { borderColor: '#a57d22', borderWidth: s(2), padding: s(4) },
-                          ]}
-                        >
-                          −{g.discountPercent} %
-                        </Text>
-                      )}
-                    </View>
-                  )}
-                  {focused && (
-                    <Text numberOfLines={1} style={font(s(22))}>
-                      {g.title}
-                    </Text>
-                  )}
-                  <View style={[row, { gap: s(10) }]}>
-                    <Text style={font(s(18), true)}>{g.price}</Text>
-                    {!!g.originalPrice && (
-                      <Text style={[font(s(17), true, '#aaa'), { textDecorationLine: 'line-through' }]}>
-                        {g.originalPrice}
-                      </Text>
-                    )}
-                  </View>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
+        <StoreGrid
+          ps={ps}
+          games={games}
+          saved={saved}
+          index={index}
+          paused={side || panel || paused}
+          scroll={scroll - header}
+          bottomSpace={height - step}
+          open={(game, i) => {
+            setIndex(i);
+            setSide(false);
+            open(game);
+          }}
+        />
       </ScrollView>
 
       {scroll > header && (
@@ -422,7 +465,7 @@ export function Explore({ paused, close, change, open, toggle, saved, preview }:
         >
           <Text style={font(s(22))}>
             {error
-              ? 'Steam no respondió · Reintentar'
+              ? (ps ? 'PlayStation Store' : 'Steam') + ' no respondió · Reintentar'
               : loading
                 ? 'Cargando juegos…'
                 : 'Sin resultados · Cambiar filtros'}
@@ -468,6 +511,7 @@ export function Explore({ paused, close, change, open, toggle, saved, preview }:
 }
 
 interface DetailProps {
+  ps: boolean;
   game: StoreOffer;
   saved: boolean;
   toggle: () => void;
@@ -476,7 +520,9 @@ interface DetailProps {
   scale: number;
   notice: string;
 }
-export function Detail({ game, saved, toggle, visit, close, scale, notice }: DetailProps) {
+export function Detail({ ps, game, saved, toggle, visit, close, scale, notice }: DetailProps) {
+  const name = ps ? 'PlayStation Store' : 'Steam';
+  const action = 'Ver en ' + name;
   const s = (v: number) => scale * v;
   const [info, setInfo] = useState<SteamDetail | null>();
   const [button, setButton] = useState(0);
@@ -489,7 +535,7 @@ export function Detail({ game, saved, toggle, visit, close, scale, notice }: Det
   const offer = info?.game || game;
   useEffect(() => {
     let current = true;
-    getSteamDetail(game)
+    (ps ? getPlayStationDetail(game) : getSteamDetail(game))
       .then((data) => {
         if (current) setInfo(data);
       })
@@ -499,7 +545,7 @@ export function Detail({ game, saved, toggle, visit, close, scale, notice }: Det
     return () => {
       current = false;
     };
-  }, [game]);
+  }, [game, ps]);
   useEffect(() => {
     rail.current?.scrollTo({ x: Math.max(0, shot - 1) * s(400), animated: true });
   }, [shot, scale]);
@@ -559,7 +605,7 @@ export function Detail({ game, saved, toggle, visit, close, scale, notice }: Det
               { backgroundColor: '#ddd', paddingHorizontal: s(15), paddingVertical: s(6), borderRadius: s(4) },
             ]}
           >
-            STEAM
+            {ps ? offer.platforms?.join(' / ') || 'PlayStation' : 'STEAM'}
           </Text>
           {offer.controller && (
             <Text style={[font(s(16), true), { padding: s(4), borderWidth: s(2), borderColor: '#bbb' }]}>
@@ -587,7 +633,7 @@ export function Detail({ game, saved, toggle, visit, close, scale, notice }: Det
           {info?.description || game.title}
         </Text>
         <Text style={[font(s(23), true), { marginBottom: s(68) }]}>
-          {notice || 'Ver en Steam'}{' '}
+          {notice || action}{' '}
           {offer.originalPrice && (
             <Text style={{ textDecorationLine: 'line-through', color: '#aaa' }}>{offer.originalPrice}</Text>
           )}
@@ -598,7 +644,7 @@ export function Detail({ game, saved, toggle, visit, close, scale, notice }: Det
             return (
               <Pressable
                 key={i}
-                accessibilityLabel={i === 0 ? 'Ver en Steam' : label}
+                accessibilityLabel={i === 0 ? action : label}
                 onPress={actions[i]}
                 style={[
                   row,
@@ -641,10 +687,10 @@ export function Detail({ game, saved, toggle, visit, close, scale, notice }: Det
       >
         <Text style={font(s(19), true)} numberOfLines={2}>
           {info === undefined
-            ? 'Consultando Steam…'
+            ? 'Consultando ' + name + '…'
             : info === null
               ? 'Ficha no disponible'
-              : info.publisher || 'Steam'}
+              : info.publisher || name}
         </Text>
         {!!info?.date && (
           <View style={[row, { gap: s(14) }]}>

@@ -1,4 +1,9 @@
 export interface PsnSearchResult {
+  price?: string;
+  originalPrice?: string;
+  discountPercent?: number;
+  logo?: string;
+  screenshots?: string[];
   id: string;
   name: string;
   type: string;
@@ -146,7 +151,7 @@ async function fetchJson<T>(path: string): Promise<T | null> {
 
 export const searchPsnGames = async (
   query: string,
-  options: { locale?: string; limit?: number } = {},
+  options: { locale?: string; limit?: number; throwOnError?: boolean } = {},
 ): Promise<PsnSearchResult[]> => {
   try {
     if (!query?.trim()) return [];
@@ -155,6 +160,7 @@ export const searchPsnGames = async (
       `/api/psn/search${buildQuery({ q: query.trim(), locale: options.locale, limit: options.limit })}`,
     );
 
+    if (!data && options.throwOnError) throw new Error('PlayStation Store no disponible');
     if (!data || !Array.isArray(data.results) || data.results.length === 0) {
       console.warn('[PsnMetadataService] API devolvió una lista vacía');
       return [];
@@ -162,6 +168,7 @@ export const searchPsnGames = async (
 
     return data.results.filter(isValidPsnSearchResult);
   } catch (error) {
+    if (options.throwOnError) throw error;
     console.error('[PsnMetadataService] Error buscando juegos de PSN:', error);
     return [];
   }

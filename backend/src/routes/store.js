@@ -1,7 +1,15 @@
 import { Router } from 'express';
-import { getDeals } from '../services/playstationService.js';
+import { getDeals, browsePlayStation } from '../services/playstationService.js';
 
 const router = Router();
+
+router.get('/playstation/page', async (req, res) => {
+  try {
+    res.json(await browsePlayStation(req.query));
+  } catch {
+    res.status(502).json({ error: 'PlayStation Store no disponible' });
+  }
+});
 
 router.get('/steam/page', async (req, res) => {
   try {

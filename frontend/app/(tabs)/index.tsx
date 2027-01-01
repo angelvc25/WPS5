@@ -58,7 +58,6 @@ import { OnlineUserFullProfile } from '@/components/OnlineUserFullProfile';
 import SearchView from '@/components/SearchView';
 import SettingsView, { SettingsScreenType } from '@/components/SettingsView';
 import SteamStore from '@/components/SteamStore';
-import StoreFrontPanel from '@/components/StoreFrontPanel';
 import ThemeCharacterOverlay from '@/components/ThemeCharacterOverlay';
 import TrophiesView from '@/components/TrophiesView';
 import VirtualKeyboard from '@/components/VirtualKeyboard';
@@ -94,10 +93,9 @@ import {
     initOnlineLibraryAutoSync,
 } from '@/services/onlineAutoSync';
 import { initOnlineFriendWatcher } from '@/services/onlineFriendWatcher';
-import { psnLocaleForLanguage } from '@/services/psnMetadataService';
 import { getSteamAppId } from '@/services/steamLaunchService';
 import { fetchSteamStoreOffers } from '@/services/steamSpecialsService';
-import { enrichOffersWithPsnBackgrounds, extractSteamAppId, fetchStoreOffers, LOCAL_FALLBACK_OFFERS, StoreOffer } from '@/services/storeService';
+import { extractSteamAppId, fetchStoreOffers, LOCAL_FALLBACK_OFFERS, StoreOffer } from '@/services/storeService';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 
 const TABS: { id: string; labelKey: 'tabs.games' | 'tabs.media' }[] = [
@@ -980,14 +978,13 @@ export default function ConsoleHome() {
         setStoreLoading(false);
       });
     } else {
-      fetchStoreOffers().catch(() => []).then(data => {
+      fetchStoreOffers(storeRevision > 0).catch(() => []).then(data => {
         if (!current) return;
         const base = data.length ? data : LOCAL_FALLBACK_OFFERS;
         setPsOffers(base);
         setStoreLoading(false);
-        enrichOffersWithPsnBackgrounds(base, psnLocaleForLanguage(language)).then(items => {
-          if (current) setPsOffers(items);
-        });
+        setStoreFailed(base === LOCAL_FALLBACK_OFFERS);
+        setUpdatedAt(base === LOCAL_FALLBACK_OFFERS ? 0 : Date.now());
       });
     }
     return () => { current = false; };
@@ -1955,12 +1952,12 @@ export default function ConsoleHome() {
     setActiveIndex(index);
     setFocusIndex(index);
     if (activeIndex === index) {
-      if (item.id === '5' && steamSource) {
+      if (item.id === '5') {
         setGamePanelFocusIndex(0);
         setFocusArea('game_panel');
         return;
       }
-      if (item.id === 'more_library' || item.id === '1' || item.id === '5') return;
+      if (item.id === 'more_library' || item.id === '1') return;
       if (item.isFolder || item.isGrid) { setFavoritesVisible(true); return; }
       if (item.isLastPlayed) {
         if (lastPlayedGame && lastPlayedGame.id !== '1' && lastPlayedGame.id !== '5') {
@@ -2844,11 +2841,12 @@ export default function ConsoleHome() {
 
           {/* GAME INFO PANEL (bottom-left, PS5 style) */}
           {!isLibraryFocused && uiReady && (
-            activeItem?.id === '1' ? null : activeItem?.id === '5' && steamSource ? (
+            activeItem?.id === '1' ? null : activeItem?.id === '5' ? (
               <SteamStore
-                key={activeUser?.id}
+                key={(steamSource ? 'steam:' : 'ps5:') + activeUser?.id}
+                ps={!steamSource}
                 userId={activeUser?.id ?? 'default'}
-                offers={steamOffers}
+                offers={storeOffers}
                 loading={storeLoading}
                 failed={storeFailed}
                 updatedAt={updatedAt}
@@ -2857,16 +2855,6 @@ export default function ConsoleHome() {
                 enter={() => { setGamePanelFocusIndex(0); setFocusArea('game_panel'); }}
                 close={() => { setFocusArea('main_carousel'); setFocusIndex(activeIndex); }}
                 previewStyle={gameInfoPanelStyle}
-              />
-            ) : activeItem?.id === '5' ? (
-              <StoreFrontPanel
-                windowWidth={windowWidth}
-                windowHeight={windowHeight}
-                gameInfoPanelStyle={gameInfoPanelStyle}
-                focusArea={focusArea}
-                gamePanelFocusIndex={gamePanelFocusIndex}
-                offers={storeOffers}
-                loading={storeLoading}
               />
             ) : (
               <GameInfoPanel

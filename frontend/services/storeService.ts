@@ -2,6 +2,10 @@ export interface StoreOffer {
   id: string;
   steamCategory?: 'specials' | 'coming_soon' | 'top_sellers' | 'new_releases' | 'search';
   cover?: string;
+  platforms?: string[];
+  recent?: boolean;
+  screenshots?: string[];
+  route?: 'product' | 'concept';
   topSeller?: boolean;
   expires?: number;
   controller?: boolean;
@@ -99,12 +103,12 @@ function isValidStoreOffer(value: unknown): value is StoreOffer {
   );
 }
 
-async function fetchFromStoreApi(): Promise<StoreOffer[] | null> {
+async function fetchFromStoreApi(refresh: boolean): Promise<StoreOffer[] | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
 
   try {
-    const response = await fetch(`${STORE_API_URL}/api/store/deals`, {
+    const response = await fetch(`${STORE_API_URL}/api/store/deals${refresh ? '?refresh=1' : ''}`, {
       signal: controller.signal,
     });
 
@@ -130,9 +134,9 @@ async function fetchFromStoreApi(): Promise<StoreOffer[] | null> {
   }
 }
 
-export const fetchStoreOffers = async (): Promise<StoreOffer[]> => {
+export const fetchStoreOffers = async (refresh = false): Promise<StoreOffer[]> => {
   try {
-    const offers = await fetchFromStoreApi();
+    const offers = await fetchFromStoreApi(refresh);
     if (offers) {
       return offers;
     }

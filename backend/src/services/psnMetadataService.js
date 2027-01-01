@@ -162,6 +162,12 @@ function mapSearchItem(item, locale) {
     description: labels.join(' · ') || null,
     platforms: Array.isArray(item.platforms) ? item.platforms : [],
     coverUrl,
+    price: item.price?.isFree ? 'Gratis' : item.price?.discountedPrice || item.price?.basePrice,
+    originalPrice: item.price?.discountedPrice && item.price.discountedPrice !== item.price.basePrice
+      ? item.price.basePrice : undefined,
+    discountPercent: Number(item.price?.discountText?.match(/(\d+)\s*%/)?.[1]) || undefined,
+    logo: item.media?.find(m => m.role === 'LOGO')?.url,
+    screenshots: item.media?.filter(m => m.role === 'SCREENSHOT' && m.url).slice(0, 12).map(m => m.url),
     backgroundUrl: pickMediaUrl(item.media, BACKGROUND_ROLES),
     url: `https://store.playstation.com/${storePath}/${route}/${item.id}`,
     route,

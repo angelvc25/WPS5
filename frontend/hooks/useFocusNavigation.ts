@@ -411,8 +411,8 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
 
       // Prevenir scroll del documento cuando está activo Welcome Settings
       o.resetInteraction();
-      // Steam Store y su teclado virtual gestionan la entrada mientras el catálogo está abierto.
-      if (fa === 'game_panel' && activeItem?.id === '5' && o.activeUser?.settings?.storeSource === 'steam') return;
+      // La tienda y su teclado virtual gestionan la entrada mientras el catálogo está abierto.
+      if (fa === 'game_panel' && activeItem?.id === '5') return;
       if (o.isPresentationMode) return;
       if (Date.now() - o.mountTimeRef.current < 400) return;
       if (!( e as any).fromGamepad) o.setInputMode('keyboard');
@@ -1271,10 +1271,8 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
               return;
             }
             if (item.id === '5') {
-              if (o.activeUser?.settings?.storeSource === 'steam') {
-                setGamePanelFocusIndex(0);
-                setFocusArea('game_panel');
-              }
+              setGamePanelFocusIndex(0);
+              setFocusArea('game_panel');
               return;
             }
             if (item.isFolder || item.isGrid) { o.setFavoritesVisible(true); return; }

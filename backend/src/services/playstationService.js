@@ -5,12 +5,7 @@ const CATEGORIES = {
   PS5_GAMES: '4cbf39e2-5749-4970-ba81-93a489e4570c',
 };
 
-const COVER_ROLES = [
-  'EDITION_KEY_ART',
-  'GAMEHUB_COVER_ART',
-  'PORTRAIT_BANNER',
-  'MASTER',
-];
+const COVER_ROLES = ['EDITION_KEY_ART', 'GAMEHUB_COVER_ART', 'PORTRAIT_BANNER', 'MASTER'];
 
 const BACKGROUND_ROLES = [
   'BACKGROUND',
@@ -21,8 +16,7 @@ const BACKGROUND_ROLES = [
   'PORTRAIT_BANNER',
 ];
 
-let cache = null;
-let cacheTime = 0;
+const cache = new Map();
 
 function getConfig() {
   return {
@@ -32,11 +26,11 @@ function getConfig() {
   };
 }
 
-async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset = 0) {
+async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset = 0, filterBy = []) {
   const { locale } = getConfig();
 
   const variables = {
-    filterBy: [],
+    filterBy,
     facetOptions: [],
     id: categoryId,
     pageArgs: { size: pageSize, offset },
@@ -60,6 +54,7 @@ async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset =
   });
 
   const response = await fetch(`${GRAPHQL_URL}?${params}`, {
+    signal: AbortSignal.timeout(7500),
     headers: {
       'Content-Type': 'application/json',
       'x-psn-store-locale-override': locale,
@@ -78,7 +73,9 @@ async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset =
     throw new Error(`PlayStation Store GraphQL error: ${reason}`);
   }
 
-  return data?.data?.categoryGridRetrieve?.products || [];
+  const grid = data?.data?.categoryGridRetrieve;
+  if (!Array.isArray(grid?.products)) throw new Error('Catálogo de PlayStation no disponible');
+  return grid;
 }
 
 function pickProductImage(media = []) {
@@ -134,7 +131,7 @@ function hasDiscount(product) {
 function mapProductToOffer(product, type) {
   const { storePath } = getConfig();
   const price = product.price || {};
-  const finalPrice = price.discountedPrice || price.basePrice || 'Ver precio';
+  const finalPrice = price.isFree ? 'Gratis' : price.discountedPrice || price.basePrice || 'Ver precio';
   const originalPrice = hasDiscount(product) ? price.basePrice : undefined;
 
   return {
@@ -144,47 +141,66 @@ function mapProductToOffer(product, type) {
     originalPrice,
     discountPercent: parseDiscountPercent(price.discountText, price.basePrice, price.discountedPrice),
     image: pickProductImage(product.media),
+    cover: pickProductImage(product.media),
+    platforms: product.platforms,
+    logo: product.media?.find((m) => m.role === 'LOGO' && m.type === 'IMAGE')?.url,
+    screenshots: product.media
+      ?.filter((m) => m.role === 'SCREENSHOT' && m.url)
+      .slice(0, 12)
+      .map((m) => m.url),
     backgroundImage: pickBackgroundImage(product.media),
     type,
     url: `https://store.playstation.com/${storePath}/product/${encodeURIComponent(product.id)}`,
   };
 }
 
-async function fetchDealsFromPlayStation() {
-  const [dealsRaw, upcomingRaw] = await Promise.all([
-    fetchCategoryProducts(CATEGORIES.PS5_GAMES, { name: 'sales30' }, 30),
-    fetchCategoryProducts(CATEGORIES.PS5_GAMES, { name: 'productReleaseDate', isAscending: false }, 12),
-  ]);
+export async function browsePlayStation({ start, sort, genre, release, edition } = {}) {
+  const [name, order] = String(sort).split('_');
+  const sortBy = {
+    name: ['productName', 'sales30', 'webBasePrice', 'productReleaseDate'].includes(name)
+      ? name
+      : 'productReleaseDate',
+    isAscending: order === 'asc',
+  };
+  const filters = [];
+  if (typeof genre === 'string' && /^[A-Z_]{1,40}$/.test(genre)) filters.push('productGenres:' + genre);
+  if (['FULL_GAME', 'GAME_BUNDLE', 'PREMIUM_EDITION'].includes(edition))
+    filters.push('storeDisplayClassification:' + edition);
+  if (['last_thirty_days', 'next_thirty_days', 'future_release_date'].includes(release))
+    filters.push('productReleaseDate:' + release);
+  const offset = /^\d{1,6}$/.test(String(start)) ? Number(start) : 0;
+  const { products, pageInfo } = await fetchCategoryProducts(CATEGORIES.PS5_GAMES, sortBy, 24, offset, filters);
+  const games = products
+    .filter((p) => p.id && p.name)
+    .map((p) => mapProductToOffer(p, p.skus?.some((s) => s.type === 'PREORDER') ? 'release' : 'offer'));
+  return { games, count: products.length, total: pageInfo?.totalCount ?? offset + products.length };
+}
 
-  const deals = dealsRaw
-    .filter(hasDiscount)
-    .slice(0, 6)
-    .map((product) => mapProductToOffer(product, 'offer'));
-
-  const dealIds = new Set(deals.map((item) => item.id));
-
-  const upcoming = upcomingRaw
-    .filter((product) => !dealIds.has(product.id))
-    .slice(0, 4)
-    .map((product) => mapProductToOffer(product, 'release'));
-
-  return [...deals, ...upcoming];
+async function loadSection(key, params, forceRefresh) {
+  const previous = cache.get(key);
+  if (!forceRefresh && previous && Date.now() - previous.time < getConfig().cacheDuration) {
+    return previous.games;
+  }
+  try {
+    const { games } = await browsePlayStation(params);
+    cache.set(key, { games, time: Date.now() });
+    return games;
+  } catch (error) {
+    console.warn('[PlayStation]', key, error.message);
+    return previous?.games ?? [];
+  }
 }
 
 export async function getDeals({ forceRefresh = false } = {}) {
-  const { cacheDuration } = getConfig();
-
-  if (!forceRefresh && cache && Date.now() - cacheTime < cacheDuration) {
-    return cache;
-  }
-
-  const deals = await fetchDealsFromPlayStation();
-
-  if (deals.length === 0) {
-    throw new Error('PlayStation Store no devolvió ofertas');
-  }
-
-  cache = deals;
-  cacheTime = Date.now();
-  return deals;
+  const [popular, recent, upcoming] = await Promise.all([
+    loadSection('popular', { sort: 'sales30' }, forceRefresh),
+    loadSection('recent', { release: 'last_thirty_days' }, forceRefresh),
+    loadSection('upcoming', { release: 'future_release_date', sort: 'productReleaseDate_asc' }, forceRefresh),
+  ]);
+  const offers = new Map();
+  for (const game of popular) offers.set(game.id, { ...game, topSeller: true });
+  for (const game of recent) offers.set(game.id, { ...offers.get(game.id), ...game, recent: true });
+  for (const game of upcoming) offers.set(game.id, { ...offers.get(game.id), ...game, type: 'release' });
+  if (!offers.size) throw new Error('PlayStation Store no devolvió ofertas');
+  return [...offers.values()].sort((a, b) => Number(!!b.discountPercent) - Number(!!a.discountPercent));
 }
