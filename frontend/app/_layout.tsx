@@ -104,6 +104,9 @@ const GLOBAL_CSS_FONTS = `
     -ms-overflow-style: none;
     outline: none;
   }
+  html.cursor-idle, html.cursor-idle * {
+    cursor: none !important;
+  }
   *::-webkit-scrollbar {
     display: none;
   }
@@ -158,6 +161,27 @@ export default function RootLayout() {
 }
 
 function RootLayoutInner() {
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+
+    const root = document.documentElement;
+    let timer: number;
+    const hideCursor = () => root.classList.add('cursor-idle');
+    const resetCursor = () => {
+      root.classList.remove('cursor-idle');
+      window.clearTimeout(timer);
+      timer = window.setTimeout(hideCursor, 3000);
+    };
+
+    resetCursor();
+    window.addEventListener('mousemove', resetCursor, { capture: true });
+    return () => {
+      window.removeEventListener('mousemove', resetCursor, { capture: true });
+      window.clearTimeout(timer);
+      root.classList.remove('cursor-idle');
+    };
+  }, []);
+
   const colorScheme = useColorScheme();
   const { setLanguage, t } = useTranslation();
   const tRef = useRef(t);
