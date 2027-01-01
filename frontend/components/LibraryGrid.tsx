@@ -1,5 +1,5 @@
 import { animation, transition } from '@/components/launcherMotion';
-import { useTravel, Sweep } from './FocusMotion';
+import { useTravel, Sweep, SpinningBorder } from './FocusMotion';
 import { PLATFORM_ICONS, PLATFORM_IDS, RETRO_SYSTEMS, isRetroPlatform } from '@/constants/platforms';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { isEpicGame, isEpicGameInstalled } from '@/services/epicLaunchService';
@@ -90,87 +90,6 @@ export interface LibraryGridHandle {
 
 const COLUMNS = 5;
 const FILTER_RAIL_WIDTH = 88;
-
-// ─── SpinningBorder Component (adapted for square/library cards) ──────────────
-// Web-only: conic-gradient spinning halo.
-// Placed INSIDE the card's TouchableOpacity so it inherits transforms.
-//
-// Los keyframes se inyectan UNA sola vez para toda la app. Antes se creaba un
-// <style> por tarjeta con 2 @keyframes únicos, de modo que cada cambio de
-// foco montaba y desmontaba ese <style> y obligaba al navegador a reparsear
-// la hoja de estilos (keyframes + conic-gradient) entero.
-const LIB_SPIN_STYLE_ID = 'wps5-library-spin-styles';
-
-const LIB_SPIN_CSS = `
-  /* --- SPINNING HALO ANIMATION --- */
-  @keyframes lib-spin-border {
-    0%   { transform: translate3d(-50%, -50%, 0) rotate(0deg); }
-    100% { transform: translate3d(-50%, -50%, 0) rotate(360deg); }
-  }
-  .lib-spinning-inner {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 250%;
-    height: 250%;
-    will-change: transform;
-    animation: lib-spin-border 9.8s linear infinite;
-    background: conic-gradient(
-      from 0deg,
-      rgba(255, 255, 255, 0.10) 0%,
-      var(--wps-accent, rgba(255, 255, 255, 0.79)) 28%,
-      var(--wps-accent-glow, rgba(180, 210, 255, 0.86)) 33%,
-      rgba(220, 235, 255, 0.95) 48%,
-      rgba(255, 255, 255, 1.0)  50%,
-      var(--wps-accent, rgba(223, 248, 182, 0.95)) 52%,
-      var(--wps-accent-glow, rgba(180, 210, 255, 0.88)) 57%,
-      rgba(255, 255, 255, 0.75) 62%,
-      rgba(255, 255, 255, 0.10) 100%
-    );
-    border-radius: 50%;
-  }
-
-`;
-
-const SpinningBorder = () => {
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    if (document.getElementById(LIB_SPIN_STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = LIB_SPIN_STYLE_ID;
-    style.textContent = LIB_SPIN_CSS;
-    document.head.appendChild(style);
-  }, []);
-
-  if (Platform.OS !== 'web') return null;
-
-  // Keep only the rotating halo in phase across cards.
-  const now = Date.now();
-  const haloDelay = `-${(now % 9800) / 1000}s`;
-
-  return (
-    <>
-      {/* LAYER 1: Spinning halo behind the card */}
-      <View
-        style={{
-          position: 'absolute',
-          top: -5,
-          left: -5,
-          right: -5,
-          bottom: -5,
-          borderRadius: 10,
-          zIndex: -1,
-          overflow: 'hidden',
-        } as any}
-        pointerEvents="none"
-      >
-        {/* @ts-ignore */}
-        <div className="lib-spinning-inner" style={{ animationDelay: haloDelay }} />
-      </View>
-
-    </>
-  );
-};
 
 // ─── CardSurface ─────────────────────────────────────────────────────────────
 // Antes TODAS las tarjetas de la rejilla usaban <BlurView>, es decir

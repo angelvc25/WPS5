@@ -1,5 +1,10 @@
 export interface StoreOffer {
   id: string;
+  steamCategory?: 'specials' | 'coming_soon' | 'top_sellers' | 'new_releases' | 'search';
+  cover?: string;
+  topSeller?: boolean;
+  expires?: number;
+  controller?: boolean;
   title: string;
   price: string;
   originalPrice?: string;

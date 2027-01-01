@@ -195,7 +195,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
   // Usa las ofertas externas pasadas desde index.tsx (que ya respetan storeSource del usuario).
   // Si no vienen externas (backward compat), carga PS5 Store como fallback.
   const [internalStoreOffers, setInternalStoreOffers] = useState<StoreOffer[]>([]);
-  const storeOffers = externalStoreOffers && externalStoreOffers.length > 0 ? externalStoreOffers : internalStoreOffers;
+  const storeOffers = externalStoreOffers ?? internalStoreOffers;
   const [activeOfferIndex, setActiveOfferIndex] = useState(0);
 
   // --- Mandos conectados (todos los que reporta la Gamepad API) ---
@@ -301,7 +301,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
 
   // Solo carga internamente si no vienen ofertas externas (fallback para uso sin index.tsx)
   useEffect(() => {
-    if (!introDone || externalStoreOffers?.length) return;
+    if (!introDone || externalStoreOffers) return;
     const loader = storeSource === 'steam' ? fetchSteamStoreOffers() : fetchStoreOffers();
     loader.then(data => {
       if (data && data.length > 0) {
@@ -737,7 +737,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
               </View>
             )}
             <Text style={{ fontSize: 13, fontFamily: 'SSTBold', color: '#fff' }} numberOfLines={1}>
-              {activeOffer ? activeOffer.price : 'US$69.99'}
+              {activeOffer?.price ?? '—'}
             </Text>
             {activeOffer?.originalPrice && (
               <Text style={{ fontSize: 11, fontFamily: 'SSTLight', color: 'rgba(255,255,255,0.5)', textDecorationLine: 'line-through' }} numberOfLines={1}>
@@ -1441,7 +1441,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
                       </View>
                     )}
                     <Text style={{ fontSize: px(18), fontFamily: 'SSTBold', color: "#fff" }} numberOfLines={1}>
-                      {activeOffer ? activeOffer.price : 'US$69.99'}
+                      {activeOffer?.price ?? '—'}
                     </Text>
                     {activeOffer?.originalPrice && (
                       <Text style={{ fontSize: px(15), fontFamily: 'SSTLight', color: "rgba(255,255,255,0.5)", textDecorationLine: 'line-through' }} numberOfLines={1}>

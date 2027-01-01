@@ -57,6 +57,7 @@ import MediaGalleryView from '@/components/MediaGalleryView';
 import { OnlineUserFullProfile } from '@/components/OnlineUserFullProfile';
 import SearchView from '@/components/SearchView';
 import SettingsView, { SettingsScreenType } from '@/components/SettingsView';
+import SteamStore from '@/components/SteamStore';
 import StoreFrontPanel from '@/components/StoreFrontPanel';
 import ThemeCharacterOverlay from '@/components/ThemeCharacterOverlay';
 import TrophiesView from '@/components/TrophiesView';
@@ -96,7 +97,7 @@ import { initOnlineFriendWatcher } from '@/services/onlineFriendWatcher';
 import { psnLocaleForLanguage } from '@/services/psnMetadataService';
 import { getSteamAppId } from '@/services/steamLaunchService';
 import { fetchSteamStoreOffers } from '@/services/steamSpecialsService';
-import { enrichOffersWithHeroes, enrichOffersWithPsnBackgrounds, extractSteamAppId, fetchStoreOffers, LOCAL_FALLBACK_OFFERS, StoreOffer } from '@/services/storeService';
+import { enrichOffersWithPsnBackgrounds, extractSteamAppId, fetchStoreOffers, LOCAL_FALLBACK_OFFERS, StoreOffer } from '@/services/storeService';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 
 const TABS: { id: string; labelKey: 'tabs.games' | 'tabs.media' }[] = [
@@ -284,7 +285,13 @@ export default function ConsoleHome() {
   const [newsLoading, setNewsLoading] = useState(false);
 
   // Storefront offers
-  const [storeOffers, setStoreOffers] = useState<StoreOffer[]>(LOCAL_FALLBACK_OFFERS);
+  const steamSource = activeUser?.settings?.storeSource === 'steam';
+  const [steamOffers, setSteamOffers] = useState<StoreOffer[]>([]);
+  const [psOffers, setPsOffers] = useState<StoreOffer[]>(LOCAL_FALLBACK_OFFERS);
+  const storeOffers = steamSource ? steamOffers : psOffers;
+  const [storeRevision, refreshStore] = React.useReducer((n: number) => n + 1, 0);
+  const [updatedAt, setUpdatedAt] = useState(0);
+  const [storeFailed, setStoreFailed] = useState(false);
   const [storeLoading, setStoreLoading] = useState(true);
 
   // Steam screenshots & trailers
@@ -958,33 +965,39 @@ export default function ConsoleHome() {
     return () => clearTimeout(timer);
   }, [activeTab, switchingTabs]);
 
-  // Fetch PlayStation Storefront offers
   useEffect(() => {
     if (!introDone) return;
-    const source = activeUser?.settings?.storeSource || 'ps5';
+    let current = true;
     setStoreLoading(true);
-    const loader = source === 'steam'
-      ? fetchSteamStoreOffers()
-      : fetchStoreOffers();
-
-    loader
-      .then((data) => {
-        const base = data.length > 0 ? data : LOCAL_FALLBACK_OFFERS;
-        setStoreOffers(base);
-        if (source === 'steam') {
-          // Fuente Steam: fondos + logos de SteamGrid.
-          enrichOffersWithHeroes(base).then((enriched) => {
-            setStoreOffers(enriched);
-          });
-        } else {
-          // Fuente PS5 Store: fondos de PSN en lugar de SteamGrid.
-          enrichOffersWithPsnBackgrounds(base, psnLocaleForLanguage(language)).then((enriched) => {
-            setStoreOffers(enriched);
-          });
+    if (steamSource) {
+      fetchSteamStoreOffers().then(data => {
+        if (!current) return;
+        if (data.length) {
+          setSteamOffers(data);
+          setUpdatedAt(Date.now());
         }
-      })
-      .finally(() => setStoreLoading(false));
-  }, [introDone, activeUser?.settings?.storeSource, language]);
+        setStoreFailed(!data.length);
+        setStoreLoading(false);
+      });
+    } else {
+      fetchStoreOffers().catch(() => []).then(data => {
+        if (!current) return;
+        const base = data.length ? data : LOCAL_FALLBACK_OFFERS;
+        setPsOffers(base);
+        setStoreLoading(false);
+        enrichOffersWithPsnBackgrounds(base, psnLocaleForLanguage(language)).then(items => {
+          if (current) setPsOffers(items);
+        });
+      });
+    }
+    return () => { current = false; };
+  }, [introDone, steamSource, language, storeRevision]);
+
+  useEffect(() => {
+    if (!steamSource || !introDone) return;
+    const timer = setInterval(refreshStore, 15 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [steamSource, introDone]);
 
   const isTopHidden = focusArea === 'game_panel' || focusArea === 'library_grid';
   const {
@@ -1942,6 +1955,11 @@ export default function ConsoleHome() {
     setActiveIndex(index);
     setFocusIndex(index);
     if (activeIndex === index) {
+      if (item.id === '5' && steamSource) {
+        setGamePanelFocusIndex(0);
+        setFocusArea('game_panel');
+        return;
+      }
       if (item.id === 'more_library' || item.id === '1' || item.id === '5') return;
       if (item.isFolder || item.isGrid) { setFavoritesVisible(true); return; }
       if (item.isLastPlayed) {
@@ -2826,7 +2844,21 @@ export default function ConsoleHome() {
 
           {/* GAME INFO PANEL (bottom-left, PS5 style) */}
           {!isLibraryFocused && uiReady && (
-            activeItem?.id === '1' ? null : activeItem?.id === '5' ? (
+            activeItem?.id === '1' ? null : activeItem?.id === '5' && steamSource ? (
+              <SteamStore
+                key={activeUser?.id}
+                userId={activeUser?.id ?? 'default'}
+                offers={steamOffers}
+                loading={storeLoading}
+                failed={storeFailed}
+                updatedAt={updatedAt}
+                refresh={refreshStore}
+                open={focusArea === 'game_panel'}
+                enter={() => { setGamePanelFocusIndex(0); setFocusArea('game_panel'); }}
+                close={() => { setFocusArea('main_carousel'); setFocusIndex(activeIndex); }}
+                previewStyle={gameInfoPanelStyle}
+              />
+            ) : activeItem?.id === '5' ? (
               <StoreFrontPanel
                 windowWidth={windowWidth}
                 windowHeight={windowHeight}
