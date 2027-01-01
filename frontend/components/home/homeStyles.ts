@@ -456,12 +456,6 @@ export const homeStyles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     zIndex: 9998,
   },
-  profileMenuDropdownWrapper: {
-    position: 'absolute',
-    top: 90,
-    right: 175,
-    zIndex: 9999,
-  },
 
   // === NEW FULL SCREEN SETTINGS VIEW ===
   settingsViewContainer: {

@@ -39,7 +39,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import DeleteConfirmView from '@/components/DeleteConfirmView';
 import FloatingSystemNav from '@/components/FloatingSystemNav';
 import { MenuPresence } from '@/components/FocusMotion';
-import GameContextMenu from '@/components/GameContextMenu';
+import GameContextMenu, { libraryMenuPosition } from '@/components/GameContextMenu';
 import GameDetailView from '@/components/GameDetailView';
 import LibraryGrid, { LibraryGridHandle } from '@/components/LibraryGrid';
 import ProfileDropdownMenu from '@/components/ProfileDropdownMenu';
@@ -664,7 +664,7 @@ export default function ConsoleHome() {
   const [isCollectionKeyboardVisible, setIsCollectionKeyboardVisible] = useState(false);
   const [contextMenuTargetItem, setContextMenuTargetItem] = useState<ConsoleItem | null>(null);
   const activeCardRef = useRef<View>(null);
-  const [contextMenuCoords, setContextMenuCoords] = useState({ top: 250, left: 335 });
+  const [contextMenuCoords, setContextMenuCoords] = useState({ top: 250, left: 335, width: 0 });
   const [isLibraryDetailVisible, setIsLibraryDetailVisible] = useState(false);
 
   const [isOnline, setIsOnline] = useState(true);
@@ -1171,6 +1171,7 @@ export default function ConsoleHome() {
     if (activeCardRef.current) {
       activeCardRef.current.measureInWindow((x, y, width, height) => {
         setContextMenuCoords({
+          width: 0,
           left: Math.min(windowWidth - 550 * homeScale, x + width + 11 * homeScale),
           top: Math.max(0, y - 7 * homeScale),
         });
@@ -1180,6 +1181,7 @@ export default function ConsoleHome() {
       });
     } else {
       setContextMenuCoords({
+        width: 0,
         left: 357 * homeScale,
         top: 119 * homeScale,
       });
@@ -1202,42 +1204,15 @@ export default function ConsoleHome() {
       setLibraryGridFocusIndex(index);
     }
 
-    const MENU_WIDTH = 320;
-    const MENU_HEIGHT = 190;
-    const GAP = 8; // separaci?n entre la tarjeta y el men?
-
-    // Funci?n com?n para calcular left/top dado el rect de la tarjeta
-    const positionFromRect = (rect: { left: number; top: number; width: number; height: number }) => {
-      let left: number;
-      // Si cabe a la derecha de la tarjeta, posicionar all?; si no, a la izquierda
-      if (rect.left + rect.width + GAP + MENU_WIDTH <= windowWidth - 10) {
-        left = rect.left + rect.width + GAP;
-      } else {
-        left = Math.max(10, rect.left - MENU_WIDTH - GAP);
-      }
-      // Alinear verticalmente con la parte superior de la tarjeta, ajustando si se sale de pantalla
-      const top = Math.max(10, Math.min(rect.top, windowHeight - MENU_HEIGHT - 20));
-      return { left, top };
+    const openAt = (rect: { left: number; top: number; width: number }) => {
+      setContextMenuCoords({ left: rect.left, top: rect.top, width: rect.width });
+      setContextMenuSubmenuMode(null);
+      setIsContextMenuOpen(true);
+      setContextMenuFocusIndex(0);
+      soundService.playContextMenu();
     };
-
-    if (cardRect) {
-      // Clic derecho: recibimos el rect real de la tarjeta
-      const { left, top } = positionFromRect(cardRect);
-      setContextMenuCoords({ left, top });
-      setIsContextMenuOpen(true);
-      setContextMenuFocusIndex(0);
-      soundService.playContextMenu();
-      return;
-    }
-
-    // Teclado / Mando: medir la tarjeta enfocada
-    libraryGridRef.current?.getActiveCardCoords((coords) => {
-      const { left, top } = positionFromRect(coords);
-      setContextMenuCoords({ left, top });
-      setIsContextMenuOpen(true);
-      setContextMenuFocusIndex(0);
-      soundService.playContextMenu();
-    });
+    if (cardRect) openAt(cardRect);
+    else libraryGridRef.current?.getActiveCardCoords(openAt);
   };
 
   const handleContextMenuAction = async (idx: number | string) => {
@@ -2468,7 +2443,7 @@ export default function ConsoleHome() {
             pointerEvents: isContextMenuOpen ? 'auto' : 'none',
             zIndex: 9990,
           }}
-          onClick={() => setIsContextMenuOpen(false)}
+          onClick={() => { setIsContextMenuOpen(false); setContextMenuSubmenuMode(null); }}
         />
       )}
 
@@ -2479,8 +2454,12 @@ export default function ConsoleHome() {
           style={{
             position: 'absolute',
             pointerEvents: 'auto',
-            left: contextMenuCoords.left,
-            top: contextMenuCoords.top,
+            ...(contextMenuSource === 'library'
+              ? libraryMenuPosition(contextMenuCoords, windowWidth, windowHeight,
+                  contextMenuSubmenuMode === 'collections' ? collections.length + 2 :
+                  contextMenuSubmenuMode === 'create' ? 2 :
+                  isEpicGame(contextMenuTargetItem) && isEpicGameInstalled(contextMenuTargetItem) ? 6 : 5)
+              : { left: contextMenuCoords.left, top: contextMenuCoords.top }),
             zIndex: 9999,
           }}
         >
@@ -2512,7 +2491,6 @@ export default function ConsoleHome() {
             })()}
             onToggleFavorite={handleToggleFavorite}
             mode={contextMenuSource === 'library' ? 'library' : 'carousel'}
-            leftOffset={contextMenuSource === 'library' ? 0 : undefined}
             isEpicInstalled={isEpicGame(contextMenuTargetItem) && isEpicGameInstalled(contextMenuTargetItem)}
             submenuMode={contextMenuSubmenuMode}
             collections={collections}
@@ -3370,8 +3348,9 @@ export default function ConsoleHome() {
         onDefaultFailed={() => setSuspendDefaultFailed(true)}
       />
       {/* PROFILE DROPDOWN MENU & BACKDROP */}
+      <MenuPresence>
       {isProfileMenuOpen && (
-        <View style={[StyleSheet.absoluteFill, { zIndex: 9999 }]}>
+        <View style={[StyleSheet.absoluteFill, { pointerEvents: 'auto' }]}>
           {/* Backdrop for partially darkening background */}
           <TouchableOpacity
             style={styles.profileMenuBackdrop}
@@ -3379,7 +3358,7 @@ export default function ConsoleHome() {
             onPress={() => setIsProfileMenuOpen(false)}
           />
           {/* Dropdown Menu wrapper */}
-          <View style={styles.profileMenuDropdownWrapper}>
+          <View style={{ position: 'absolute', top: 126 * homeScale, right: 80 * homeScale, zIndex: 9999 }}>
             <ProfileDropdownMenu
               focusedIndex={profileMenuFocusIndex}
               onPressItem={handleProfileMenuAction}
@@ -3389,6 +3368,7 @@ export default function ConsoleHome() {
           </View>
         </View>
       )}
+      </MenuPresence>
       {/* FLOATING TRANSITION COVER */}
       {!isWidgetMoveMode && !isWidgetEditOpen && getTransitionImageSource() && (
         <View style={floatingImageStyle}>

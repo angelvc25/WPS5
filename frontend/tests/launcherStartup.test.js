@@ -596,7 +596,11 @@ test('Profile menu has two actions, keeps cancel selected and matches the game m
   const mocks = { 'react-native': native, './FocusMotion': motion,
     '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) } };
   const Profile = load('../components/ProfileContextMenu.tsx', mocks).default;
-  const Game = load('../components/GameContextMenu.tsx', mocks).default;
+  const { default: Game, libraryMenuPosition } = load('../components/GameContextMenu.tsx', mocks);
+  const Dropdown = load('../components/ProfileDropdownMenu.tsx', {
+    ...mocks, '@expo/vector-icons': { Ionicons: () => null },
+    '@/assets/images/logo-trophy.png': { uri: 'trophy.png' },
+  }).default;
   const render = (component, props) => new JSDOM(renderToStaticMarkup(React.createElement(component, props))).window.document;
   const labels = doc => Array.from(doc.querySelectorAll('[role=button]'), row => row.textContent);
   const profile = render(Profile, { mode: 'menu', focusedIndex: 0, scale: 1 });
@@ -607,7 +611,36 @@ test('Profile menu has two actions, keeps cancel selected and matches the game m
   assert.equal(labels(game).length, 5);
   assert.equal(game.querySelector('[aria-current=true]').textContent, 'context.favorite');
   assert.equal(game.querySelector('.wps-motion').style.width, '540px');
-  for (const doc of [profile, confirm, game]) {
+  const library = render(Game, { mode: 'library', focusedIndex: 3, isEpicInstalled: true });
+  assert.equal(labels(library).length, 6);
+  assert.equal(library.querySelector('[aria-current=true]').textContent, 'context.epicUninstall');
+  assert.equal(library.querySelector('.wps-motion').style.width, '540px');
+  const collections = render(Game, { mode: 'library', submenuMode: 'collections', submenuFocusIndex: 11,
+    collections: Array.from({ length: 12 }, (_, i) => ({ id: String(i), name: 'List ' + i })) });
+  assert.equal(collections.querySelector('[aria-current=true]').textContent, 'List 10');
+  assert.equal(collections.querySelector('.wps-motion').style.overflowY, 'auto');
+  const dropdown = render(Dropdown, { focusedIndex: 2, activeUser: { name: 'Angel' }, isOnline: true });
+  assert.equal(dropdown.querySelector('.wps-motion').style.width, '652px');
+  for (const row of dropdown.querySelectorAll('[role=button]')) {
+    assert.equal(row.style.width, '100%');
+  }
+  const status = dropdown.querySelector('[role=button]').lastElementChild.lastElementChild;
+  assert.equal(status.style.marginLeft, '24px');
+  assert.equal(status.style.gap, '14px');
+  assert.equal(labels(dropdown).length, 5);
+  assert.equal(dropdown.querySelector('[aria-current=true]').textContent, 'profile.trophies');
+  for (const scale of [0.75, 1, 2]) {
+    const width = 1920 * scale, height = 1080 * scale;
+    for (const col of [0, 1, 2, 3, 4]) {
+      const rect = { left: (214 + col * 326) * scale, top: 920 * scale, width: 302 * scale };
+      const { left, top } = libraryMenuPosition(rect, width, height, 6);
+      const right = left + 540 * scale;
+      assert.ok(left >= 0 && right <= width && (right < rect.left || left > rect.left + rect.width));
+      assert.ok(top >= 0 && top + 446 * scale <= height);
+    }
+  }
+  for (const doc of [profile, confirm, game, library, collections, dropdown]) {
+    assert.match(doc.querySelector('.wps-motion').style.animation, /wpsPanel/);
     assert.equal(doc.querySelectorAll('.wps-idle-glint').length, 1);
     assert.ok(doc.querySelector('[aria-current=true] .wps-idle-glint'));
   }

@@ -100,28 +100,46 @@ export function MenuPresence({ children }: { children: React.ReactNode }) {
   }}>{children || previous}</div>;
 }
 
-type Item = { label: string; press?: () => void; checked?: boolean; danger?: boolean };
-export function OptionPanel({ items, index, scale, title, compact = false }: {
-  items: Item[]; index: number; scale: number; title?: string; compact?: boolean;
+export const gamePanel = { width: 540, row: 73, padding: 4, maxRows: 10 };
+type Item = {
+  label: string; press?: () => void; checked?: boolean; danger?: boolean;
+  icon?: React.ReactNode; detail?: React.ReactNode;
+};
+export function OptionPanel({ items, index, scale, title, compact = false, profile = false }: {
+  items: Item[]; index: number; scale: number; title?: string; compact?: boolean; profile?: boolean;
 }) {
   const direction = useTravel(index);
   const px = (n: number) => Math.round(scale * n);
+  const panel = useRef<HTMLDivElement>(null);
+  const scrollable = items.length > gamePanel.maxRows;
+  useLayoutEffect(() => {
+    if (scrollable) panel.current?.querySelector('[aria-current=true]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [index, scrollable]);
   return (
-    <div className="wps-motion" style={{ ...panelMotion, width: px(compact ? 416 : 540),
-      pointerEvents: 'auto', boxSizing: 'border-box', padding: px(4), borderRadius: px(4),
+    <div ref={panel} className="wps-motion" style={{ ...panelMotion, width: px(profile ? 652 : compact ? 416 : gamePanel.width),
+      display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+      ...(scrollable && { overflowY: 'auto', maxHeight: px(gamePanel.row) * gamePanel.maxRows + 2 * px(gamePanel.padding) }),
+      pointerEvents: 'auto', boxSizing: 'border-box', padding: px(gamePanel.padding), borderRadius: px(profile ? 16 : 4),
       background: 'linear-gradient(115deg,#24272c,#17191d)', boxShadow: '0 12px 38px #0003' }}>
-      {title && <Text style={{ color: '#eee', fontFamily: 'SSTLight', fontSize: px(26), padding: px(22) }}>{title}</Text>}
+      {title && <Text numberOfLines={profile ? 1 : undefined} style={{ color: profile ? '#bbb' : '#eee', fontFamily: 'SSTLight',
+        fontSize: px(profile ? 28 : 26), padding: px(22), ...(profile && { paddingHorizontal: px(28) }) }}>{title}</Text>}
       {items.map((item, i) => (
         <TouchableOpacity key={i} accessibilityRole="button" aria-current={i === index}
           activeOpacity={.75} onPress={item.press} style={[rowMotion(i) as any, {
-            height: px(73), justifyContent: 'center', paddingHorizontal: px(26),
+            width: '100%', flexShrink: 0, position: 'relative',
+            height: px(profile ? 98 : gamePanel.row), justifyContent: 'center', paddingHorizontal: px(26),
             backgroundColor: i === index ? '#ffffff06' : 'transparent',
           }]}>
           {i === index && <Sweep direction={direction} outline />}
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, color: item.danger ? '#ffaaa5' : '#fafafa',
+          {profile && i > 0 && i !== index && i !== index + 1 && (
+            <div style={{ position: 'absolute', left: px(96), right: px(26), top: 0, height: 1, background: '#ffffff12' }} />
+          )}
+          <View style={{ width: '100%', flexDirection: 'row', alignItems: 'center' }}>
+            {item.icon && <View style={{ width: px(44), marginRight: px(26), alignItems: 'center' }}>{item.icon}</View>}
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, minWidth: 0, color: item.danger ? '#ffaaa5' : '#fafafa',
               fontFamily: 'SSTRg', fontSize: px(30) }}>{item.label}</Text>
             {item.checked && <Text style={{ color: '#fff', fontSize: px(25) }}>{'\u2713'}</Text>}
+            {item.detail}
           </View>
         </TouchableOpacity>
       ))}
