@@ -2,6 +2,7 @@ import { viewEntry, transition } from '@/components/launcherMotion';
 import { isRetroPlatform, PLATFORM_IDS, PLATFORMS, RETRO_SYSTEMS } from '@/constants/platforms';
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
+import { splitPlaytime, parsePlaytime, playtimePatch, type PlaytimeFields } from '@/services/playtimeService';
 import { toastService } from '@/services/toastService';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
@@ -41,6 +42,8 @@ import { extractPathFromSource, resolveEditSource } from './detail/detailHelpers
 import { createGameDetailStyles as createStyles, type ScaleFn } from './detail/GameDetailView.styles';
 
 
+type EditField = 'title' | 'description' | 'path' | 'launchArgs' | keyof PlaytimeFields;
+
 interface GameDetailViewProps {
   isVisible: boolean;
   item: ConsoleItem | null;
@@ -70,7 +73,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
   const bottomScrollRef = useRef<ScrollView>(null);
   const [editModalFocusIndex, setEditModalFocusIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<'basic' | 'path' | 'art'>('basic');
-  const [editVKField, setEditVKFieldState] = useState<'title' | 'description' | 'path' | 'launchArgs' | null>(null);
+  const [editVKField, setEditVKFieldState] = useState<EditField | null>(null);
   const { activeUser } = useUser();
   const [selectedMediaIndex, setSelectedMediaIndex] = useState<number | null>(null);
   const [isKhinsiderModalVisible, setKhinsiderModalVisible] = useState(false);
@@ -205,14 +208,6 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
 
     if (!assetsData) return [];
 
-    const debugGrids = (assetsData.grids || []).map(g => ({
-      id: g.id,
-      w: g.width,
-      h: g.height,
-      wType: typeof g.width,
-      hType: typeof g.height
-    })).slice(0, 5);
-
     let list: any[] = [];
     switch (assetSelectorTab) {
       case 'capsule':
@@ -304,6 +299,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
     if (nextIdx >= tabIndices.length) nextIdx = 0;
 
     setAssetSelectorTab(tabIndices[nextIdx]);
+    if (assetSelectorFocusArea === 'filters') setAssetSelectorFocusArea('tabs');
     setSelectedDimensionFilter('all');
     setGridFocusIndex(0);
     setCurrentPage(0);
@@ -655,10 +651,52 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
     };
   }, [updateSliderFromClientX]);
 
-  const handleAssetSelectorKeyDown = (e: any) => {
-    const paginatedList = currentList.slice(currentPage * ITEMS_PER_PAGE, (currentPage + 1) * ITEMS_PER_PAGE);
-    const totalPages = Math.ceil(currentList.length / ITEMS_PER_PAGE);
+  const sources = [
+    { id: 'steamgrid', label: 'SteamGridDB', available: true },
+    { id: 'rawg', label: 'RAWG', available: isRawgEligibleTab(assetSelectorTab) },
+    { id: 'igdb', label: 'IGDB', available: isIgdbEligibleTab(assetSelectorTab) },
+    { id: 'psn', label: 'PSN', available: isPsnEligibleTab(assetSelectorTab) },
+  ] as const;
+  const availableSources = sources.filter(source => source.available);
+  const showDimensions = assetSource === 'steamgrid' && getAvailableDimensionFilters().length > 1;
+  const showAdjust = assetSelectorTab === 'logo' || assetSelectorTab === 'hero';
+  // Negative indices precede the existing dimension, upload, adjustment and size controls.
+  const filterOrder = [
+    ...(availableSources.length > 1 ? availableSources.map((_, i) => i - availableSources.length) : []),
+    ...(showDimensions ? [0] : []), 1, ...(showAdjust ? [2] : []), 3,
+  ];
+  const selectSource = (index: number) => {
+    const source = availableSources[index];
+    if (!source) return;
+    setAssetSource(source.id);
+    setAssetSelectorFocusArea('filters');
+    setFilterFocusIndex(index - availableSources.length);
+    setGridFocusIndex(0);
+    setCurrentPage(0);
+  };
+  const enterFilters = () => {
+    if (assetSelectorTab === 'manage') {
+      setAssetSelectorFocusArea('grid');
+      setGridFocusIndex(0);
+    } else {
+      setAssetSelectorFocusArea('filters');
+      setFilterFocusIndex(showDimensions ? 0 : 1);
+    }
+  };
+  const changePage = (delta: number) => {
+    const next = currentPage + delta;
+    if (next < 0 || next >= totalPages) return;
+    setCurrentPage(next);
+    setGridFocusIndex(0);
+    soundService.playNavigation();
+  };
+  const handleAssetSelectorKeyDown = (e: KeyboardEvent) => {
     const numCols = Math.round(sliderValue);
+    if (e.key === 's' || e.key === 'S') {
+      soundService.playActivation?.();
+      setAssetSelectorVisible(false);
+      return;
+    }
 
     // Q/e or L1/R1 tab switching
     if (e.key === 'q' || e.key === 'Q') {
@@ -676,23 +714,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
       return;
     }
 
-    // L2 / R2 to navigate pages of image results
-    if (e.key === 'z' || e.key === 'Z') {
-      if (currentPage > 0) {
-        setCurrentPage(prev => prev - 1);
-        setGridFocusIndex(0);
-        soundService.playNavigation();
-      }
-      return;
-    }
-    if (e.key === 'c' || e.key === 'C') {
-      if (currentPage < totalPages - 1) {
-        setCurrentPage(prev => prev + 1);
-        setGridFocusIndex(0);
-        soundService.playNavigation();
-      }
-      return;
-    }
+    if (e.key === 'z' || e.key === 'Z') return changePage(-1);
+    if (e.key === 'c' || e.key === 'C') return changePage(1);
 
     if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
       setAssetSelectorVisible(false);
@@ -704,58 +727,27 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
         cycleTab(1);
       } else if (e.key === 'ArrowLeft') {
         cycleTab(-1);
-      } else if (e.key === 'ArrowDown') {
-        setAssetSelectorFocusArea('filters');
-        setFilterFocusIndex(0);
-      } else if (e.key === 'Enter') {
-        setAssetSelectorFocusArea('filters');
-        setFilterFocusIndex(0);
+      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+        enterFilters();
       }
-    }
-
-    else if (assetSelectorFocusArea === 'filters') {
-      const showAdjust = assetSelectorTab === 'logo' || assetSelectorTab === 'hero';
-
+    } else if (assetSelectorFocusArea === 'filters') {
+      const pos = filterOrder.indexOf(filterFocusIndex);
       if (e.key === 'ArrowRight') {
-        if (filterFocusIndex === 1 && !showAdjust) {
-          setFilterFocusIndex(3);
-        } else if (filterFocusIndex < 3) {
-          setFilterFocusIndex(prev => prev + 1);
-        } else if (filterFocusIndex === 3) {
-          setSliderValue(prev => Math.min(prev + 1, 8));
-        }
+        if (filterFocusIndex === 3) setSliderValue(prev => Math.min(prev + 1, 8));
+        else setFilterFocusIndex(filterOrder[pos + 1]);
       } else if (e.key === 'ArrowLeft') {
-        if (filterFocusIndex === 3) {
-          if (sliderValue > 3) {
-            setSliderValue(prev => Math.max(prev - 1, 3));
-          } else {
-            if (!showAdjust) {
-              setFilterFocusIndex(1);
-            } else {
-              setFilterFocusIndex(2);
-            }
-          }
-        } else if (filterFocusIndex > 0) {
-          setFilterFocusIndex(prev => prev - 1);
-        }
+        if (filterFocusIndex === 3 && sliderValue > 3) setSliderValue(prev => prev - 1);
+        else if (pos > 0) setFilterFocusIndex(filterOrder[pos - 1]);
       } else if (e.key === 'ArrowUp') {
         setAssetSelectorFocusArea('tabs');
-      } else if (e.key === 'ArrowDown') {
-        if (assetSelectorTab === 'manage') {
-          setAssetSelectorFocusArea('grid');
-          setGridFocusIndex(0);
-        } else if (paginatedList.length > 0) {
-          setAssetSelectorFocusArea('grid');
-          setGridFocusIndex(0);
-        }
+      } else if (e.key === 'ArrowDown' && paginatedList.length) {
+        setAssetSelectorFocusArea('grid');
+        setGridFocusIndex(0);
       } else if (e.key === 'Enter') {
-        if (filterFocusIndex === 0) {
-          cycleDimensionFilter();
-        } else if (filterFocusIndex === 1) {
-          handleLocalUpload();
-        } else if (filterFocusIndex === 2 && showAdjust) {
-          toastService.show(t('edit.logoAdjustMode'));
-        }
+        if (filterFocusIndex < 0) selectSource(filterFocusIndex + availableSources.length);
+        else if (filterFocusIndex === 0) cycleDimensionFilter();
+        else if (filterFocusIndex === 1) handleLocalUpload();
+        else if (filterFocusIndex === 2 && showAdjust) toastService.show(t('edit.logoAdjustMode'));
       }
     }
 
@@ -766,8 +758,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
         } else if (e.key === 'ArrowLeft') {
           setGridFocusIndex(prev => Math.max(prev - 1, 0));
         } else if (e.key === 'ArrowUp') {
-          setAssetSelectorFocusArea('filters');
-          setFilterFocusIndex(0);
+          setAssetSelectorFocusArea('tabs');
         } else if (e.key === 'Enter') {
           handleManageAction(gridFocusIndex);
         }
@@ -787,8 +778,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
           if (gridFocusIndex - numCols >= 0) {
             setGridFocusIndex(prev => prev - numCols);
           } else {
-            setAssetSelectorFocusArea('filters');
-            setFilterFocusIndex(0);
+            enterFilters();
           }
         } else if (e.key === 'Enter') {
           const selectedAsset = paginatedList[gridFocusIndex];
@@ -820,7 +810,11 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
       return scaled === 0 ? Math.sign(px) : scaled;
     };
   }, [windowWidth, windowHeight]);
-  const styles = useMemo(() => createStyles(s), [s]);
+  const editorSize = useMemo<ScaleFn>(() => {
+    const scale = Math.min(windowWidth / 1920, windowHeight / 1080);
+    return px => Math.round(px * scale);
+  }, [windowWidth, windowHeight]);
+  const styles = useMemo(() => createStyles(s, editorSize), [s, editorSize]);
 
   const lightboxPlayerWidth = Math.min(windowWidth * 0.82, s(1060));
   const lightboxPlayerHeight = lightboxPlayerWidth * (9 / 16);
@@ -850,30 +844,31 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
     return () => clearTimeout(timer);
   }, [focusIndex, isVisible]);
 
-  // Reset card layout cache whenever the paginated list (or page) changes
+  // Each result set starts at the top, including pages with unchanged card positions.
   useEffect(() => {
-    cardLayoutsRef.current = [];
-  }, [currentPage, assetSelectorTab, selectedDimensionFilter]);
+    assetGridScrollRef.current?.scrollTo({ y: 0, animated: false });
+    assetGridScrollOffsetRef.current = 0;
+  }, [currentPage, assetSelectorTab, selectedDimensionFilter, assetSource, isAssetSelectorVisible]);
 
   // Auto-scroll the asset grid so the focused card stays visible
   const assetGridScrollOffsetRef = React.useRef(0);
-  const assetGridVisibleHeightRef = React.useRef(0);
+  const [gridHeight, setGridHeight] = useState(0);
 
   useEffect(() => {
-    if (assetSelectorFocusArea !== 'grid') return;
+    if (!gridHeight || assetSelectorFocusArea !== 'grid' || assetSelectorTab === 'manage') return;
     const layout = cardLayoutsRef.current[gridFocusIndex];
     if (!layout || !assetGridScrollRef.current) return;
 
     const cardTop = layout.y;
     const cardBottom = layout.y + layout.height;
     const scrollTop = assetGridScrollOffsetRef.current;
-    const scrollBottom = scrollTop + assetGridVisibleHeightRef.current;
+    const scrollBottom = scrollTop + gridHeight;
 
     // Only scroll if card is outside visible window
     if (cardBottom > scrollBottom - 20) {
       // Card is below: scroll so card bottom is visible with padding
       (assetGridScrollRef.current as any).scrollTo({
-        y: cardBottom - assetGridVisibleHeightRef.current + 20,
+        y: cardBottom - gridHeight + 20,
         animated: true,
       });
     } else if (cardTop < scrollTop + 20) {
@@ -883,7 +878,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
         animated: true,
       });
     }
-  }, [gridFocusIndex, assetSelectorFocusArea]);
+  }, [gridFocusIndex, assetSelectorFocusArea, gridHeight, assetSelectorTab]);
 
 
   const elevated = focusIndex >= 2;
@@ -902,19 +897,30 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
   }, 'padding-top', 350);
   const darkOverlayStyle = transition({ opacity: elevated ? 0.5 : 0 }, 'opacity', 350);
 
+  const canEditTime = !['media', 'web'].includes(editData.type || item?.type || '');
+  const [timeDraft, setTimeDraft] = useState<PlaytimeFields | null>(null);
+  const originalTime = Number(item?.playtimeMinutes ?? item?.playtime_forever ?? 0);
+  const timeFields = timeDraft ?? splitPlaytime(originalTime);
+  const timeInvalid = canEditTime && timeDraft !== null && parsePlaytime(timeFields) === null;
+  const changeTime = (key: keyof PlaytimeFields, value: string) => {
+    setTimeDraft(prev => ({ ...(prev ?? splitPlaytime(originalTime)), [key]: value }));
+  };
+  const hoursRef = useRef<TextInput>(null);
+  const minutesRef = useRef<TextInput>(null);
+  const timeRowRef = useRef<View>(null);
   const editTitleRef = React.useRef<TextInput>(null);
   const editDescRef = React.useRef<TextInput>(null);
   const editPathInputRef = React.useRef<TextInput>(null);
   const editLaunchArgsRef = React.useRef<TextInput>(null);
 
+  const editRefs = { title: editTitleRef, description: editDescRef, path: editPathInputRef,
+    launchArgs: editLaunchArgsRef, hours: hoursRef, minutes: minutesRef };
+
   // Abrir un campo con teclado virtual solo si hay mando conectado.
   // Sin mando, se enfoca el input nativo para escribir con teclado físico/sistema.
-  const setEditVKField = (field: 'title' | 'description' | 'path' | 'launchArgs' | null) => {
+  const setEditVKField = (field: EditField | null) => {
     if (field !== null && !gamepadConnected) {
-      const ref =
-        field === 'title' ? editTitleRef :
-          field === 'description' ? editDescRef :
-            field === 'path' ? editPathInputRef : editLaunchArgsRef;
+      const ref = editRefs[field];
       ref.current?.focus();
       return;
     }
@@ -927,10 +933,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
     if (!gamepadConnected && editVKField !== null) {
       const field = editVKField;
       setEditVKFieldState(null);
-      const ref =
-        field === 'title' ? editTitleRef :
-          field === 'description' ? editDescRef :
-            field === 'path' ? editPathInputRef : editLaunchArgsRef;
+      const ref = editRefs[field];
       setTimeout(() => ref.current?.focus(), 60);
     }
   }, [gamepadConnected, editVKField]);
@@ -1136,10 +1139,18 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
 
   useEffect(() => {
     if (isEditModalVisible) {
+      setTimeDraft(null);
       setEditModalFocusIndex(23);
       setActiveTab('basic');
     }
-  }, [isEditModalVisible]);
+  }, [isEditModalVisible, item?.id]);
+
+  useEffect(() => {
+    if (!isEditModalVisible || activeTab !== 'basic') return;
+    const node = editModalFocusIndex === 42 || editModalFocusIndex === 43 ? timeRowRef.current
+      : editModalFocusIndex === 14 ? editDescRef.current : editModalFocusIndex === 2 ? editTitleRef.current : null;
+    (node as any)?.scrollIntoView?.({ block: 'nearest' });
+  }, [editModalFocusIndex, activeTab, isEditModalVisible]);
 
   useEffect(() => {
     if (isEditModalVisible) {
@@ -1184,6 +1195,14 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
   useEffect(() => {
     if (isVisible && !isLaunching) {
       const handleKeyDown = (e: KeyboardEvent) => {
+        if (isEditModalVisible && !gamepadConnected &&
+            e.target instanceof HTMLInputElement && e.target.inputMode === 'numeric') {
+          if (e.key === 'Enter' || e.key === 'Escape') {
+            e.preventDefault();
+            e.target.blur();
+          }
+          return;
+        }
         if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Enter', ' '].includes(e.key)) {
           e.preventDefault();
         }
@@ -1218,6 +1237,11 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
           const retroCount = RETRO_SYSTEMS.length;
 
           if (e.key === 'x' || e.key === 'X') {
+            if (gamepadConnected && (editModalFocusIndex === 42 || editModalFocusIndex === 43)) {
+              e.preventDefault();
+              setEditVKField(editModalFocusIndex === 42 ? 'hours' : 'minutes');
+              return;
+            }
             if (gamepadConnected && editModalFocusIndex === 2) { e.preventDefault(); setEditVKField('title'); soundService.playActivation?.(); return; }
             if (gamepadConnected && editModalFocusIndex === 14) { e.preventDefault(); setEditVKField('description'); soundService.playActivation?.(); return; }
             if (gamepadConnected && editModalFocusIndex === 22 && ((editData.type || item?.type) === 'web' || isSteamGame(editData.id ? { id: editData.id, platform: editData.platform } : item))) { e.preventDefault(); setEditVKField('path'); soundService.playActivation?.(); return; }
@@ -1256,7 +1280,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
               if (nextRowIdx < 50 + retroCount) setEditModalFocusIndex(nextRowIdx);
               else setEditModalFocusIndex(14);
             }
-            else if (editModalFocusIndex === 14) setEditModalFocusIndex(20); // to Cancel
+            else if (editModalFocusIndex === 14) setEditModalFocusIndex(isGame ? 42 : 20);
+            else if (editModalFocusIndex === 42 || editModalFocusIndex === 43) setEditModalFocusIndex(21);
 
             // Tab 2: path
             else if (editModalFocusIndex === 22) setEditModalFocusIndex(isExternalExeGame ? 27 : 20); // to launch args or Cancel
@@ -1289,6 +1314,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
               if (prevRowIdx >= 50) setEditModalFocusIndex(prevRowIdx);
               else setEditModalFocusIndex(41); // up to Retro platform button
             }
+            else if (editModalFocusIndex === 42 || editModalFocusIndex === 43) setEditModalFocusIndex(14);
             else if (editModalFocusIndex === 14) {
               if (isRetro) setEditModalFocusIndex(50 + retroCount - 1);
               else {
@@ -1312,7 +1338,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
 
             // Actions
             else if (editModalFocusIndex >= 19 && editModalFocusIndex <= 21) {
-              if (activeTab === 'basic') setEditModalFocusIndex(14);
+              if (activeTab === 'basic') setEditModalFocusIndex(isGame ? 42 : 14);
               else if (activeTab === 'path') setEditModalFocusIndex(isExternalExeGame ? 27 : 22);
               else if (activeTab === 'art') setEditModalFocusIndex(editModalFocusIndex === 21 ? 18 : 17);
             }
@@ -1324,6 +1350,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
             if (editModalFocusIndex === 23) setEditModalFocusIndex(2); // Basic -> Title
             else if (editModalFocusIndex === 24) setEditModalFocusIndex(22); // Path -> Path selection
             else if (editModalFocusIndex === 25) setEditModalFocusIndex(0); // Art -> Sync
+
+            else if (editModalFocusIndex === 42) setEditModalFocusIndex(43);
 
             // Within content elements
             else if (editModalFocusIndex >= 30 && editModalFocusIndex < 41) setEditModalFocusIndex(prev => prev + 1);
@@ -1347,7 +1375,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
               if (rel % 6 === 0) setEditModalFocusIndex(23);
               else setEditModalFocusIndex(prev => prev - 1);
             }
-            else if (editModalFocusIndex === 14) setEditModalFocusIndex(23);
+            else if (editModalFocusIndex === 14 || editModalFocusIndex === 42) setEditModalFocusIndex(23);
+            else if (editModalFocusIndex === 43) setEditModalFocusIndex(42);
 
             else if (editModalFocusIndex === 22) setEditModalFocusIndex(24);
             else if (editModalFocusIndex === 27) setEditModalFocusIndex(24);
@@ -1382,6 +1411,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
               setEditData({ ...editData, retroSystem: RETRO_SYSTEMS[editModalFocusIndex - 50].id } as any);
             }
             else if (editModalFocusIndex === 14) setEditVKField('description');
+            else if (editModalFocusIndex === 42) setEditVKField('hours');
+            else if (editModalFocusIndex === 43) setEditVKField('minutes');
             else if (editModalFocusIndex === 15) openAssetSelector('capsule');
             else if (editModalFocusIndex === 16) openAssetSelector('logo');
             else if (editModalFocusIndex === 17) openAssetSelector('hero');
@@ -1523,6 +1554,9 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
     focusIndex,
     achievementCount,
     editModalFocusIndex,
+    editVKField,
+    timeDraft,
+    activeTab,
     item,
     launchOrInstall,
     onClose,
@@ -1537,6 +1571,10 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
     selectedDimensionFilter,
     currentPage,
     assetsData,
+    assetSource,
+    rawgAssetsData,
+    igdbAssetsData,
+    psnAssetsData,
     isLoadingAssets,
     onOpenMediaGallery,
     activeUser?.settings?.showGameMetadata,
@@ -1566,7 +1604,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
     return () => cancelAnimationFrame(rafId);
   }, [isAssetSelectorVisible]);
 
-  const currentList = useMemo(() => getActiveTabList(), [getActiveTabList]);
+  const currentList = getActiveTabList();
 
   if (!item) return null;
 
@@ -1621,11 +1659,19 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
           .filter(([_, v]) => v !== '' && v !== null && v !== undefined)
       );
 
-      const result = await (window as any).electronAPI.updateApp(cleanData);
+      const total = canEditTime && timeDraft ? parsePlaytime(timeDraft) : originalTime;
+      if (total === null) {
+        setActiveTab('basic');
+        setEditModalFocusIndex(!/^\d*$/.test(timeFields.hours) || !timeFields.minutes ? 42 : 43);
+        toastService.show(t('edit.invalidTime'));
+        return;
+      }
+      const patch = { ...cleanData, ...(canEditTime && timeDraft ? playtimePatch(total, originalTime) : {}) };
+      const result = await (window as any).electronAPI.updateApp(patch);
       if (result.success) {
         setEditData(prev => ({ ...prev, ...cleanData }));
         setEditModalVisible(false);
-        if (onRefresh) onRefresh(cleanData);
+        if (onRefresh) onRefresh(patch);
       } else {
         toastService.show(t('edit.updateError', { error: result.error }));
       }
@@ -1799,6 +1845,19 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
 
   const totalPages = Math.ceil(currentList.length / ITEMS_PER_PAGE);
   const paginatedList = currentList.slice(currentPage * ITEMS_PER_PAGE, (currentPage + 1) * ITEMS_PER_PAGE);
+  const columns = Math.round(sliderValue);
+  // The grid leaves 1% between columns. Round down to avoid extra wraps at fractional widths.
+  const cardWidth = (Math.floor((101 / columns - 1) * 100) / 100) + '%';
+  const previewLimit = gridHeight > 0 ? Math.max(editorSize(100), gridHeight - editorSize(96)) : undefined;
+  const squareOnly = paginatedList.every(asset => asset.width > 0 && asset.width === asset.height);
+  const cardAspectRatio = {
+    capsule: squareOnly || assetSource === 'psn' ? 1 : assetSource === 'rawg' ? 16 / 9 : selectedDimensionFilter === '22:31' ? 22 / 31 : 2 / 3,
+    capsule_wide: squareOnly ? 1 : 92 / 43,
+    hero: 16 / 9,
+    logo: 16 / 10,
+    icon: 1,
+    manage: 1,
+  }[assetSelectorTab];
 
   return (
     <>
@@ -2020,10 +2079,10 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                           setActiveTab(tab.id as any);
                         }}
                       >
-                        {isTabFocused && <EditSpinningBorder size={s(320)} spread={0} borderRadius={s(6)} />}
+                        {isTabFocused && <EditSpinningBorder size={editorSize(320)} spread={0} borderRadius={editorSize(6)} />}
                         <Ionicons
                           name={tab.icon as any}
-                          size={s(22)}
+                          size={editorSize(22)}
                           color={isTabActive ? '#FFF' : 'rgba(255, 255, 255, 0.6)'}
                         />
                         <Text style={[
@@ -2043,14 +2102,14 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                     {activeTab === 'basic' && (
                       <>
                         <Text style={styles.editSectionTitle}>{t('edit.basic')}</Text>
-                        <ScrollView showsVerticalScrollIndicator={false} style={styles.editBleedScroll} contentContainerStyle={[styles.editBleedContent, { paddingBottom: 20 + s(14) }]}>
+                        <ScrollView showsVerticalScrollIndicator={false} style={styles.editBleedScroll} contentContainerStyle={[styles.editBleedContent, { paddingBottom: editorSize(28) }]}>
                           <Text style={styles.editLabel}>{t('edit.gameTitle')}</Text>
                           <TouchableOpacity
                             activeOpacity={0.9}
-                            style={{ marginBottom: s(20) }}
+                            style={{ marginBottom: editorSize(20) }}
                             onPress={() => { setEditModalFocusIndex(2); setEditVKField('title'); }}
                           >
-                            {editModalFocusIndex === 2 && <EditSpinningBorder size={s(600)} spread={0} borderRadius={s(14)} />}
+                            {editModalFocusIndex === 2 && <EditSpinningBorder size={editorSize(600)} spread={0} borderRadius={editorSize(10)} />}
                             <TextInput
                               ref={editTitleRef}
                               style={[styles.editInput, { marginBottom: 0 }, editModalFocusIndex === 2 && styles.editInputFocused, editModalFocusIndex === 2 && styles.spinFocusSubtle]}
@@ -2068,7 +2127,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                           {((editData.type || item?.type) !== 'media' && (editData.type || item?.type) !== 'web') && (
                             <>
                               <Text style={styles.editLabel}>{t('library.sortPlatform')}</Text>
-                              <View style={{ marginBottom: 25 }}>
+                              <View style={{ marginBottom: editorSize(18) }}>
                                 <ScrollView ref={editPlatformScrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.platformScrollContent}>
                                   {PLATFORMS.map((plat, idx) => {
                                     const focusIdx = 30 + idx;
@@ -2086,10 +2145,10 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                                         onPress={() => { setEditModalFocusIndex(focusIdx); setEditData({ ...editData, platform: plat.id }); }}
                                         onLayout={(e) => { editPlatformOffsets.current[idx] = e.nativeEvent.layout.x; }}
                                       >
-                                        {isFocused && <EditSpinningBorder size={s(100)} spread={0} borderRadius={s(10)} />}
+                                        {isFocused && <EditSpinningBorder size={editorSize(100)} spread={0} borderRadius={editorSize(10)} />}
                                         <MaterialCommunityIcons
                                           name={plat.icon as any}
-                                          size={s(20)}
+                                          size={editorSize(20)}
                                           color={isActive ? '#000' : '#FFF'}
                                         />
                                         <Text style={[
@@ -2104,9 +2163,9 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                                 </ScrollView>
                               </View>
                               {(editData.platform === 'Retro' || isRetroPlatform(editData.platform || '')) && (
-                                <View style={{ marginBottom: 25 }}>
+                                <View style={{ marginBottom: editorSize(18) }}>
                                   <Text style={[styles.editLabel, { marginBottom: 8 }]}>{t('edit.retroSystem')}</Text>
-                                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: editorSize(8) }}>
                                     {RETRO_SYSTEMS.map((sys, idx) => {
                                       const focusIdx = 50 + idx;
                                       const isActive = ((editData as any).retroSystem || '') === sys.id;
@@ -2125,7 +2184,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                                             setEditData({ ...editData, retroSystem: sys.id } as any);
                                           }}
                                         >
-                                          {isFocused && <EditSpinningBorder size={s(100)} spread={0} borderRadius={s(10)} />}
+                                          {isFocused && <EditSpinningBorder size={editorSize(100)} spread={0} borderRadius={editorSize(10)} />}
                                           <Text style={[styles.platformBtnTextNew, isActive && styles.platformBtnTextActiveNew]}>
                                             {sys.label}
                                           </Text>
@@ -2141,13 +2200,13 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                           <Text style={styles.editLabel}>{t('edit.description')}</Text>
                           <TouchableOpacity
                             activeOpacity={0.9}
-                            style={{ marginBottom: s(20) }}
+                            style={{ marginBottom: editorSize(20) }}
                             onPress={() => { setEditModalFocusIndex(14); setEditVKField('description'); }}
                           >
-                            {editModalFocusIndex === 14 && <EditSpinningBorder size={s(600)} spread={0} borderRadius={s(14)} />}
+                            {editModalFocusIndex === 14 && <EditSpinningBorder size={editorSize(600)} spread={0} borderRadius={editorSize(10)} />}
                             <TextInput
                               ref={editDescRef}
-                              style={[styles.editInput, { marginBottom: 0 }, { height: 140, textAlignVertical: 'top' }, editModalFocusIndex === 14 && styles.editInputFocused, editModalFocusIndex === 14 && styles.spinFocusSubtle]}
+                              style={[styles.editInput, { marginBottom: 0 }, { height: editorSize(148), textAlignVertical: 'top' }, editModalFocusIndex === 14 && styles.editInputFocused, editModalFocusIndex === 14 && styles.spinFocusSubtle]}
                               multiline
                               value={editData.description}
                               onChangeText={(text) => setEditData({ ...editData, description: text })}
@@ -2160,30 +2219,71 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                             />
                           </TouchableOpacity>
 
-                          {(() => {
-                            const raw = Number(editData.rating ?? 0);
-                            const rating = raw > 5 ? raw / 20 : raw; // compatibilidad con valores viejos en escala 0-100
-                            return (
-                              <View>
-                                <Text style={styles.editLabel}>{t('edit.rating')}</Text>
-                                {rating > 0 ? (
-                                  <View style={styles.editRatingRow}>
-                                    {[1, 2, 3, 4, 5].map((n) => (
-                                      <Ionicons
-                                        key={n}
-                                        name={rating >= n - 0.25 ? 'star' : rating >= n - 0.75 ? 'star-half' : 'star-outline'}
-                                        size={s(22)}
-                                        color="#FFD54A"
-                                      />
-                                    ))}
-                                    <Text style={styles.editRatingValue}>{rating.toFixed(1)}</Text>
-                                  </View>
-                                ) : (
-                                  <Text style={styles.editRatingEmpty}>{t('edit.noRating')}</Text>
-                                )}
+                          <View ref={timeRowRef} style={styles.editStats}>
+                            {canEditTime && (
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.editLabel}>{t('widgetEdit.playtime')}</Text>
+                                <View style={styles.editTimeFields}>
+                                  {(['hours', 'minutes'] as const).map((field, i) => {
+                                    const index = 42 + i;
+                                    const focused = editModalFocusIndex === index;
+                                    const label = field === 'hours' ? t('edit.hours') : t('edit.minutes');
+                                    return (
+                                      <View key={field} style={styles.editTimeUnit}>
+                                        {focused && <EditSpinningBorder size={editorSize(180)} spread={0} borderRadius={editorSize(10)} />}
+                                        <TextInput
+                                          ref={editRefs[field]}
+                                          accessibilityLabel={label}
+                                          inputMode="numeric"
+                                          selectTextOnFocus
+                                          showSoftInputOnFocus={!gamepadConnected}
+                                          style={styles.editTimeInput}
+                                          value={timeFields[field]}
+                                          onChangeText={text => changeTime(field, text)}
+                                          onFocus={() => {
+                                            setEditModalFocusIndex(index);
+                                            if (gamepadConnected) {
+                                              setEditVKField(field);
+                                              editRefs[field].current?.blur();
+                                            }
+                                          }}
+                                        />
+                                        <Text onPress={() => { setEditModalFocusIndex(index); setEditVKField(field); }}
+                                          style={styles.editTimeSuffix}>{label}</Text>
+                                      </View>
+                                    );
+                                  })}
+                                </View>
+                                <Text accessibilityLiveRegion="polite" style={[styles.editTimeHint, timeInvalid && { color: '#ffadad' }]}>
+                                  {timeInvalid ? t('edit.invalidTime') : t('edit.playtimeHint')}
+                                </Text>
                               </View>
-                            );
-                          })()}
+                            )}
+                            {(() => {
+                              const raw = Number(editData.rating ?? 0);
+                              const rating = raw > 5 ? raw / 20 : raw; // compatibilidad con valores viejos en escala 0-100
+                              return (
+                                <View>
+                                  <Text style={styles.editLabel}>{t('edit.rating')}</Text>
+                                  {rating > 0 ? (
+                                    <View style={styles.editRatingRow}>
+                                      {[1, 2, 3, 4, 5].map((n) => (
+                                        <Ionicons
+                                          key={n}
+                                          name={rating >= n - 0.25 ? 'star' : rating >= n - 0.75 ? 'star-half' : 'star-outline'}
+                                          size={editorSize(22)}
+                                          color="#FFD54A"
+                                        />
+                                      ))}
+                                      <Text style={styles.editRatingValue}>{rating.toFixed(1)}</Text>
+                                    </View>
+                                  ) : (
+                                    <Text style={styles.editRatingEmpty}>{t('edit.noRating')}</Text>
+                                  )}
+                                </View>
+                              );
+                            })()}
+                          </View>
                         </ScrollView>
                       </>
                     )}
@@ -2196,10 +2296,10 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                           {((editData.type || item?.type) === 'web') ? (
                             <TouchableOpacity
                               activeOpacity={0.9}
-                              style={{ marginBottom: s(20) }}
+                              style={{ marginBottom: editorSize(20) }}
                               onPress={() => { setEditModalFocusIndex(22); setEditVKField('path'); }}
                             >
-                              {editModalFocusIndex === 22 && <EditSpinningBorder size={s(600)} spread={0} borderRadius={s(14)} />}
+                              {editModalFocusIndex === 22 && <EditSpinningBorder size={editorSize(600)} spread={0} borderRadius={editorSize(10)} />}
                               <TextInput
                                 ref={editPathInputRef}
                                 style={[styles.editInput, { marginBottom: 0 }, editModalFocusIndex === 22 && styles.editInputFocused, editModalFocusIndex === 22 && styles.spinFocusSubtle]}
@@ -2219,10 +2319,10 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                             <>
                               <TouchableOpacity
                                 activeOpacity={0.9}
-                                style={{ marginBottom: s(20) }}
+                                style={{ marginBottom: editorSize(20) }}
                                 onPress={() => { setEditModalFocusIndex(22); setEditVKField('path'); }}
                               >
-                                {editModalFocusIndex === 22 && <EditSpinningBorder size={s(600)} spread={0} borderRadius={s(14)} />}
+                                {editModalFocusIndex === 22 && <EditSpinningBorder size={editorSize(600)} spread={0} borderRadius={editorSize(10)} />}
                                 <TextInput
                                   ref={editPathInputRef}
                                   style={[styles.editInput, { marginBottom: 0 }, editModalFocusIndex === 22 && styles.editInputFocused, editModalFocusIndex === 22 && styles.spinFocusSubtle]}
@@ -2251,8 +2351,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                                 style={[styles.editSecondaryBtn, editModalFocusIndex === 22 && styles.editSecondaryBtnFocused, editModalFocusIndex === 22 && styles.spinFocusSubtle]}
                                 onPress={() => { setEditModalFocusIndex(22); handleSelectPath(); }}
                               >
-                                {editModalFocusIndex === 22 && <EditSpinningBorder size={s(300)} spread={0} borderRadius={s(14)} />}
-                                <Ionicons name="folder-open-outline" size={s(20)} color="#FFF" />
+                                {editModalFocusIndex === 22 && <EditSpinningBorder size={editorSize(300)} spread={0} borderRadius={editorSize(10)} />}
+                                <Ionicons name="folder-open-outline" size={editorSize(20)} color="#FFF" />
                                 <Text style={styles.editSecondaryBtnText}>{t('add.selectExe')}</Text>
                               </TouchableOpacity>
                               <View style={styles.pathDisplayBox}>
@@ -2262,13 +2362,13 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
 
                               {isExternalExeGame && (
                                 <>
-                                  <Text style={[styles.editLabel, { marginTop: 20 }]}>{t('edit.launchArgs')}</Text>
+                                  <Text style={[styles.editLabel, { marginTop: editorSize(20) }]}>{t('edit.launchArgs')}</Text>
                                   <TouchableOpacity
                                     activeOpacity={0.9}
-                                    style={{ marginBottom: s(20) }}
+                                    style={{ marginBottom: editorSize(20) }}
                                     onPress={() => { setEditModalFocusIndex(27); setEditVKField('launchArgs'); }}
                                   >
-                                    {editModalFocusIndex === 27 && <EditSpinningBorder size={s(600)} spread={0} borderRadius={s(14)} />}
+                                    {editModalFocusIndex === 27 && <EditSpinningBorder size={editorSize(600)} spread={0} borderRadius={editorSize(10)} />}
                                     <TextInput
                                       ref={editLaunchArgsRef}
                                       style={[styles.editInput, { marginBottom: 0 }, editModalFocusIndex === 27 && styles.editInputFocused, editModalFocusIndex === 27 && styles.spinFocusSubtle]}
@@ -2306,8 +2406,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                               onPress={() => { setEditModalFocusIndex(0); handleUnifiedSync(); }}
                               disabled={isSyncing}
                             >
-                              {editModalFocusIndex === 0 && <EditSpinningBorder size={s(500)} spread={0} borderRadius={s(14)} />}
-                              <Ionicons name="sync-outline" size={s(18)} color="#000" />
+                              {editModalFocusIndex === 0 && <EditSpinningBorder size={editorSize(500)} spread={0} borderRadius={editorSize(10)} />}
+                              <Ionicons name="sync-outline" size={editorSize(18)} color="#000" />
                               <Text style={styles.editSyncBtnUnifiedText}>{isSyncing ? t('edit.syncing') : t('edit.syncData')}</Text>
                             </TouchableOpacity>
                           </View>
@@ -2318,8 +2418,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                               style={[styles.editArtFileBtn, editModalFocusIndex === 15 && styles.editArtFileBtnFocused, editModalFocusIndex === 15 && styles.spinFocusSubtle]}
                               onPress={() => { setEditModalFocusIndex(15); openAssetSelector('capsule'); }}
                             >
-                              {editModalFocusIndex === 15 && <EditSpinningBorder size={s(400)} spread={0} borderRadius={s(14)} />}
-                              <Ionicons name="image-outline" size={s(24)} color="#FFF" style={{ marginBottom: 6 }} />
+                              {editModalFocusIndex === 15 && <EditSpinningBorder size={editorSize(400)} spread={0} borderRadius={editorSize(10)} />}
+                              <Ionicons name="image-outline" size={editorSize(30)} color="#FFF" style={{ marginBottom: editorSize(6) }} />
                               <Text style={styles.artFileBtnTitle}>{t('edit.cover')}</Text>
                               <Text style={styles.artFileBtnSub}>{t('edit.coverSub')}</Text>
                             </TouchableOpacity>
@@ -2328,8 +2428,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                               style={[styles.editArtFileBtn, editModalFocusIndex === 16 && styles.editArtFileBtnFocused, editModalFocusIndex === 16 && styles.spinFocusSubtle]}
                               onPress={() => { setEditModalFocusIndex(16); openAssetSelector('logo'); }}
                             >
-                              {editModalFocusIndex === 16 && <EditSpinningBorder size={s(400)} spread={0} borderRadius={s(14)} />}
-                              <Ionicons name="color-palette-outline" size={s(24)} color="#FFF" style={{ marginBottom: 6 }} />
+                              {editModalFocusIndex === 16 && <EditSpinningBorder size={editorSize(400)} spread={0} borderRadius={editorSize(10)} />}
+                              <Ionicons name="color-palette-outline" size={editorSize(30)} color="#FFF" style={{ marginBottom: editorSize(6) }} />
                               <Text style={styles.artFileBtnTitle}>{t('edit.logoPng')}</Text>
                               <Text style={styles.artFileBtnSub}>{t('edit.transparent')}</Text>
                             </TouchableOpacity>
@@ -2338,8 +2438,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                               style={[styles.editArtFileBtn, editModalFocusIndex === 17 && styles.editArtFileBtnFocused, editModalFocusIndex === 17 && styles.spinFocusSubtle]}
                               onPress={() => { setEditModalFocusIndex(17); openAssetSelector('hero'); }}
                             >
-                              {editModalFocusIndex === 17 && <EditSpinningBorder size={s(400)} spread={0} borderRadius={s(14)} />}
-                              <Ionicons name="images-outline" size={s(24)} color="#FFF" style={{ marginBottom: 6 }} />
+                              {editModalFocusIndex === 17 && <EditSpinningBorder size={editorSize(400)} spread={0} borderRadius={editorSize(10)} />}
+                              <Ionicons name="images-outline" size={editorSize(30)} color="#FFF" style={{ marginBottom: editorSize(6) }} />
                               <Text style={styles.artFileBtnTitle}>{t('edit.background')}</Text>
                               <Text style={styles.artFileBtnSub}>{t('edit.horizontal')}</Text>
                             </TouchableOpacity>
@@ -2348,8 +2448,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                               style={[styles.editArtFileBtn, editModalFocusIndex === 18 && styles.editArtFileBtnFocused, editModalFocusIndex === 18 && styles.spinFocusSubtle]}
                               onPress={() => { setEditModalFocusIndex(18); handleSelectVideo(); }}
                             >
-                              {editModalFocusIndex === 18 && <EditSpinningBorder size={s(400)} spread={0} borderRadius={s(14)} />}
-                              <Ionicons name="videocam-outline" size={s(24)} color="#FFF" style={{ marginBottom: 6 }} />
+                              {editModalFocusIndex === 18 && <EditSpinningBorder size={editorSize(400)} spread={0} borderRadius={editorSize(10)} />}
+                              <Ionicons name="videocam-outline" size={editorSize(30)} color="#FFF" style={{ marginBottom: editorSize(6) }} />
                               <Text style={styles.artFileBtnTitle}>{t('edit.video')}</Text>
                               <Text style={styles.artFileBtnSub}>Trailer/Gameplay</Text>
                             </TouchableOpacity>
@@ -2358,8 +2458,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                               style={[styles.editArtFileBtn, editModalFocusIndex === 26 && styles.editArtFileBtnFocused, editModalFocusIndex === 26 && styles.spinFocusSubtle]}
                               onPress={() => { setEditModalFocusIndex(26); handleSelectFocusAudio(); }}
                             >
-                              {editModalFocusIndex === 26 && <EditSpinningBorder size={s(400)} spread={0} borderRadius={s(14)} />}
-                              <Ionicons name="musical-notes-outline" size={s(24)} color="#FFF" style={{ marginBottom: 6 }} />
+                              {editModalFocusIndex === 26 && <EditSpinningBorder size={editorSize(400)} spread={0} borderRadius={editorSize(10)} />}
+                              <Ionicons name="musical-notes-outline" size={editorSize(30)} color="#FFF" style={{ marginBottom: editorSize(6) }} />
                               <Text style={styles.artFileBtnTitle}>{t('edit.focusAudio')}</Text>
                               <Text style={styles.artFileBtnSub} numberOfLines={1}>
                                 {editData.focusAudio ? t('edit.fileSelected') : t('edit.musicDesc')}
@@ -2370,8 +2470,8 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                               style={[styles.editArtFileBtn, editModalFocusIndex === 28 && styles.editArtFileBtnFocused, editModalFocusIndex === 28 && styles.spinFocusSubtle]}
                               onPress={() => { setEditModalFocusIndex(28); setKhinsiderModalVisible(true); }}
                             >
-                              {editModalFocusIndex === 28 && <EditSpinningBorder size={s(400)} spread={0} borderRadius={s(14)} />}
-                              <Ionicons name="disc-outline" size={s(24)} color="#38EF7D" style={{ marginBottom: 6 }} />
+                              {editModalFocusIndex === 28 && <EditSpinningBorder size={editorSize(400)} spread={0} borderRadius={editorSize(10)} />}
+                              <Ionicons name="disc-outline" size={editorSize(30)} color="#38EF7D" style={{ marginBottom: editorSize(6) }} />
                               <Text style={styles.artFileBtnTitle}>{t('edit.khinsiderMusic')}</Text>
                               <Text style={styles.artFileBtnSub} numberOfLines={1}>
                                 {editData.focusAudio ? t('edit.fileSelected') : t('edit.khinsiderMusicSub')}
@@ -2390,23 +2490,23 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                       style={[styles.editDeleteBtn, editModalFocusIndex === 19 && styles.editDeleteBtnFocused, editModalFocusIndex === 19 && styles.spinFocusDelete]}
                       onPress={() => { setEditModalFocusIndex(19); handleDeleteApp(); }}
                     >
-                      {editModalFocusIndex === 19 && <EditSpinningBorder size={s(60)} spread={0} borderRadius={s(14)} />}
-                      <Ionicons name="trash-outline" size={s(20)} color={editModalFocusIndex === 19 ? '#FFF' : '#FF3B30'} />
+                      {editModalFocusIndex === 19 && <EditSpinningBorder size={editorSize(60)} spread={0} borderRadius={editorSize(10)} />}
+                      <Ionicons name="trash-outline" size={editorSize(20)} color={editModalFocusIndex === 19 ? '#FFF' : '#FF3B30'} />
                     </TouchableOpacity>
 
-                    <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'flex-end', gap: 15 }}>
+                    <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'flex-end', gap: editorSize(15) }}>
                       <TouchableOpacity
                         style={[styles.editSecondaryBtn, { paddingVertical: 14, paddingHorizontal: 24 }, editModalFocusIndex === 20 && styles.editSecondaryBtnFocused, editModalFocusIndex === 20 && styles.spinFocusSubtle]}
                         onPress={() => { setEditModalFocusIndex(20); setEditModalVisible(false); }}
                       >
-                        {editModalFocusIndex === 20 && <EditSpinningBorder size={s(110)} spread={0} borderRadius={s(14)} />}
+                        {editModalFocusIndex === 20 && <EditSpinningBorder size={editorSize(110)} spread={0} borderRadius={editorSize(10)} />}
                         <Text style={styles.editSecondaryBtnText}>{t('common.cancel')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={[styles.editPrimaryBtn, editModalFocusIndex === 21 && styles.editPrimaryBtnFocused]}
                         onPress={() => { setEditModalFocusIndex(21); handleSaveEdit(); }}
                       >
-                        {editModalFocusIndex === 21 && <EditSpinningBorder size={s(90)} spread={0} borderRadius={s(14)} />}
+                        {editModalFocusIndex === 21 && <EditSpinningBorder size={editorSize(90)} spread={0} borderRadius={editorSize(10)} />}
                         <Text style={styles.editPrimaryBtnText}>{t('common.save')}</Text>
                       </TouchableOpacity>
                     </View>
@@ -2432,8 +2532,9 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                 <View style={styles.editContentContainer}>
                   {/* Header */}
                   <View style={styles.assetHeader}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20 }}>
-                      <Text style={styles.editMainTitleLarge}>{t('edit.selectImage')}</Text>
+                    <View style={{ flex: 1, minWidth: editorSize(420) }}>
+                      <Text style={[styles.editMainTitleLarge, { marginBottom: 0 }]}>{t('edit.selectImage')}</Text>
+                      <Text numberOfLines={1} style={styles.assetSubtitle}>{editData.title || item.title}</Text>
                     </View>
 
                     {/* Tabs */}
@@ -2452,22 +2553,20 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                           <TouchableOpacity
                             key={tab.id}
                             style={[
-                              styles.editTab,
-                              { paddingVertical: 10, paddingHorizontal: 15, marginBottom: 0 },
-                              isTabActive && styles.editTabActive,
-                              isTabFocused && styles.editTabFocused
+                              styles.assetTab,
+                              isTabActive && styles.assetTabActive,
                             ]}
+                            accessibilityRole="tab"
+                            accessibilityState={{ selected: isTabActive }}
                             onPress={() => {
-                              setAssetSelectorTab(tab.id as any);
+                              setAssetSelectorTab(tab.id as typeof assetSelectorTab);
                               setAssetSelectorFocusArea('tabs');
+                              setCurrentPage(0);
                               setGridFocusIndex(0);
                             }}
                           >
-                            <Text style={[
-                              styles.editTabText,
-                              { fontSize: 15 },
-                              isTabActive && styles.editTabTextActive
-                            ]}>
+                            {isTabFocused && <EditSpinningBorder size={editorSize(260)} spread={0} borderRadius={editorSize(7)} />}
+                            <Text style={[styles.assetTabText, isTabActive && styles.assetTabTextActive]}>
                               {tab.label}
                             </Text>
                           </TouchableOpacity>
@@ -2476,158 +2575,113 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                     </View>
                   </View>
 
-                  {/* Filter and slider bar */}
-                  <View style={styles.filterBar}>
-                    <View style={styles.filterActions}>
-                      {(isRawgEligibleTab(assetSelectorTab) || isIgdbEligibleTab(assetSelectorTab) || isPsnEligibleTab(assetSelectorTab)) && (
-                        <View style={styles.sourceToggleRow}>
+                  {assetSelectorTab !== 'manage' && (
+                    <View style={styles.filterBar}>
+                      <View style={styles.filterActions}>
+                        {availableSources.length > 1 && (
+                          <View style={styles.sourceToggleRow}>
+                            {availableSources.map((source, i) => (
+                              <TouchableOpacity key={source.id} onPress={() => selectSource(i)}
+                                accessibilityRole="button" accessibilityState={{ selected: source.id === assetSource }}
+                                style={[styles.sourceToggleBtn, source.id === assetSource && styles.sourceToggleBtnActive]}>
+                                {assetSelectorFocusArea === 'filters' && filterFocusIndex === i - availableSources.length && (
+                                  <EditSpinningBorder size={editorSize(170)} spread={editorSize(2)} borderRadius={editorSize(6)} />
+                                )}
+                                <Text style={[styles.sourceToggleText, source.id === assetSource && styles.sourceToggleTextActive]}>
+                                  {source.label}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        )}
+                        {showDimensions && (
                           <TouchableOpacity
-                            style={[styles.sourceToggleBtn, assetSource === 'steamgrid' && styles.sourceToggleBtnActive]}
-                            onPress={() => {
-                              setAssetSource('steamgrid');
-                              setAssetSelectorFocusArea('filters');
-                              setGridFocusIndex(0);
-                              setCurrentPage(0);
-                            }}
+                            style={[
+                              styles.filterBtn,
+                              assetSelectorFocusArea === 'filters' && filterFocusIndex === 0 && styles.filterBtnFocused
+                            ]}
+                            onPress={() => { setAssetSelectorFocusArea('filters'); setFilterFocusIndex(0); cycleDimensionFilter(); }}
                           >
-                            <Text style={[styles.sourceToggleText, assetSource === 'steamgrid' && styles.sourceToggleTextActive]}>
-                              SteamGridDB
-                            </Text>
+                            <Ionicons name="funnel-outline" size={editorSize(16)} color="#FFF" />
+                            <Text style={styles.filterBtnText}>{getDimensionFilterLabel(selectedDimensionFilter)}</Text>
                           </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.sourceToggleBtn, assetSource === 'rawg' && styles.sourceToggleBtnActive]}
-                            onPress={() => {
-                              setAssetSource('rawg');
-                              setAssetSelectorFocusArea('filters');
-                              setGridFocusIndex(0);
-                              setCurrentPage(0);
-                            }}
-                          >
-                            <Text style={[styles.sourceToggleText, assetSource === 'rawg' && styles.sourceToggleTextActive]}>
-                              RAWG
-                            </Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.sourceToggleBtn, assetSource === 'igdb' && styles.sourceToggleBtnActive]}
-                            onPress={() => {
-                              setAssetSource('igdb');
-                              setAssetSelectorFocusArea('filters');
-                              setGridFocusIndex(0);
-                              setCurrentPage(0);
-                            }}
-                          >
-                            <Text style={[styles.sourceToggleText, assetSource === 'igdb' && styles.sourceToggleTextActive]}>
-                              IGDB
-                            </Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.sourceToggleBtn, assetSource === 'psn' && styles.sourceToggleBtnActive]}
-                            onPress={() => {
-                              setAssetSource('psn');
-                              setAssetSelectorFocusArea('filters');
-                              setGridFocusIndex(0);
-                              setCurrentPage(0);
-                            }}
-                          >
-                            <Text style={[styles.sourceToggleText, assetSource === 'psn' && styles.sourceToggleTextActive]}>
-                              PSN
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                      )}
+                        )}
 
-                      {assetSource !== 'rawg' && assetSource !== 'igdb' && assetSource !== 'psn' && (
                         <TouchableOpacity
                           style={[
                             styles.filterBtn,
-                            assetSelectorFocusArea === 'filters' && filterFocusIndex === 0 && styles.filterBtnFocused
+                            assetSelectorFocusArea === 'filters' && filterFocusIndex === 1 && styles.filterBtnFocused
                           ]}
-                          onPress={() => { setAssetSelectorFocusArea('filters'); setFilterFocusIndex(0); cycleDimensionFilter(); }}
+                          onPress={() => { setAssetSelectorFocusArea('filters'); setFilterFocusIndex(1); handleLocalUpload(); }}
                         >
-                          <Ionicons name="funnel-outline" size={s(16)} color="#FFF" />
-                          <Text style={styles.filterBtnText}>{getDimensionFilterLabel(selectedDimensionFilter)}</Text>
+                          <Ionicons name="cloud-upload-outline" size={editorSize(16)} color="#FFF" />
+                          <Text style={styles.filterBtnText}>{t('edit.uploadImage')}</Text>
                         </TouchableOpacity>
-                      )}
 
-                      <Text style={{ color: 'rgba(255,255,255,0.3)', fontSize: 12, marginLeft: 10, alignSelf: 'center' }}>v1.0.2</Text>
+                        {showAdjust && (
+                          <TouchableOpacity
+                            style={[
+                              styles.filterBtn,
+                              assetSelectorFocusArea === 'filters' && filterFocusIndex === 2 && styles.filterBtnFocused
+                            ]}
+                            onPress={() => { setAssetSelectorFocusArea('filters'); setFilterFocusIndex(2); toastService.show(t('edit.logoAdjustMode')); }}
+                          >
+                            <Ionicons name="resize-outline" size={editorSize(16)} color="#FFF" />
+                            <Text style={styles.filterBtnText}>{t('edit.adjustLogoPosition')}</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
 
-                      <TouchableOpacity
-                        style={[
-                          styles.filterBtn,
-                          assetSelectorFocusArea === 'filters' && filterFocusIndex === 1 && styles.filterBtnFocused
-                        ]}
-                        onPress={() => { setAssetSelectorFocusArea('filters'); setFilterFocusIndex(1); handleLocalUpload(); }}
-                      >
-                        <Ionicons name="cloud-upload-outline" size={s(16)} color="#FFF" />
-                        <Text style={styles.filterBtnText}>{t('edit.uploadImage')}</Text>
-                      </TouchableOpacity>
-
-                      {(assetSelectorTab === 'logo' || assetSelectorTab === 'hero') && (
-                        <TouchableOpacity
+                      <View style={styles.sliderWrapper}>
+                        <Text style={styles.sliderLabel}>{t('edit.size')}</Text>
+                        <View
+                          ref={sliderContainerRef}
+                          accessibilityRole="adjustable"
+                          accessibilityLabel={t('edit.size')}
+                          accessibilityValue={{ min: 3, max: 8, now: columns }}
+                          onLayout={(e) => setSliderWidth(e.nativeEvent.layout.width)}
+                          {...(Platform.OS === 'web'
+                            ? { onMouseDown: handleSliderMouseDown }
+                            : { onTouchStart: handleSliderPress })}
                           style={[
-                            styles.filterBtn,
-                            assetSelectorFocusArea === 'filters' && filterFocusIndex === 2 && styles.filterBtnFocused
+                            styles.sliderContainer,
+                            Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null,
+                            assetSelectorFocusArea === 'filters' && filterFocusIndex === 3 && styles.sliderFocused
                           ]}
-                          onPress={() => { setAssetSelectorFocusArea('filters'); setFilterFocusIndex(2); toastService.show(t('edit.logoAdjustMode')); }}
                         >
-                          <Ionicons name="resize-outline" size={s(16)} color="#FFF" />
-                          <Text style={styles.filterBtnText}>{t('edit.adjustLogoPosition')}</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-
-                    <View style={styles.sliderWrapper}>
-                      <Text style={styles.sliderLabel}>{t('edit.size')}</Text>
-                      <View
-                        ref={sliderContainerRef}
-                        onLayout={(e) => setSliderWidth(e.nativeEvent.layout.width)}
-                        {...(Platform.OS === 'web'
-                          ? { onMouseDown: handleSliderMouseDown }
-                          : { onTouchStart: handleSliderPress })}
-                        style={[
-                          styles.sliderContainer,
-                          Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null,
-                          assetSelectorFocusArea === 'filters' && filterFocusIndex === 3 && styles.sliderFocused
-                        ]}
-                      >
-                        <View style={styles.sliderTrackBackground} pointerEvents="none">
-                          <View style={[styles.sliderTrackFill, { width: `${((sliderValue - 3) / 5) * 100}%` }]} />
-                          <View style={[styles.sliderThumb, { left: `${((sliderValue - 3) / 5) * 100}%` }]} />
+                          <View style={styles.sliderTrackBackground} pointerEvents="none">
+                            <View style={[styles.sliderTrackFill, { width: `${((sliderValue - 3) / 5) * 100}%` }]} />
+                            <View style={[styles.sliderThumb, { left: `${((sliderValue - 3) / 5) * 100}%` }]} />
+                          </View>
                         </View>
                       </View>
                     </View>
-                  </View>
-
+                  )}
                   {/* GRID OF ASSETS */}
                   <ScrollView
                     ref={assetGridScrollRef}
                     showsVerticalScrollIndicator={false}
-                    contentContainerStyle={{ flexGrow: 1 }}
+                    style={{ flex: 1 }}
+                    contentContainerStyle={{ flexGrow: 1, padding: editorSize(5) }}
                     scrollEventThrottle={16}
                     onScroll={(e) => {
                       assetGridScrollOffsetRef.current = e.nativeEvent.contentOffset.y;
                     }}
                     onLayout={(e) => {
-                      assetGridVisibleHeightRef.current = e.nativeEvent.layout.height;
+                      setGridHeight(e.nativeEvent.layout.height);
                     }}
                   >
-                    {(isLoadingAssets || (assetSource === 'rawg' && isLoadingRawgAssets) || (assetSource === 'igdb' && isLoadingIgdbAssets) || (assetSource === 'psn' && isLoadingPsnAssets)) ? (
-                      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 300 }}>
-                        <MaterialCommunityIcons name="loading" size={s(40)} color="#FFF" style={{ marginBottom: 12 }} />
-                        <Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 16 }}>
-                          {assetSource === 'rawg'
-                            ? 'Buscando assets en RAWG...'
-                            : assetSource === 'igdb'
-                              ? 'Buscando assets en IGDB...'
-                              : assetSource === 'psn'
-                                ? 'Buscando assets en PSN...'
-                                : 'Buscando assets en SteamGridDB...'}
+                    {((assetSource === 'steamgrid' && assetSelectorTab !== 'manage' && isLoadingAssets) || (assetSource === 'rawg' && isLoadingRawgAssets) || (assetSource === 'igdb' && isLoadingIgdbAssets) || (assetSource === 'psn' && isLoadingPsnAssets)) ? (
+                      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: editorSize(300) }}>
+                        <MaterialCommunityIcons name="loading" size={editorSize(40)} color="#FFF" style={{ marginBottom: editorSize(12) }} />
+                        <Text style={styles.assetMessage}>
+                          {t('edit.searchingAssetsShort')}  ·  {sources.find(source => source.id === assetSource)?.label}
                         </Text>
                       </View>
                     ) : assetSelectorTab === 'manage' ? (
                       <View style={{ flex: 1 }}>
                         <Text style={styles.editSectionTitle}>{t('edit.manageImages')}</Text>
-                        <View style={[styles.gridContainer, { gap: 20 }]}>
+                        <View style={[styles.gridContainer, { gap: editorSize(20) }]}>
                           {[
                             { title: t('edit.uploadCover'), desc: t('edit.coverSub'), icon: 'image-outline', index: 0 },
                             { title: t('edit.uploadLogo'), desc: t('edit.uploadLogoDesc'), icon: 'color-palette-outline', index: 1 },
@@ -2645,11 +2699,12 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                                 ]}
                                 onPress={() => { setAssetSelectorFocusArea('grid'); setGridFocusIndex(act.index); handleManageAction(act.index); }}
                               >
+                                {isFocused && <EditSpinningBorder size={editorSize(500)} spread={0} borderRadius={editorSize(10)} />}
                                 <Ionicons
                                   name={act.icon as any}
-                                  size={s(40)}
+                                  size={editorSize(40)}
                                   color={act.isDelete ? '#FF3B30' : '#FFF'}
-                                  style={{ marginBottom: 12 }}
+                                  style={{ marginBottom: editorSize(12) }}
                                 />
                                 <Text style={styles.manageCardTitle}>{act.title}</Text>
                                 <Text style={styles.manageCardDesc}>{act.desc}</Text>
@@ -2659,41 +2714,27 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                         </View>
                       </View>
                     ) : currentList.length === 0 ? (
-                      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 300 }}>
-                        <Ionicons name="images-outline" size={s(48)} color="rgba(255,255,255,0.2)" style={{ marginBottom: 12 }} />
-                        <Text style={{ color: 'rgba(255,255,255,0.4)', fontSize: 16 }}>No se encontraron imágenes en esta categoría.</Text>
+                      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: editorSize(300) }}>
+                        <Ionicons name="images-outline" size={editorSize(48)} color="rgba(255,255,255,0.2)" style={{ marginBottom: editorSize(12) }} />
+                        <Text style={styles.assetMessage}>{t('edit.noImages')}</Text>
                       </View>
                     ) : (
                       <View style={styles.gridContainer}>
                         {paginatedList.map((asset, idx) => {
                           const isFocused = assetSelectorFocusArea === 'grid' && gridFocusIndex === idx;
-                          const numColsLocal = Math.round(sliderValue);
-                          const isFirstInRow = idx % numColsLocal === 0;
-                          const cardWidthPercent = `${100 / Math.round(sliderValue) - 1.5}%`;
-
-                          let cardAspectRatio = 2 / 3;
-                          if (assetSelectorTab === 'capsule' || assetSelectorTab === 'capsule_wide') {
-                            if (asset.width > 0 && asset.height > 0) {
-                              cardAspectRatio = asset.width / asset.height;
-                            } else {
-                              cardAspectRatio = assetSelectorTab === 'capsule_wide' ? 16 / 7.5 : 2 / 3;
-                            }
-                          } else if (assetSelectorTab === 'hero') {
-                            cardAspectRatio = 16 / 9;
-                          } else if (assetSelectorTab === 'logo') {
-                            cardAspectRatio = 16 / 10;
-                          } else if (assetSelectorTab === 'icon') {
-                            cardAspectRatio = 1;
-                          }
-
+                          const needsBackdrop = assetSelectorTab !== 'logo' && asset.width > 0 && asset.height > 0 &&
+                            Math.abs(asset.width / asset.height - cardAspectRatio) > 0.03;
                           const isSelected = isAssetCurrentlySelected(asset);
 
                           return (
                             <TouchableOpacity
-                              key={`${asset.id}_${idx}`}
+                              key={`${asset.url}_${idx}`}
+                              accessibilityRole="button"
+                              accessibilityLabel={[asset.author?.name, asset.width && asset.height ? asset.width + ' × ' + asset.height : assetSource].filter(Boolean).join(' · ')}
+                              accessibilityState={{ selected: isSelected }}
                               style={[
                                 styles.assetCard,
-                                { width: cardWidthPercent },
+                                { width: cardWidth as `${number}%` },
                                 isFocused && styles.assetCardFocused,
                                 isSelected && styles.assetCardSelected,
                               ]}
@@ -2705,24 +2746,29 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                               }}
                               onPress={() => { setAssetSelectorFocusArea('grid'); setGridFocusIndex(idx); applySelectedAsset(asset.url); }}
                             >
+                              {isFocused && <EditSpinningBorder size={editorSize(600)} spread={editorSize(3)} borderRadius={editorSize(11)} />}
                               <View style={[
                                 styles.assetCardImageWrapper,
-                                { aspectRatio: cardAspectRatio },
+                                { aspectRatio: cardAspectRatio, maxHeight: previewLimit },
                                 assetSelectorTab === 'logo' && styles.logoBgWrapper
                               ]}>
+                                {needsBackdrop && (
+                                  <Image source={{ uri: asset.thumb || asset.url }} style={styles.assetBackdrop}
+                                    contentFit="cover" blurRadius={editorSize(18)} accessible={false} />
+                                )}
                                 <Image
                                   source={{ uri: asset.thumb || asset.url }}
                                   style={styles.assetCardImage}
-                                  contentFit={assetSelectorTab === 'logo' ? "contain" : "cover"}
+                                  contentFit="contain"
                                 />
                                 {(asset.width > 0 && asset.height > 0) ? (
                                   <View style={styles.resolutionBadge}>
-                                    <Text style={styles.resolutionText}>{asset.width}x{asset.height}</Text>
+                                    <Text style={styles.resolutionText}>{asset.width} × {asset.height}</Text>
                                   </View>
                                 ) : null}
                                 {isSelected ? (
                                   <View style={styles.selectedCheckBadge}>
-                                    <Ionicons name="checkmark" size={s(14)} color="#000" />
+                                    <Ionicons name="checkmark" size={editorSize(19)} color="#11131a" />
                                   </View>
                                 ) : null}
                               </View>
@@ -2754,22 +2800,35 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                   {/* Bottom navigation helper */}
                   <View style={styles.bottomBarPrompts}>
                     <View style={styles.promptLeft}>
-                      <Ionicons name="game-controller-outline" size={s(20)} color="#FFF" />
-                      <Text style={styles.promptLeftText}>{t('edit.menu')}</Text>
+                      {totalPages > 1 ? (
+                        <>
+                          <TouchableOpacity accessibilityLabel={t('edit.page') + ' ' + currentPage} disabled={currentPage === 0}
+                            onPress={() => changePage(-1)} style={styles.pageArrow}>
+                            <Ionicons name="chevron-back" size={editorSize(22)} color={currentPage ? '#fff' : '#73747c'} />
+                          </TouchableOpacity>
+                          <Text style={styles.promptLeftText}>{currentPage + 1} / {totalPages}</Text>
+                          <TouchableOpacity accessibilityLabel={t('edit.page') + ' ' + (currentPage + 2)} disabled={currentPage + 1 >= totalPages}
+                            onPress={() => changePage(1)} style={styles.pageArrow}>
+                            <Ionicons name="chevron-forward" size={editorSize(22)} color={currentPage + 1 < totalPages ? '#fff' : '#73747c'} />
+                          </TouchableOpacity>
+                        </>
+                      ) : (
+                        <Text style={styles.promptLeftText}>{t('edit.menu')}</Text>
+                      )}
                     </View>
                     <View style={styles.promptRight}>
                       <View style={styles.promptItem}>
                         <View style={styles.promptBtnBadge}>
                           <PSIcon
                             char={PSIcons.r1}
-                            size={s(22)}
+                            size={editorSize(22)}
                             color='#fff'
 
                           />
                           <Text style={styles.promptBtnText}>/</Text>
                           <PSIcon
                             char={PSIcons.l1}
-                            size={s(22)}
+                            size={editorSize(22)}
                             color='#fff'
                           />
                         </View>
@@ -2779,23 +2838,23 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                         <View style={styles.promptBtnBadge}>
                           <PSIcon
                             char={PSIcons.l2}
-                            size={s(22)}
+                            size={editorSize(22)}
                             color='#fff'
                           />
                           <Text style={styles.promptBtnText}>/</Text>
                           <PSIcon
                             char={PSIcons.r2}
-                            size={s(22)}
+                            size={editorSize(22)}
                             color='#fff'
                           />
                         </View>
-                        <Text style={styles.promptItemText}>{t('edit.page')}({currentPage + 1}/{totalPages || 1})</Text>
+                        <Text style={styles.promptItemText}>{t('edit.page')}</Text>
                       </View>
                       <View style={styles.promptItem}>
                         <View style={styles.promptBtnBadge}>
                           <PSIcon
                             char={PSIcons.square}
-                            size={s(22)}
+                            size={editorSize(22)}
                             color='#fff'
 
                           />
@@ -2806,7 +2865,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                         <View style={styles.promptBtnBadge}>
                           <PSIcon
                             char={PSIcons.cross}
-                            size={s(22)}
+                            size={editorSize(22)}
                             color='#fff'
 
                           />
@@ -2817,7 +2876,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                         <View style={styles.promptBtnBadge}>
                           <PSIcon
                             char={PSIcons.circle}
-                            size={s(22)}
+                            size={editorSize(22)}
                             color='#fff'
 
                           />
@@ -2836,7 +2895,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                         <View style={styles.promptBtnBadge}>
                           <PSIcon
                             char={PSIcons.options}
-                            size={s(22)}
+                            size={editorSize(22)}
                             color='#000'
                           />
                         </View>
@@ -2852,13 +2911,16 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
             <VirtualKeyboard
               visible={editVKField !== null && gamepadConnected}
               value={
+                editVKField === 'hours' || editVKField === 'minutes' ? timeFields[editVKField] :
                 editVKField === 'title' ? (editData.title || '') :
                   editVKField === 'description' ? (editData.description || '') :
                     editVKField === 'path' ? (editData.path || '') :
                       editVKField === 'launchArgs' ? (editData.launchArgs || '') : ''
               }
               onChange={(val) => {
-                if (editVKField) {
+                if (editVKField === 'hours' || editVKField === 'minutes') {
+                  changeTime(editVKField, val);
+                } else if (editVKField) {
                   setEditData((prev) => ({ ...prev, [editVKField]: val }));
                 }
               }}

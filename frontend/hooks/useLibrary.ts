@@ -130,7 +130,7 @@ interface UseLibraryResult {
     loadApps: () => void;
     mergeGameIntoState: (updated: Partial<ConsoleItem> & { _deleted?: boolean }) => void;
     mergeGameIntoStateRef: React.MutableRefObject<(updated: Partial<ConsoleItem> & { _deleted?: boolean }) => void>;
-    syncGamePlaytime: (gameId: string, totalMinutes: number) => void;
+    syncGamePlaytime: (gameId: string, totalMinutes: number, manualPlaytime?: boolean) => void;
     markGameAsLastPlayed: (item: ConsoleItem) => void;
     handleConfirmDeleteGame: (
         deleteConfirmItem: ConsoleItem | null,
@@ -505,6 +505,7 @@ export function useLibrary({
                     gameId: app.gameId,
                     isFavorite: app.isFavorite,
                     lastPlayed: app.lastPlayed,
+                    manualPlaytime: app.manualPlaytime,
                     playtimeMinutes: Number(app.playtimeMinutes ?? app.playtime_forever ?? 0),
                     playtime_forever: Number(app.playtime_forever ?? app.playtimeMinutes ?? 0),
                     youtubeId: app.youtubeId,
@@ -637,7 +638,7 @@ export function useLibrary({
     }, [activeUser, t, getEffectiveSteamGames, epicGamesRef, xboxGamesRef]);
 
     // ── Función: actualizar playtime tras cerrar un juego ─────────────────────
-    const syncGamePlaytime = useCallback((gameId: string, totalMinutes: number) => {
+    const syncGamePlaytime = useCallback((gameId: string, totalMinutes: number, manualPlaytime?: boolean) => {
         setGames(prev => prev.map(item => item.id !== gameId ? item : { ...item, playtimeMinutes: totalMinutes, playtime_forever: totalMinutes }));
         setSteamGames(prev => {
             const updated = prev.map(item => item.id !== gameId ? item : { ...item, playtimeMinutes: totalMinutes, playtime_forever: totalMinutes });
@@ -658,16 +659,25 @@ export function useLibrary({
             return updated;
         });
 
+        if (String(gameId).startsWith('xbox_')) {
+            setXboxGames(prev => {
+                const updated = prev.map(game => game.id === gameId
+                    ? { ...game, playtimeMinutes: totalMinutes, playtime_forever: totalMinutes } : game);
+                xboxGamesRef.current = updated;
+                try { localStorage.setItem('xbox_games_cache', JSON.stringify(updated)); } catch { /* quota */ }
+                return updated;
+            });
+        }
         const strId = String(gameId || '');
         const isSteamOnly = strId.startsWith('steam_');
-        if (!isSteamOnly && (window as any).electronAPI?.updateApp) {
+        if ((!isSteamOnly || manualPlaytime) && (window as any).electronAPI?.updateApp) {
             (window as any).electronAPI.updateApp({
                 id: gameId,
                 playtimeMinutes: totalMinutes,
                 playtime_forever: totalMinutes,
             });
         }
-    }, [activeUser?.settings?.steamId, setSteamGames, steamGamesRef, setEpicGames, epicGamesRef]);
+    }, [activeUser?.settings?.steamId, setSteamGames, steamGamesRef, setEpicGames, epicGamesRef, setXboxGames, xboxGamesRef]);
 
     // ── Función: marcar un juego como último jugado ───────────────────────────
     const markGameAsLastPlayed = useCallback((item: ConsoleItem) => {

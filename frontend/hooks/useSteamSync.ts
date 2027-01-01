@@ -206,7 +206,7 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
           setSteamGames(prev => {
             const updated = prev.map(game => {
               const freshMinutes = playtimeMap.get(game.id);
-              if (freshMinutes === undefined || freshMinutes === (game.playtime_forever ?? game.playtimeMinutes ?? 0)) {
+              if (game.manualPlaytime || freshMinutes === undefined || freshMinutes === (game.playtime_forever ?? game.playtimeMinutes ?? 0)) {
                 return game;
               }
               return { ...game, playtime_forever: freshMinutes, playtimeMinutes: freshMinutes };
@@ -633,6 +633,9 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
           id: g.id,
           title: g.title,
           time: 'Xbox',
+          manualPlaytime: existing?.manualPlaytime,
+          playtimeMinutes: existing?.playtimeMinutes,
+          playtime_forever: existing?.playtime_forever,
           platform: 'Xbox',
           type: 'game',
           path: g.launchPath || (g.aumid ? `shell:AppsFolder\\${g.aumid}` : ''),
@@ -742,7 +745,7 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
         baseFormatted.map(async (game) => {
           // Respetar portadas o metadatos personalizados previamente guardados por el usuario
           const existingOverride = games.find(g => g.id === game.id);
-          if (existingOverride?.image) {
+          if (existingOverride?.image || existingOverride?.manualPlaytime) {
             return { ...game, ...existingOverride };
           }
 

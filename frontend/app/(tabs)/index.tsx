@@ -130,6 +130,7 @@ export interface ConsoleItem {
   lastPlayed?: number;
   playtime_forever?: number;
   playtimeMinutes?: number;
+  manualPlaytime?: boolean;
   youtubeId?: string;
   type?: 'game' | 'media' | 'web';
   platform?: string;
@@ -1860,7 +1861,7 @@ export default function ConsoleHome() {
             const currentMinutes = Number(trackedItem.playtimeMinutes ?? trackedItem.playtime_forever ?? 0);
             const updatedMinutes = currentMinutes + elapsedMinutes;
             sessionPlaytimeRef.current[id] = updatedMinutes;
-            syncGamePlaytime(id, updatedMinutes);
+            syncGamePlaytime(id, updatedMinutes, trackedItem.manualPlaytime);
 
             // Comprobar si se desbloquearon nuevos logros al cerrar el juego
             const appId = extractTrophySteamAppId(trackedItem);

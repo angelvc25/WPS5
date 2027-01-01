@@ -361,7 +361,9 @@ function registerLibraryIpc(ctx) {
           : (freshData.media || []);
         const idx = list.findIndex((it) => it.id === cachedApp.id);
         if (idx !== -1) {
-          list[idx] = { ...list[idx], ...cachedApp };
+          // Artwork may finish after a newer playtime edit or a completed session.
+          const { playtimeMinutes, playtime_forever, manualPlaytime, ...cachedFields } = cachedApp;
+          list[idx] = { ...list[idx], ...cachedFields };
           fs.writeFileSync(dbPath, JSON.stringify(freshData, null, 2));
           if (state.mainWindow && !state.mainWindow.isDestroyed()) {
             state.mainWindow.webContents.send('app-updated', list[idx]);

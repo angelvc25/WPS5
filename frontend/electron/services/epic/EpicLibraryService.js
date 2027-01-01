@@ -439,10 +439,10 @@ class EpicLibraryService {
           if (!prev.releaseDate && incoming.releaseDate) merged.releaseDate = incoming.releaseDate;
         }
 
-        // Conservar el mayor tiempo de juego entre local y nube para no perder progreso
+        // El total ajustado por el usuario en WPS5 tiene prioridad sobre la nube.
         const localMinutes = Number(prev.playtimeMinutes ?? prev.playtime_forever ?? 0);
         const cloudMinutes = Number(incoming.playtimeMinutes ?? 0);
-        const finalMinutes = Math.max(localMinutes, cloudMinutes);
+        const finalMinutes = prev.manualPlaytime ? localMinutes : Math.max(localMinutes, cloudMinutes);
         merged.playtimeMinutes = finalMinutes;
         merged.playtime_forever = finalMinutes;
 

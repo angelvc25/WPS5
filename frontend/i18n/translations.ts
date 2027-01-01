@@ -893,6 +893,10 @@ const es = {
 
   'edit.title': 'Editar Datos',
   'edit.basic': 'Datos Básicos',
+  'edit.hours': 'Horas',
+  'edit.minutes': 'Minutos',
+  'edit.playtimeHint': 'Las próximas partidas en WPS5 se sumarán a este total.',
+  'edit.invalidTime': 'Escribe horas enteras y minutos entre 0 y 59.',
   'edit.path': 'Ruta del Juego',
   'edit.art': 'Arte y Multimedia',
   'edit.gameTitle': 'Título',
@@ -2207,6 +2211,10 @@ const en: Record<TranslationKey, string> = {
 
   'edit.title': 'Edit Data',
   'edit.basic': 'Basic Data',
+  'edit.hours': 'Hours',
+  'edit.minutes': 'Minutes',
+  'edit.playtimeHint': 'Future sessions in WPS5 will add to this total.',
+  'edit.invalidTime': 'Enter whole hours and minutes from 0 to 59.',
   'edit.path': 'Game Path',
   'edit.art': 'Art and Media',
   'edit.gameTitle': 'Title',
@@ -3516,6 +3524,10 @@ const pt: Record<TranslationKey, string> = {
 
   'edit.title': 'Editar Datos',
   'edit.basic': 'Datos Básicos',
+  'edit.hours': 'Horas',
+  'edit.minutes': 'Minutos',
+  'edit.playtimeHint': 'As próximas partidas no WPS5 serão somadas a este total.',
+  'edit.invalidTime': 'Digite horas inteiras e minutos de 0 a 59.',
   'edit.path': 'Caminho do Jogo',
   'edit.art': 'Arte e Multimédia',
   'edit.gameTitle': 'Título',
