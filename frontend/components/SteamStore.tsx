@@ -1,3 +1,4 @@
+import { useTranslation } from '@/contexts/LanguageContext';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
@@ -21,7 +22,7 @@ import { Explore, Detail, Cover, StoreGrid } from './SteamStorePages';
 import VirtualKeyboard from './VirtualKeyboard';
 import { soundService } from '@/services/soundService';
 import { searchSteam } from '@/services/steamSpecialsService';
-import type { StoreOffer } from '@/services/storeService';
+import { storeUrl, type StoreOffer } from '@/services/storeService';
 
 interface Props {
   ps?: boolean;
@@ -37,8 +38,8 @@ interface Props {
   previewStyle: ViewStyle;
 }
 
-const tabs = ['Descubrir', 'Ofertas', 'Novedades', 'Próximamente', 'Explorar', 'Guardados'];
-const utilities = ['Buscar', 'Actualizar', 'Volver'];
+const tabs = ['shop.discover', 'shop.deals', 'shop.new', 'shop.soon', 'shop.browse', 'shop.saved'] as const;
+const utilities = ['shop.search', 'shop.refresh', 'shop.back'] as const;
 const icons = ['search', 'refresh', 'close'] as const;
 const row = { flexDirection: 'row', alignItems: 'center' } as const;
 const fill = StyleSheet.absoluteFillObject;
@@ -173,6 +174,7 @@ interface DiscoveryTileProps {
 }
 
 function DiscoveryTile({ ps, game, scale, active, saved, banner, direction, open }: DiscoveryTileProps) {
+  const { t, language } = useTranslation();
   const s = (v: number) => v * scale;
   const sale = !!game.discountPercent;
   return (
@@ -213,12 +215,12 @@ function DiscoveryTile({ ps, game, scale, active, saved, banner, direction, open
           <View style={{ ...fill, justifyContent: 'center', paddingLeft: s(64), gap: s(20) }}>
             <Text style={[bold(s(19), '#ffe4a4'), { letterSpacing: s(2.6) }]}>
               {sale
-                ? 'OFERTA ESPECIAL'
+                ? t('shop.special')
                 : game.type === 'release'
-                  ? 'PRÓXIMAMENTE'
+                  ? t('shop.soon').toUpperCase()
                   : ps
-                    ? 'NOVEDAD EN PLAYSTATION'
-                    : 'NOVEDAD EN STEAM'}
+                    ? t('shop.newPs')
+                    : t('shop.newSteam')}
             </Text>
             <Brand game={game} scale={scale * 0.81} />
             {sale && (
@@ -238,7 +240,7 @@ function DiscoveryTile({ ps, game, scale, active, saved, banner, direction, open
                   style={{ paddingHorizontal: s(24), paddingVertical: s(5) }}
                 >
                   <Text style={[bold(s(29)), { letterSpacing: s(-1), transform: [{ skewX: '12deg' }] }]}>
-                    AHORRA EL
+                    {t('shop.savePercent')}
                   </Text>
                 </LinearGradient>
                 <View style={{ backgroundColor: '#f5f6fa', paddingHorizontal: s(21), marginTop: s(5) }}>
@@ -255,8 +257,8 @@ function DiscoveryTile({ ps, game, scale, active, saved, banner, direction, open
               <Price game={game} size={s(27)} showDiscount={false} />
               {!!game.expires && game.expires * 1000 > Date.now() && (
                 <Text style={light(s(19))}>
-                  Hasta el{' '}
-                  {new Date(game.expires * 1000).toLocaleDateString('es', { day: 'numeric', month: 'long' })}
+                  {t('shop.until')}{' '}
+                  {new Date(game.expires * 1000).toLocaleDateString(language, { day: 'numeric', month: 'long' })}
                 </Text>
               )}
             </View>
@@ -270,7 +272,7 @@ function DiscoveryTile({ ps, game, scale, active, saved, banner, direction, open
                 marginTop: s(10),
               }}
             >
-              <Text style={bold(s(25), active ? '#101014' : 'white')}>{sale ? 'Ver oferta' : 'Ver detalles'}</Text>
+              <Text style={bold(s(25), active ? '#101014' : 'white')}>{sale ? t('shop.viewDeal') : t('shop.viewDetails')}</Text>
             </View>
           </View>
         ) : (
@@ -331,17 +333,18 @@ function readSaved(key: string, ps: boolean): StoreOffer[] {
 }
 
 export default function SteamStore(props: Props) {
+  const { t, language } = useTranslation();
   const { width, height } = useWindowDimensions();
   const scale = Math.min(width / 1920, height / 1080);
   const game = props.offers[0];
   const name = props.ps ? 'PlayStation Store' : 'Steam';
-  if (props.open) return <Catalog {...props} scale={scale} />;
+  if (props.open) return <Catalog key={language} {...props} scale={scale} />;
   return (
     <View style={[props.previewStyle, { paddingTop: 160 * scale, paddingLeft: width * 0.078 }]}>
       <Pressable
         onPress={props.enter}
         accessibilityRole="button"
-        accessibilityLabel={props.ps ? 'Abrir PlayStation Store' : 'Abrir Steam Store'}
+        accessibilityLabel={t('shop.open', { name: props.ps ? 'PlayStation Store' : 'Steam Store' })}
       >
         {game && <Brand key={game.id} game={game} scale={scale} />}
         <View style={[row, { gap: 24 * scale, marginVertical: 28 * scale }]}>
@@ -356,12 +359,12 @@ export default function SteamStore(props: Props) {
               },
             ]}
           >
-            Explorar tienda
+            {t('shop.visit')}
           </Text>
           {game && <Price game={game} size={24 * scale} />}
         </View>
         <Text style={light(26 * scale)}>
-          {props.failed ? name + ' sin actualizar' : !game ? 'Consultando ' + name + '…' : 'Destacados de ' + name}
+          {props.failed ? t('shop.stale', { name }) : !game ? t('shop.checking', { name }) : t('shop.highlights', { name })}
         </Text>
         <View style={[row, { gap: 22 * scale, marginTop: 16 * scale, overflow: 'hidden' }]}>
           {props.offers.slice(0, 7).map((g) => (
@@ -387,6 +390,7 @@ function Catalog({
   updatedAt,
   refresh,
 }: Props & { scale: number }) {
+  const { t, language } = useTranslation();
   const s = (v: number) => v * scale;
   const name = ps ? 'PlayStation Store' : 'Steam';
   const title = ps ? name : 'Steam Store';
@@ -413,32 +417,32 @@ function Catalog({
     if (!term) return;
     let current = true;
     setResults([]);
-    setStatus('Buscando en ' + name + '…');
-    (ps ? searchPlayStation(term) : searchSteam(term).then(withArtwork))
+    setStatus(t('shop.searching', { name }));
+    (ps ? searchPlayStation(term, language) : searchSteam(term, language).then(items => withArtwork(items, language)))
       .then((items) => {
         if (!current) return;
         setResults(items);
-        setStatus(items.length ? '' : 'No se encontraron resultados');
+        setStatus(items.length ? '' : t('shop.noResults'));
       })
       .catch(() => {
-        if (current) setStatus('No se pudo consultar ' + name + '. Pulsa Actualizar para reintentar.');
+        if (current) setStatus(t('shop.searchError', { name }));
       });
     return () => {
       current = false;
     };
-  }, [term, attempt, ps, name]);
+  }, [term, attempt, ps, name, language, t]);
 
   const [artwork, setArtwork] = useState<{ source: StoreOffer[]; games: StoreOffer[] }>();
   useEffect(() => {
     if (ps || !offers.length) return;
     let current = true;
-    withArtwork(offers).then((games) => {
+    withArtwork(offers, language).then((games) => {
       if (current) setArtwork({ source: offers, games });
     });
     return () => {
       current = false;
     };
-  }, [offers, ps]);
+  }, [offers, ps, language]);
   const catalog = artwork?.source === offers ? artwork.games : offers;
   const sections = useMemo(() => {
     const deals = catalog.filter((g) => g.discountPercent && g.type === 'offer');
@@ -446,15 +450,16 @@ function Catalog({
     const popular = catalog.filter((g) => g.topSeller);
     const soon = catalog.filter((g) => g.type === 'release');
     const collection = saved.map(
-      (g) => catalog.find((o) => o.id === g.id) ?? results.find((o) => o.id === g.id) ?? g,
+      (g) => catalog.find((o) => o.id === g.id) ?? results.find((o) => o.id === g.id) ??
+        { ...g, price: t('shop.priceLink') },
     );
     const group = (name: string, items: StoreOffer[], banner = false) => ({ name, items, banner });
     const promotions = deals
       .filter((g) => !g.expires || g.expires * 1000 > Date.now())
       .sort((a, b) => b.discountPercent! - a.discountPercent!);
     const ad = (name: string, index: number) => group(name, promotions.slice(index, index + 1), true);
-    const fresh = group('Recién llegados', latest);
-    const future = group('Próximos lanzamientos', soon);
+    const fresh = group(t('shop.arrivals'), latest);
+    const future = group(t('shop.upcoming'), soon);
     const showcaseRows = (title: string, highlight: string, more: string, games: StoreOffer[]) => {
       const split = Math.max(1, Math.min(8, Math.floor(games.length / 2)));
       return [
@@ -465,32 +470,32 @@ function Catalog({
     };
     const lists = [
       [
-        group('Ofertas destacadas', ps ? deals : catalog.filter((g) => g.steamCategory === 'specials')),
+        group(t('shop.featuredDeals'), ps ? deals : catalog.filter((g) => g.steamCategory === 'specials')),
         fresh,
-        ad('Destacado', 0),
-        group('Lo más vendido', popular),
-        ad('Más ofertas en ' + name, 1),
+        ad(t('shop.featured'), 0),
+        group(t('shop.best'), popular),
+        ad(t('shop.moreOn', { name }), 1),
         future,
         group(
-          'Gratis',
-          catalog.filter((g) => g.price === 'Gratis'),
+          t('shop.free'),
+          catalog.filter((g) => g.price === t('shop.free')),
         ),
       ],
-      showcaseRows('Mayores descuentos', 'Oferta destacada', 'Más ofertas', promotions),
+      showcaseRows(t('shop.discounts'), t('shop.featuredDeal'), t('shop.moreDeals'), promotions),
       [
-        ...showcaseRows('Recién llegados', 'Estreno destacado', 'Más novedades', latest),
+        ...showcaseRows(t('shop.arrivals'), t('shop.premiere'), t('shop.moreNew'), latest),
         group(
-          'Con soporte completo para mando',
+          t('shop.controllerGames'),
           latest.filter((g) => g.controller),
         ),
       ],
-      showcaseRows('Próximos lanzamientos', 'Lanzamiento destacado', 'Más por llegar', soon),
+      showcaseRows(t('shop.upcoming'), t('shop.releaseSpotlight'), t('shop.moreSoon'), soon),
       [],
-      [group('Guardados en este perfil', collection)],
-      [group('Resultados para «' + term + '»', results)],
+      [group(t('shop.collection'), collection)],
+      [group(t('shop.results', { term }), results)],
     ];
     return lists[tab].filter((g) => g.items.length);
-  }, [catalog, saved, tab, term, results, ps, name]);
+  }, [catalog, saved, tab, term, results, ps, name, t]);
 
   const y = Math.min(line, sections.length - 1);
   const items = sections[Math.max(0, y)]?.items ?? [];
@@ -559,26 +564,27 @@ function Catalog({
     const next = saved.some((o) => o.id === g.id)
       ? saved.filter((o) => o.id !== g.id)
       : [
-          { ...g, price: 'Ver precio', discountPercent: undefined, originalPrice: undefined, expires: undefined },
+          { ...g, price: t('shop.priceLink'), discountPercent: undefined, originalPrice: undefined, expires: undefined },
           ...saved,
         ];
     setSaved(next);
     try {
       localStorage.setItem(key, JSON.stringify(next));
     } catch {
-      setNotice('Guardado solo durante esta visita');
+      setNotice(t('shop.session'));
     }
   }
   async function visit(g: StoreOffer) {
     try {
       if (ps && !isPlayStationUrl(g.url)) throw new Error();
+      const url = storeUrl(g.url, language);
       const api = typeof window !== 'undefined' && (window as any).electronAPI;
       if (api?.openExternalUrl) {
-        const result = await api.openExternalUrl(g.url);
+        const result = await api.openExternalUrl(url);
         if (result?.success === false) throw new Error();
-      } else await Linking.openURL(g.url);
+      } else await Linking.openURL(url);
     } catch {
-      setNotice('No se pudo abrir ' + name);
+      setNotice(t('shop.openError', { name }));
     }
   }
   function select(i: number) {
@@ -657,18 +663,18 @@ function Catalog({
     tab === tabs.length
       ? status
       : tab === 5
-        ? 'Pulsa □ o X sobre un juego para guardarlo aquí.'
+        ? t('shop.saveHint')
         : loading
-          ? 'Consultando ' + name + '…'
+          ? t('shop.checking', { name })
           : failed
-            ? 'No se pudo conectar con ' + name + '. Pulsa Actualizar.'
-            : 'No hay títulos disponibles en esta sección.';
+            ? t('shop.offlineError', { name })
+            : t('shop.empty');
   const clock = updatedAt
-    ? new Date(updatedAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })
+    ? new Date(updatedAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })
     : '';
   const expiry =
     game?.expires && game.expires * 1000 > Date.now()
-      ? new Date(game.expires * 1000).toLocaleString('es', {
+      ? new Date(game.expires * 1000).toLocaleString(language, {
           day: 'numeric',
           month: 'short',
           hour: '2-digit',
@@ -690,7 +696,7 @@ function Catalog({
           <Brand key={game.id} game={game} scale={scale} />
           <Text numberOfLines={1} style={[light(s(25)), { maxWidth: '72%' }]}>
             {game.title}
-            {game.controller ? '    ·    Mando compatible' : ''}
+            {game.controller ? '    ·    ' + t('shop.controller') : ''}
           </Text>
           <View style={[row, { gap: s(24) }]}>
             <Pressable
@@ -706,18 +712,18 @@ function Catalog({
                 },
               ]}
             >
-              <Text style={bold(s(22), '#101924')}>Ver detalles</Text>
+              <Text style={bold(s(22), '#101924')}>{t('shop.viewDetails')}</Text>
               <Ionicons name="open-outline" size={s(21)} />
             </Pressable>
             <Pressable
-              accessibilityLabel={favorite ? 'Quitar de guardados' : 'Guardar'}
+              accessibilityLabel={favorite ? t('shop.unsave') : t('shop.save')}
               onPress={() => toggle(game)}
               style={{ padding: s(13), backgroundColor: '#ffffff24', borderRadius: 60 }}
             >
               <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={s(30)} color="white" />
             </Pressable>
             <Price game={game} size={s(26)} />
-            {!!expiry && <Text style={light(s(20))}>Hasta el {expiry}</Text>}
+            {!!expiry && <Text style={light(s(20))}>{t('shop.until')} {expiry}</Text>}
           </View>
         </React.Fragment>
       ) : (
@@ -765,18 +771,19 @@ function Catalog({
             <Text style={light(s(34))}>{title}</Text>
             <View style={{ flex: 1 }} />
             <Text style={light(s(19), failed ? '#ffd398' : muted)}>
-              {!ps && 'EE. UU. · USD '}
+              {!ps && t('shop.region') + ' '}
               {loading
-                ? 'Actualizando…'
+                ? t('shop.updating')
                 : failed
-                  ? 'Sin conexión  ' + clock
+                  ? t('shop.offline') + '  ' + clock
                   : clock
-                    ? 'Actualizado a las ' + clock
+                    ? t('shop.updated', { time: clock })
                     : ''}
             </Text>
           </View>
           <View style={[row, { gap: s(24), marginTop: s(14) }]}>
-            {[...tabs, ...utilities].map((label, i) => {
+            {[...tabs, ...utilities].map((key, i) => {
+              const label = t(key);
               const focused = y < 0 && nav === i;
               const color = focused ? '#081528' : tab === i ? 'white' : muted;
               return (
@@ -906,7 +913,7 @@ function Catalog({
             {notice || (game && y >= 0 ? x + 1 + ' / ' + items.length : title)}
           </Text>
           <Text style={light(s(19))}>
-            L1 / R1 Pestañas △ Buscar □ {favorite ? 'Quitar' : 'Guardar'} ✕ Seleccionar ○ Volver
+            L1 / R1 {t('shop.tabs')} △ {t('shop.search')} □ {favorite ? t('shop.remove') : t('shop.save')} ✕ {t('shop.select')} ○ {t('shop.back')}
           </Text>
         </View>
         {exploring && (

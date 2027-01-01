@@ -32,7 +32,7 @@ import { toastService } from '@/services/toastService';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 // WPS5 UI Expansion Components
@@ -79,7 +79,6 @@ import { type PowerAction } from '@/components/PowerExpandedCard';
 import { LaunchingOverlayModal, ShutdownOverlayModal, UserPowerModal } from '@/components/home/PowerAndLaunchModals';
 import { SlideshowOverlay } from '@/components/home/SlideshowOverlay';
 import { homeStyles as styles } from '@/components/home/homeStyles';
-import { PLATFORMS } from '@/constants/platforms';
 import { useCollections } from '@/contexts/CollectionsContext';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { useFocusNavigation, type UseFocusNavigationOptions } from '@/hooks/useFocusNavigation';
@@ -332,7 +331,6 @@ export default function ConsoleHome() {
 
   // States for Add App Modal
   const [isAddModalVisible, setAddModalVisible] = useState(false);
-  const [newApp, setNewApp] = useState({ title: '', path: '', image: '', type: 'game', platform: '' });
   const [isSaving, setIsSaving] = useState(false);
 
   // States for Game Detail View
@@ -342,13 +340,9 @@ export default function ConsoleHome() {
   const [isAvatarModalVisible, setAvatarModalVisible] = useState(false);
   const [isSearchVisible, setSearchVisible] = useState(false);
   const [onlineProfileUsername, setOnlineProfileUsername] = useState<string | null>(null);
-  const [addModalFocusIndex, setAddModalFocusIndex] = useState(0);
   const [settingsFocusArea, setSettingsFocusArea] = useState<'sidebar' | 'content'>('sidebar');
   const [settingsFocusIndex, setSettingsFocusIndex] = useState(0);
 
-  const addModalTitleRef = useRef<TextInput>(null);
-  const addModalPlatformScrollRef = useRef<ScrollView>(null);
-  const addModalPlatformOffsets = useRef<number[]>([]);
 
   const [isFavoritesVisible, setFavoritesVisible] = useState(false);
   const [isSettingsVisible, setSettingsVisible] = useState(false);
@@ -968,17 +962,17 @@ export default function ConsoleHome() {
     let current = true;
     setStoreLoading(true);
     if (steamSource) {
-      fetchSteamStoreOffers().then(data => {
+      fetchSteamStoreOffers(language).then(data => {
         if (!current) return;
+        setSteamOffers(data);
         if (data.length) {
-          setSteamOffers(data);
           setUpdatedAt(Date.now());
         }
         setStoreFailed(!data.length);
         setStoreLoading(false);
       });
     } else {
-      fetchStoreOffers(storeRevision > 0).catch(() => []).then(data => {
+      fetchStoreOffers(storeRevision > 0, language).catch(() => []).then(data => {
         if (!current) return;
         const base = data.length ? data : LOCAL_FALLBACK_OFFERS;
         setPsOffers(base);
@@ -1473,26 +1467,12 @@ export default function ConsoleHome() {
 
   useEffect(() => {
     if (!isAddModalVisible && focusArea === 'footer') setFocusArea('main_carousel');
-    if (isAddModalVisible) {
-      setAddModalFocusIndex(0);
-      setTimeout(() => addModalTitleRef.current?.focus(), 100);
-    }
   }, [isAddModalVisible]);
 
   useEffect(() => {
     if (isSettingsVisible) { setSettingsFocusArea('sidebar'); setSettingsFocusIndex(0); }
   }, [isSettingsVisible]);
 
-  // Auto-scroll platform row in Add App modal so the focused platform stays visible
-  useEffect(() => {
-    if (!isAddModalVisible || newApp.type !== 'game') return;
-    const platformIdx = addModalFocusIndex - 4;
-    if (platformIdx < 0 || platformIdx >= PLATFORMS.length) return;
-    const offset = addModalPlatformOffsets.current[platformIdx];
-    if (offset !== undefined && addModalPlatformScrollRef.current) {
-      addModalPlatformScrollRef.current.scrollTo({ x: Math.max(0, offset - 12), animated: true });
-    }
-  }, [addModalFocusIndex, isAddModalVisible, newApp.type]);
 
 
   // Obtener noticias de Steam cuando cambia el juego activo (con debounce)

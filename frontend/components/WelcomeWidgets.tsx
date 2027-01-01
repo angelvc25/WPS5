@@ -12,7 +12,7 @@ import { fetchSteamFriends, SteamFriend } from '../services/steamFriendsService'
 import { buildSteamRunUrl } from '../services/steamLaunchService';
 import { fetchSteamNewsByName, formatSteamDate, SteamNewsItem } from '../services/steamNewsService';
 import { fetchSteamStoreOffers } from '../services/steamSpecialsService';
-import { fetchStoreOffers, StoreOffer } from '../services/storeService';
+import { fetchStoreOffers, storeUrl, StoreOffer } from '../services/storeService';
 import { toastService } from '../services/toastService';
 import { ScaleFadeBorder } from './AnimatedSpinningBorders';
 import PSIcon from './PSIcon';
@@ -302,13 +302,13 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
   // Solo carga internamente si no vienen ofertas externas (fallback para uso sin index.tsx)
   useEffect(() => {
     if (!introDone || externalStoreOffers) return;
-    const loader = storeSource === 'steam' ? fetchSteamStoreOffers() : fetchStoreOffers();
+    const loader = storeSource === 'steam' ? fetchSteamStoreOffers(language) : fetchStoreOffers(false, language);
+    let current = true;
     loader.then(data => {
-      if (data && data.length > 0) {
-        setInternalStoreOffers(data);
-      }
+      if (current) setInternalStoreOffers(data);
     });
-  }, [introDone, externalStoreOffers, storeSource]);
+    return () => { current = false; };
+  }, [introDone, externalStoreOffers, storeSource, language]);
 
   // --- Trofeos de la cuenta con sesión iniciada ---
   const [userTrophies, setUserTrophies] = useState<TrophyGameSummary[]>([]);
@@ -486,7 +486,7 @@ export const WelcomeWidgets = forwardRef<WelcomeWidgetsHandle, WelcomeWidgetsPro
   const openResult = (id: 'store' | 'news') => {
     const url = id === 'news' ? activeNews?.url : activeOffer?.url ||
       (storeSource === 'steam' ? 'https://store.steampowered.com' : 'https://store.playstation.com');
-    if (url) Linking.openURL(url);
+    if (url) Linking.openURL(id === 'store' ? storeUrl(url, language) : url);
   };
   useImperativeHandle(ref, () => ({
     cycleResult, openResult,

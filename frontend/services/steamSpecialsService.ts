@@ -1,4 +1,6 @@
+import { STEAM_API_LANG } from './steamLanguage';
 import { Platform } from 'react-native';
+import { translations, type Language } from '../i18n/translations';
 import type { StoreOffer } from './storeService';
 
 type Category = NonNullable<StoreOffer['steamCategory']>;
@@ -21,7 +23,7 @@ interface SteamItem {
 type Feed = { items?: SteamItem[] } & Partial<Record<Category, { items?: SteamItem[] }>>;
 const categories: Category[] = ['specials', 'new_releases', 'top_sellers', 'coming_soon'];
 
-export function mapSteamFeed(data: Feed, search = false): StoreOffer[] {
+export function mapSteamFeed(data: Feed, search = false, language: Language = 'es'): StoreOffer[] {
   const sellers = Array.isArray(data?.top_sellers?.items) ? data.top_sellers.items : [];
   const topIds = new Set(sellers.filter(item => item?.type === 0).map(item => item.id));
   const seen = new Set<number>();
@@ -56,11 +58,11 @@ export function mapSteamFeed(data: Feed, search = false): StoreOffer[] {
           type: upcoming ? 'release' : 'offer',
           price:
             upcoming && !final
-              ? 'Próximamente'
+              ? translations[language]['shop.soon']
               : final == null
-                ? 'Ver precio'
+                ? translations[language]['shop.priceLink']
                 : final === 0
-                  ? 'Gratis'
+                  ? translations[language]['shop.free']
                   : format(final),
           originalPrice: sale ? format(initial) : undefined,
           discountPercent: sale
@@ -78,36 +80,34 @@ export function mapSteamFeed(data: Feed, search = false): StoreOffer[] {
   });
 }
 
-async function request(term = ''): Promise<StoreOffer[]> {
+async function request(term: string, language: Language): Promise<StoreOffer[]> {
   const api = typeof window !== 'undefined' && (window as any).electronAPI;
   let data: Feed;
   if (api?.fetchSteamSpecials) {
-    data = await api.fetchSteamSpecials(term);
+    data = await api.fetchSteamSpecials(term, language);
   } else {
     const base = process.env.EXPO_PUBLIC_STORE_API_URL || 'http://localhost:3000';
     const url =
       Platform.OS === 'web'
-        ? base + '/api/store/steam?term=' + encodeURIComponent(term)
+        ? base + '/api/store/steam?language=' + language + '&term=' + encodeURIComponent(term)
         : 'https://store.steampowered.com/api/' +
           (term ? 'storesearch' : 'featuredcategories') +
-          '/?cc=US&l=spanish&term=' +
+          '/?cc=US&l=' + STEAM_API_LANG[language] + '&term=' +
           encodeURIComponent(term);
     const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
     if (!response.ok) throw new Error('Steam ' + response.status);
     data = await response.json();
   }
   if (term && !Array.isArray(data?.items)) throw new Error('Steam no disponible');
-  return mapSteamFeed(data, !!term);
+  return mapSteamFeed(data, !!term, language);
 }
 
-export const searchSteam = (term: string) => request(term.trim().slice(0, 100));
-let pending: Promise<StoreOffer[]> | undefined;
-export function fetchSteamStoreOffers(): Promise<StoreOffer[]> {
-  return (pending ??= request()
+export const searchSteam = (term: string, language: Language = 'es') => request(term.trim().slice(0, 100), language);
+const pending: Partial<Record<Language, Promise<StoreOffer[]>>> = {};
+export function fetchSteamStoreOffers(language: Language = 'es'): Promise<StoreOffer[]> {
+  return (pending[language] ??= request('', language)
     .catch(() => [])
-    .finally(() => {
-      pending = undefined;
-    }));
+    .finally(() => { delete pending[language]; }));
 }
 
 export default fetchSteamStoreOffers;

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getDeals, browsePlayStation } from '../services/playstationService.js';
 
 const router = Router();
+const steamLanguage = lang => lang === 'en' ? 'english' : lang === 'pt' ? 'brazilian' : 'spanish';
 
 router.get('/playstation/page', async (req, res) => {
   try {
@@ -17,7 +18,7 @@ router.get('/steam/page', async (req, res) => {
     if (typeof input.assets === 'string' && /^\d{1,10}(,\d{1,10}){0,24}$/.test(input.assets)) {
       const request = {
         ids: input.assets.split(',').map(id => ({ appid: Number(id) })),
-        context: { language: 'spanish', country_code: 'US' },
+        context: { language: steamLanguage(input.language), country_code: 'US' },
         data_request: { include_assets: true },
       };
       const endpoint = new URL('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/');
@@ -30,7 +31,7 @@ router.get('/steam/page', async (req, res) => {
     const url = new URL(appid ? 'https://store.steampowered.com/api/appdetails' : 'https://store.steampowered.com/search/results/');
     const params = url.searchParams;
     params.set('cc', 'US');
-    params.set('l', 'spanish');
+    params.set('l', steamLanguage(input.language));
     if (appid) {
       if (!/^\d{1,10}$/.test(appid)) throw new Error('Invalid Steam ID');
       params.set('appids', appid);
@@ -59,7 +60,7 @@ router.get('/steam', async (req, res) => {
     const { term } = req.query;
     const query = typeof term === 'string' ? term.trim().slice(0, 100) : '';
     const endpoint = query ? 'storesearch' : 'featuredcategories';
-    const params = new URLSearchParams({ l: 'spanish', cc: 'US' });
+    const params = new URLSearchParams({ l: steamLanguage(req.query.language), cc: 'US' });
     if (query) params.set('term', query);
     const response = await fetch('https://store.steampowered.com/api/' + endpoint + '/?' + params, {
       signal: AbortSignal.timeout(10000),
@@ -74,7 +75,7 @@ router.get('/steam', async (req, res) => {
 router.get('/deals', async (req, res) => {
   try {
     const forceRefresh = req.query.refresh === '1';
-    const deals = await getDeals({ forceRefresh });
+    const deals = await getDeals({ forceRefresh, language: req.query.language });
     res.json(deals);
   } catch (error) {
     console.error('[StoreRoute] Error obteniendo ofertas:', error);

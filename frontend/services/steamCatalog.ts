@@ -1,3 +1,4 @@
+import { translations, type Language } from '../i18n/translations';
 import type { StoreOffer } from './storeService';
 
 async function fetchPage(params: Record<string, string>) {
@@ -13,35 +14,35 @@ async function fetchPage(params: Record<string, string>) {
 
 export const filters = [
   {
-    name: 'Ordenar por',
+    name: 'shop.sort',
     key: 'sort_by',
     options: [
-      'Fecha de lanzamiento (nueva-antigua)',
-      'Fecha de lanzamiento (antigua-nueva)',
-      'Precio (menor-mayor)',
-      'Precio (mayor-menor)',
-      'Nombre (A-Z)',
-      'Nombre (Z-A)',
+      'shop.newest',
+      'shop.oldest',
+      'shop.low',
+      'shop.high',
+      'shop.az',
+      'shop.za',
     ],
     values: ['Released_DESC', 'Released_ASC', 'Price_ASC', 'Price_DESC', 'Name_ASC', 'Name_DESC'],
   },
   {
-    name: 'Precio',
+    name: 'shop.price',
     key: 'maxprice',
-    options: ['Todos', 'Gratis', 'Hasta US$10', 'Hasta US$20', 'Hasta US$50'],
+    options: ['shop.all', 'shop.free', 'shop.ten', 'shop.twenty', 'shop.fifty'],
     values: ['', 'free', '10', '20', '50'],
   },
   {
-    name: 'Género',
+    name: 'shop.genre',
     key: 'tags',
-    options: ['Todos', 'Acción', 'Aventura', 'Rol', 'Estrategia', 'Simulación', 'Carreras', 'Deportes', 'Indie'],
+    options: ['shop.all', 'shop.action', 'shop.adventure', 'shop.rpg', 'shop.strategy', 'shop.simulation', 'shop.racing', 'shop.sports', 'shop.indie'],
     values: ['', '19', '21', '122', '9', '599', '699', '701', '492'],
   },
-  { name: 'Solo ofertas', key: 'specials', options: ['No', 'Sí'], values: ['', '1'] },
-  { name: 'Soporte completo para mando', key: 'category2', options: ['No', 'Sí'], values: ['', '28'] },
-];
+  { name: 'shop.onlyDeals', key: 'specials', options: ['shop.no', 'shop.yes'], values: ['', '1'] },
+  { name: 'shop.fullController', key: 'category2', options: ['shop.no', 'shop.yes'], values: ['', '28'] },
+] as const;
 
-export function parseResults(html: string) {
+export function parseResults(html: string, language: Language = 'es') {
   // Never attach the remote HTML to the page. Only extract text and numeric app IDs.
   const template = document.createElement('template');
   template.innerHTML = html;
@@ -54,13 +55,13 @@ export function parseResults(html: string) {
     if (!id || !title) continue;
     const block = node.querySelector('.discount_block');
     const cents = Number(node.querySelector('[data-price-final]')?.getAttribute('data-price-final') ?? NaN);
-    const free = /gratis|free to play|gratuito/i.test(text('.search_price_discount_combined') || '');
+    const free = /gr[aá]tis|free|gratuito|jogar de graça/i.test(text('.search_price_discount_combined') || '');
     const price =
       free || (cents === 0 && block?.getAttribute('data-discount') === '100')
-        ? 'Gratis'
+        ? translations[language]['shop.free']
         : cents > 0
           ? 'US$' + (cents / 100).toFixed(2)
-          : 'Ver precio';
+          : translations[language]['shop.priceLink'];
     const base = 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/' + id;
     const thumbnail = node.querySelector('.search_capsule img')?.getAttribute('src');
     games.push({
@@ -79,17 +80,17 @@ export function parseResults(html: string) {
   return { games, count: rows.length };
 }
 
-export async function withArtwork(games: StoreOffer[]): Promise<StoreOffer[]> {
+export async function withArtwork(games: StoreOffer[], language: Language = 'es'): Promise<StoreOffer[]> {
   // The Steam proxy accepts at most 25 apps per request.
   if (games.length > 25) {
     const batches = Array.from({ length: Math.ceil(games.length / 25) }, (_, i) =>
-      withArtwork(games.slice(i * 25, i * 25 + 25)),
+      withArtwork(games.slice(i * 25, i * 25 + 25), language),
     );
     return (await Promise.all(batches)).flat();
   }
   if (!games.length) return games;
   try {
-    const data = await fetchPage({ assets: games.map((g) => g.id.slice(6)).join(',') });
+    const data = await fetchPage({ language, assets: games.map((g) => g.id.slice(6)).join(',') });
     const items = data.response.store_items;
     return games.map((game) => {
       const id = game.id.slice(6);
@@ -111,17 +112,17 @@ export async function withArtwork(games: StoreOffer[]): Promise<StoreOffer[]> {
   }
 }
 
-export async function browseSteam(selection: number[], start: number) {
-  const params: Record<string, string> = { start: String(start) };
+export async function browseSteam(selection: number[], start: number, language: Language = 'es') {
+  const params: Record<string, string> = { start: String(start), language };
   filters.forEach((f, i) => {
     const v = f.values[selection[i]];
     if (v) params[f.key] = v;
   });
   const data = await fetchPage(params);
   if (typeof data?.results_html !== 'string') throw new Error('Sin catálogo');
-  const result = parseResults(data.results_html);
+  const result = parseResults(data.results_html, language);
   if (!result.count && Number(data.total_count) > start) throw new Error('Respuesta incompleta');
-  return { ...result, games: await withArtwork(result.games), total: Number(data.total_count) };
+  return { ...result, games: await withArtwork(result.games, language), total: Number(data.total_count) };
 }
 
 export interface SteamDetail {
@@ -133,9 +134,9 @@ export interface SteamDetail {
   rating?: string;
   game: StoreOffer;
 }
-export async function getSteamDetail(game: StoreOffer): Promise<SteamDetail> {
+export async function getSteamDetail(game: StoreOffer, language: Language = 'es'): Promise<SteamDetail> {
   const appid = game.id.slice(6);
-  const [response, artwork] = await Promise.all([fetchPage({ appid }), game.cover ? [game] : withArtwork([game])]);
+  const [response, artwork] = await Promise.all([fetchPage({ appid, language }), game.cover ? [game] : withArtwork([game], language)]);
   game = artwork[0];
   const data = response?.[appid]?.data;
   if (!data) throw new Error('Sin ficha');
@@ -148,9 +149,9 @@ export async function getSteamDetail(game: StoreOffer): Promise<SteamDetail> {
         originalPrice: price.discount_percent ? 'US$' + (price.initial / 100).toFixed(2) : undefined,
       }
     : data.is_free
-      ? { ...game, price: 'Gratis' }
+      ? { ...game, price: translations[language]['shop.free'] }
       : data.release_date?.coming_soon
-        ? { ...game, price: 'Próximamente' }
+        ? { ...game, price: translations[language]['shop.soon'] }
         : game;
   return {
     game: { ...updated, controller: data.controller_support === 'full' || game.controller },

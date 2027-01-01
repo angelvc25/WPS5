@@ -1,3 +1,20 @@
+import type { Language } from '../i18n/translations';
+
+import { STEAM_API_LANG } from './steamLanguage';
+import { psnLocaleForLanguage } from './psnMetadataService';
+
+// Localizar al abrir para conservar los enlaces canónicos de los favoritos.
+export function storeUrl(raw: string, language: Language): string {
+  const url = new URL(raw);
+  if (url.hostname === 'store.steampowered.com') {
+    url.searchParams.set('l', STEAM_API_LANG[language]);
+  } else if (url.hostname === 'store.playstation.com' || url.hostname === 'www.playstation.com') {
+    const locale = psnLocaleForLanguage(language).toLowerCase();
+    url.pathname = '/' + locale + url.pathname.replace(/^\/[a-z]{2}-[a-z]{2}(?=\/|$)/i, '');
+  }
+  return url.href;
+}
+
 export interface StoreOffer {
   id: string;
   steamCategory?: 'specials' | 'coming_soon' | 'top_sellers' | 'new_releases' | 'search';
@@ -103,12 +120,12 @@ function isValidStoreOffer(value: unknown): value is StoreOffer {
   );
 }
 
-async function fetchFromStoreApi(refresh: boolean): Promise<StoreOffer[] | null> {
+async function fetchFromStoreApi(refresh: boolean, language: Language): Promise<StoreOffer[] | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
 
   try {
-    const response = await fetch(`${STORE_API_URL}/api/store/deals${refresh ? '?refresh=1' : ''}`, {
+    const response = await fetch(`${STORE_API_URL}/api/store/deals?language=${language}${refresh ? '&refresh=1' : ''}`, {
       signal: controller.signal,
     });
 
@@ -134,9 +151,9 @@ async function fetchFromStoreApi(refresh: boolean): Promise<StoreOffer[] | null>
   }
 }
 
-export const fetchStoreOffers = async (refresh = false): Promise<StoreOffer[]> => {
+export const fetchStoreOffers = async (refresh = false, language: Language = 'es'): Promise<StoreOffer[]> => {
   try {
-    const offers = await fetchFromStoreApi(refresh);
+    const offers = await fetchFromStoreApi(refresh, language);
     if (offers) {
       return offers;
     }

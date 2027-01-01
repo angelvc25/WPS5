@@ -18,16 +18,16 @@ const BACKGROUND_ROLES = [
 
 const cache = new Map();
 
-function getConfig() {
+function getConfig(language) {
+  const locale = language === 'en' ? 'en-US' : language === 'pt' ? 'pt-BR' : language === 'es' ? 'es-CO' : undefined;
   return {
-    locale: process.env.PSN_LOCALE || 'es-CO',
-    storePath: process.env.PSN_STORE_PATH || 'es-co',
+    locale: locale || process.env.PSN_LOCALE || 'es-CO',
+    storePath: locale?.toLowerCase() || process.env.PSN_STORE_PATH || 'es-co',
     cacheDuration: Number(process.env.CACHE_DURATION_MS || 1000 * 60 * 60),
   };
 }
 
-async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset = 0, filterBy = []) {
-  const { locale } = getConfig();
+async function fetchCategoryProducts(categoryId, sortBy, pageSize = 24, offset = 0, filterBy = [], locale) {
 
   const variables = {
     filterBy,
@@ -128,10 +128,11 @@ function hasDiscount(product) {
   return price.basePrice && price.discountedPrice && price.basePrice !== price.discountedPrice;
 }
 
-function mapProductToOffer(product, type) {
-  const { storePath } = getConfig();
+function mapProductToOffer(product, type, { storePath, locale }) {
   const price = product.price || {};
-  const finalPrice = price.isFree ? 'Gratis' : price.discountedPrice || price.basePrice || 'Ver precio';
+  const free = locale.startsWith('en') ? 'Free' : locale.startsWith('pt') ? 'Grátis' : 'Gratis';
+  const fallback = locale.startsWith('en') ? 'View price' : locale.startsWith('pt') ? 'Ver preço' : 'Ver precio';
+  const finalPrice = price.isFree ? free : price.discountedPrice || price.basePrice || fallback;
   const originalPrice = hasDiscount(product) ? price.basePrice : undefined;
 
   return {
@@ -154,7 +155,8 @@ function mapProductToOffer(product, type) {
   };
 }
 
-export async function browsePlayStation({ start, sort, genre, release, edition } = {}) {
+export async function browsePlayStation({ start, sort, genre, release, edition, language } = {}) {
+  const config = getConfig(language);
   const [name, order] = String(sort).split('_');
   const sortBy = {
     name: ['productName', 'sales30', 'webBasePrice', 'productReleaseDate'].includes(name)
@@ -169,14 +171,15 @@ export async function browsePlayStation({ start, sort, genre, release, edition }
   if (['last_thirty_days', 'next_thirty_days', 'future_release_date'].includes(release))
     filters.push('productReleaseDate:' + release);
   const offset = /^\d{1,6}$/.test(String(start)) ? Number(start) : 0;
-  const { products, pageInfo } = await fetchCategoryProducts(CATEGORIES.PS5_GAMES, sortBy, 24, offset, filters);
+  const { products, pageInfo } = await fetchCategoryProducts(CATEGORIES.PS5_GAMES, sortBy, 24, offset, filters, config.locale);
   const games = products
     .filter((p) => p.id && p.name)
-    .map((p) => mapProductToOffer(p, p.skus?.some((s) => s.type === 'PREORDER') ? 'release' : 'offer'));
+    .map((p) => mapProductToOffer(p, p.skus?.some((s) => s.type === 'PREORDER') ? 'release' : 'offer', config));
   return { games, count: products.length, total: pageInfo?.totalCount ?? offset + products.length };
 }
 
-async function loadSection(key, params, forceRefresh) {
+async function loadSection(section, params, forceRefresh) {
+  const key = getConfig(params.language).locale + ":" + section;
   const previous = cache.get(key);
   if (!forceRefresh && previous && Date.now() - previous.time < getConfig().cacheDuration) {
     return previous.games;
@@ -191,11 +194,11 @@ async function loadSection(key, params, forceRefresh) {
   }
 }
 
-export async function getDeals({ forceRefresh = false } = {}) {
+export async function getDeals({ forceRefresh = false, language } = {}) {
   const [popular, recent, upcoming] = await Promise.all([
-    loadSection('popular', { sort: 'sales30' }, forceRefresh),
-    loadSection('recent', { release: 'last_thirty_days' }, forceRefresh),
-    loadSection('upcoming', { release: 'future_release_date', sort: 'productReleaseDate_asc' }, forceRefresh),
+    loadSection('popular', { language, sort: 'sales30' }, forceRefresh),
+    loadSection('recent', { language, release: 'last_thirty_days' }, forceRefresh),
+    loadSection('upcoming', { language, release: 'future_release_date', sort: 'productReleaseDate_asc' }, forceRefresh),
   ]);
   const offers = new Map();
   for (const game of popular) offers.set(game.id, { ...game, topSeller: true });

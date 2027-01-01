@@ -1,19 +1,20 @@
-import { fetchPsnProductDetails, searchPsnGames } from './psnMetadataService';
+import { fetchPsnProductDetails, searchPsnGames, psnLocaleForLanguage } from './psnMetadataService';
+import { translations, type Language } from '../i18n/translations';
 import type { StoreOffer } from './storeService';
 import type { SteamDetail } from './steamCatalog';
 
 export const psFilters = [
   {
-    name: 'Ordenar por',
+    name: 'shop.sort',
     key: 'sort',
     options: [
-      'Fecha de lanzamiento (nueva-antigua)',
-      'Fecha de lanzamiento (antigua-nueva)',
-      'Más vendidos',
-      'Precio (menor-mayor)',
-      'Precio (mayor-menor)',
-      'Nombre (A-Z)',
-      'Nombre (Z-A)',
+      'shop.newest',
+      'shop.oldest',
+      'shop.sellers',
+      'shop.low',
+      'shop.high',
+      'shop.az',
+      'shop.za',
     ],
     values: [
       'productReleaseDate_desc',
@@ -26,24 +27,24 @@ export const psFilters = [
     ],
   },
   {
-    name: 'Género',
+    name: 'shop.genre',
     key: 'genre',
-    options: ['Todos', 'Acción', 'Aventura', 'Plataformas', 'Rol', 'Fantasía'],
+    options: ['shop.all', 'shop.action', 'shop.adventure', 'shop.platform', 'shop.rpg', 'shop.fantasy'],
     values: ['', 'ACTION', 'ADVENTURE', 'PLATFORMER', 'ROLE_PLAYING_GAMES', 'FANTASY'],
   },
   {
-    name: 'Lanzamiento',
+    name: 'shop.release',
     key: 'release',
-    options: ['Todos', 'Últimos 30 días', 'Próximos 30 días', 'Todas las reservas'],
+    options: ['shop.all', 'shop.last30', 'shop.next30', 'shop.preorders'],
     values: ['', 'last_thirty_days', 'next_thirty_days', 'future_release_date'],
   },
   {
-    name: 'Tipo',
+    name: 'shop.type',
     key: 'edition',
-    options: ['Todos', 'Juego completo', 'Paquete', 'Edición premium'],
+    options: ['shop.all', 'shop.full', 'shop.bundle', 'shop.premium'],
     values: ['', 'FULL_GAME', 'GAME_BUNDLE', 'PREMIUM_EDITION'],
   },
-];
+] as const;
 
 export function isPlayStationUrl(url: string) {
   try {
@@ -54,8 +55,8 @@ export function isPlayStationUrl(url: string) {
   }
 }
 
-export async function browsePlayStation(selection: number[], start: number) {
-  const params = new URLSearchParams({ start: String(start) });
+export async function browsePlayStation(selection: number[], start: number, language: Language = 'es') {
+  const params = new URLSearchParams({ start: String(start), language });
   psFilters.forEach(({ key, values }, i) => {
     const value = values[selection[i]];
     if (value) params.set(key, value);
@@ -67,8 +68,8 @@ export async function browsePlayStation(selection: number[], start: number) {
   return { ...page, games: page.games.filter((game) => isPlayStationUrl(game.url)) };
 }
 
-export async function searchPlayStation(term: string): Promise<StoreOffer[]> {
-  const results = await searchPsnGames(term, { limit: 24, throwOnError: true });
+export async function searchPlayStation(term: string, language: Language = 'es'): Promise<StoreOffer[]> {
+  const results = await searchPsnGames(term, { locale: psnLocaleForLanguage(language), limit: 24, throwOnError: true });
   return results
     .filter((item) => isPlayStationUrl(item.url))
     .map((item) => ({
@@ -77,7 +78,7 @@ export async function searchPlayStation(term: string): Promise<StoreOffer[]> {
       type: 'offer',
       url: item.url,
       route: item.route,
-      price: item.price || 'Ver precio',
+      price: item.price || translations[language]['shop.priceLink'],
       originalPrice: item.originalPrice,
       discountPercent: item.discountPercent,
       image: item.coverUrl,
@@ -89,8 +90,8 @@ export async function searchPlayStation(term: string): Promise<StoreOffer[]> {
     }));
 }
 
-export async function getPlayStationDetail(game: StoreOffer): Promise<SteamDetail> {
-  const data = await fetchPsnProductDetails(game.id, { route: game.route || 'product' });
+export async function getPlayStationDetail(game: StoreOffer, language: Language = 'es'): Promise<SteamDetail> {
+  const data = await fetchPsnProductDetails(game.id, { locale: psnLocaleForLanguage(language), route: game.route || 'product' });
   return {
     game: { ...game, backgroundImage: data?.backgroundUrl || game.backgroundImage || game.image },
     description: data?.description || game.title,

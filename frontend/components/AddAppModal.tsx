@@ -1,9 +1,14 @@
 import { useTranslation } from '@/contexts/LanguageContext';
-import { RETRO_SYSTEMS } from '@/constants/platforms';
+import { PLATFORMS, RETRO_SYSTEMS } from '@/constants/platforms';
 import { soundService } from '@/services/soundService';
 import { fetchSteamGridData } from '@/services/steamGridService';
 import { toastService } from '@/services/toastService';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import PSIcon from './PSIcon';
+import { PSIcons } from '@/constants/psIcons';
+import VirtualKeyboard from './VirtualKeyboard';
+import { Sweep, SpinningBorder, useTravel } from './FocusMotion';
 import { Image } from 'expo-image';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useUser } from '@/contexts/UserContext';
@@ -15,11 +20,9 @@ import {
   ActivityIndicator,
   Modal,
   Platform,
-  ScrollView,
+  Pressable,
   StyleSheet,
   Text,
-  TextInput,
-  TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -27,6 +30,7 @@ import {
 export interface InstalledProgram {
   name: string;
   path: string;
+  cover?: string;
   icon?: string | null;
   location?: string;
   checked?: boolean;
@@ -42,23 +46,37 @@ interface AddAppModalProps {
   onAppsAdded: () => void;
 }
 
-const PLATFORMS = [
-  { id: 'PC', icon: 'microsoft-windows' },
-  { id: 'Xbox', icon: 'microsoft-xbox' },
-  { id: 'PS1', icon: 'sony-playstation' },
-  { id: 'PS2', icon: 'sony-playstation' },
-  { id: 'PS3', icon: 'sony-playstation' },
-  { id: 'PS4', icon: 'sony-playstation' },
-  { id: 'PS5', icon: 'sony-playstation' },
-  { id: 'Retro', icon: 'gamepad-variant' },
-];
-
 const GENERIC_SUBFOLDERS = new Set([
-  'bin', 'binaries', 'bin32', 'bin64', 'x64', 'x86', 'x86_64',
-  'win32', 'win64', 'windows', 'windows_x64', 'windows_x86',
-  'retail', 'release', 'shipping', 'game', 'games', 'engine',
-  'build', 'dist', 'app', 'launcher', 'client', 'system', 'root',
-  'win', 'pc', 'cooked', 'cookedpc', 'cookedpcconsole'
+  'bin',
+  'binaries',
+  'bin32',
+  'bin64',
+  'x64',
+  'x86',
+  'x86_64',
+  'win32',
+  'win64',
+  'windows',
+  'windows_x64',
+  'windows_x86',
+  'retail',
+  'release',
+  'shipping',
+  'game',
+  'games',
+  'engine',
+  'build',
+  'dist',
+  'app',
+  'launcher',
+  'client',
+  'system',
+  'root',
+  'win',
+  'pc',
+  'cooked',
+  'cookedpc',
+  'cookedpcconsole',
 ]);
 
 function cleanGameTitle(str: string): string {
@@ -66,7 +84,10 @@ function cleanGameTitle(str: string): string {
   // Quitar corchetes y paréntesis típicos de grupos de release (e.g. [FitGirl Repack], (DODI), etc.)
   clean = clean.replace(/\[[^\]]*\]/g, ' ').replace(/\([^\)]*\)/g, ' ');
   // Quitar tags de grupos scene (-CODEX, -RUNE, etc.)
-  clean = clean.replace(/[-_](CODEX|RUNE|CPY|SKIDROW|GOG|TENOKE|FLT|EMPRESS|ElAmigos|FitGirl|DODI|Razor1911|RELOADED|HOODLUM|PLAZA)\b/gi, ' ');
+  clean = clean.replace(
+    /[-_](CODEX|RUNE|CPY|SKIDROW|GOG|TENOKE|FLT|EMPRESS|ElAmigos|FitGirl|DODI|Razor1911|RELOADED|HOODLUM|PLAZA)\b/gi,
+    ' ',
+  );
   // Reemplazar puntos y guiones bajos por espacios
   clean = clean.replace(/[._]/g, ' ');
   // Quitar tags de versión aislados como v1 0, v1 04
@@ -99,8 +120,9 @@ function extractSmartGameName(filePath: string): { suggestedName: string; folder
 
   const cleanedFolder = folderName ? cleanGameTitle(folderName) : '';
 
-  const isGenericExe = /^(game|launcher|shipping|client|start|app|main|play|run|loader|bootstrap|patcher)$/i.test(exeName) ||
-                       /win(32|64)[-_]shipping/i.test(rawExeName);
+  const isGenericExe =
+    /^(game|launcher|shipping|client|start|app|main|play|run|loader|bootstrap|patcher)$/i.test(exeName) ||
+    /win(32|64)[-_]shipping/i.test(rawExeName);
 
   // Se prefiere el nombre de la carpeta si existe, especialmente si el exe es genérico o la carpeta es más descriptiva
   let suggestedName = cleanedFolder || exeName || rawExeName;
@@ -115,174 +137,225 @@ function extractSmartGameName(filePath: string): { suggestedName: string; folder
   };
 }
 
+type Entry = { name: string; path: string; directory?: boolean };
+type Picker = 'platform' | 'type' | 'retro' | 'game' | 'media' | 'cover';
+type Field = 'search' | 'rename' | 'manual' | 'art';
+const pageSize = 7;
+const fill = StyleSheet.absoluteFillObject;
 
+export function AddAppModal(props: AddAppModalProps) {
+  return props.visible ? <ImportPanel {...props} /> : null;
+}
 
-export const AddAppModal: React.FC<AddAppModalProps> = ({
-  visible,
-  onClose,
-  onAppsAdded,
-}) => {
+function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
   const { t, language } = useTranslation();
   const { activeUser } = useUser();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-
+  const { width, height } = useWindowDimensions();
+  const scale = Math.min(width / 1920, height / 1080);
+  const s = (v: number) => v * scale;
+  const api = Platform.OS === 'web' ? (window as any).electronAPI : null;
   const [programs, setPrograms] = useState<InstalledProgram[]>([]);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState<'game' | 'media' | 'web'>('game');
-  const [selectedPlatform, setSelectedPlatform] = useState<string>('PC');
-  const [retroSystem, setRetroSystem] = useState<string>('PSP');
-  const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [focusedIndex, setFocusedIndex] = useState<number>(0);
+  const [selectedPlatform, setSelectedPlatform] = useState('PC');
+  const [retroSystem, setRetroSystem] = useState('PSP');
+  const [isSaving, setIsSaving] = useState(false);
+  const [savingStatusText, setSavingStatusText] = useState('');
+  const [error, setError] = useState(false);
+  const [index, setIndex] = useState(0);
+  const [action, setAction] = useState<number | null>(null);
+  const [review, setReview] = useState(false);
+  const [field, setField] = useState<Field | null>(null);
+  const [draft, setDraft] = useState('');
+  const [picker, setPicker] = useState<Picker | null>(null);
+  const [folder, setFolder] = useState('');
+  const history = useRef<{ folder: string; position: number }[]>([]);
+  const [files, setFiles] = useState<Entry[]>([]);
+  const [position, setPosition] = useState(0);
+  const [reading, setReading] = useState(false);
+  const busy = useRef(false);
+  const selected = useMemo(() => programs.filter((p) => p.checked), [programs]);
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return q ? programs.filter((p) => (p.name + ' ' + p.path).toLowerCase().includes(q)) : programs;
+  }, [searchQuery, programs]);
+  const list = review ? selected : filtered;
+  const cursor = Math.min(index, Math.max(0, list.length - 1));
+  const current = list[cursor];
+  const checked = filtered.length > 0 && filtered.every((p) => p.checked);
+  const filePicker = picker === 'game' || picker === 'media' || picker === 'cover';
+  const types = [
+    { id: 'game', label: t('cc.typeGames') },
+    { id: 'media', label: t('cc.typeMedia') },
+    { id: 'web', label: t('cc.typeWeb') },
+  ] as const;
+  const choices: Entry[] =
+    picker === 'platform'
+      ? PLATFORMS.map((p) => ({ name: p.id, path: p.id }))
+      : picker === 'retro'
+        ? RETRO_SYSTEMS.map((p) => ({ name: p.label, path: p.id }))
+        : picker === 'type'
+          ? types.map((p) => ({ name: p.label, path: p.id }))
+          : files;
+  const rows: Entry[] = picker ? choices : list;
+  const focus = picker ? position : cursor;
+  const first = Math.max(0, Math.min(rows.length - pageSize, focus - 3));
 
-  // Edición rápida de nombre del programa
-  const [editingPath, setEditingPath] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState<string>('');
-
-  const handleStartEdit = (prog: InstalledProgram) => {
-    soundService.playNavigation();
-    setEditingPath(prog.path);
-    setEditingName(prog.name);
-  };
-
-  const handleSaveEdit = (targetPath: string) => {
-    const trimmed = editingName.trim();
-    if (trimmed) {
-      setPrograms((prev) =>
-        prev.map((p) => (p.path === targetPath ? { ...p, name: trimmed } : p))
-      );
-    }
-    setEditingPath(null);
-    setEditingName('');
-  };
-
-  const handleCancelEdit = () => {
-    setEditingPath(null);
-    setEditingName('');
-  };
-
-  const searchInputRef = useRef<TextInput>(null);
-
-  // Escanear programas instalados cuando se abre el modal
   useEffect(() => {
-    if (!visible) return;
-
-    setSearchQuery('');
-    setSelectedType('game');
-    setSelectedPlatform('PC');
-    setRetroSystem('PSP');
-    setFocusedIndex(0);
-    setEditingPath(null);
-    setEditingName('');
-
-    if (Platform.OS === 'web' && (window as any).electronAPI?.getInstalledPrograms) {
-      setLoading(true);
-      (window as any).electronAPI
-        .getInstalledPrograms()
-        .then((res: any) => {
-          if (res.success && Array.isArray(res.programs)) {
-            const formatted = res.programs.map((p: any) => ({
-              name: p.name,
-              path: p.path,
-              icon: p.icon || null,
-              location: p.path,
-              checked: false,
-              source: p.source,
-            }));
-            setPrograms(formatted);
-          } else {
-            setPrograms([]);
-          }
-        })
-        .catch((err: any) => {
-          console.error('Error fetching installed programs:', err);
-          setPrograms([]);
-        })
-        .finally(() => {
-          setLoading(false);
+    let alive = true;
+    async function scan() {
+      try {
+        const result = await api?.getInstalledPrograms?.();
+        if (!alive) return;
+        if (!result?.success || !Array.isArray(result.programs)) throw Error();
+        setPrograms((previous) => {
+          const found = new Map(previous.map((p) => [p.path, p]));
+          for (const p of result.programs)
+            if (p.name && p.path && !found.has(p.path)) found.set(p.path, { ...p, checked: false });
+          return [...found.values()];
         });
-    } else {
-      setPrograms([]);
-      setLoading(false);
-    }
-  }, [visible]);
-
-  // Filtrado por búsqueda
-  const filteredPrograms = useMemo(() => {
-    if (!searchQuery.trim()) return programs;
-    const query = searchQuery.toLowerCase().trim();
-    return programs.filter(
-      (p) =>
-        p.name.toLowerCase().includes(query) ||
-        (p.path && p.path.toLowerCase().includes(query))
-    );
-  }, [programs, searchQuery]);
-
-  // Selección individual
-  const toggleProgram = (targetPath: string) => {
-    soundService.playNavigation();
-    setPrograms((prev) => {
-      const target = prev.find((p) => p.path === targetPath);
-      if (target && !target.checked && target.source === 'xbox') {
-        setSelectedPlatform('Xbox');
-      }
-      return prev.map((p) => (p.path === targetPath ? { ...p, checked: !p.checked } : p));
-    });
-  };
-
-  // Seleccionar / deseleccionar todos
-  const allChecked = useMemo(() => {
-    if (filteredPrograms.length === 0) return false;
-    return filteredPrograms.every((p) => p.checked);
-  }, [filteredPrograms]);
-
-  const toggleSelectAll = () => {
-    soundService.playNavigation();
-    const targetState = !allChecked;
-    const filteredPathSet = new Set(filteredPrograms.map((p) => p.path));
-    setPrograms((prev) =>
-      prev.map((p) =>
-        filteredPathSet.has(p.path) ? { ...p, checked: targetState } : p
-      )
-    );
-  };
-
-  // Botón "Buscar..." para explorar un ejecutable / shortcut manualmente
-  const handleBrowseFile = async () => {
-    if (Platform.OS === 'web' && (window as any).electronAPI?.selectFile) {
-      soundService.playNavigation();
-      const filePath = await (window as any).electronAPI.selectFile();
-      if (filePath) {
-        const { suggestedName, folderName, exeName } = extractSmartGameName(filePath);
-
-        // Verificar si ya existe
-        const existingIdx = programs.findIndex((p) => p.path === filePath);
-        if (existingIdx !== -1) {
-          setPrograms((prev) =>
-            prev.map((p, idx) => (idx === existingIdx ? { ...p, checked: true, name: suggestedName || p.name, folderName, exeName } : p))
-          );
-        } else {
-          // Agregar al principio como chequeado con el nombre inteligente de la carpeta
-          const newProg: InstalledProgram = {
-            name: suggestedName,
-            path: filePath,
-            location: filePath,
-            checked: true,
-            isCustom: true,
-            folderName,
-            exeName,
-          };
-          setPrograms((prev) => [newProg, ...prev]);
+        if (!result.programs.length) setAction(0);
+      } catch {
+        if (alive) {
+          setError(true);
+          setAction(0);
         }
-        // Iniciar edición de nombre de inmediato para que el usuario pueda confirmar o afinar
-        setEditingPath(filePath);
-        setEditingName(suggestedName);
+      } finally {
+        if (alive) setLoading(false);
       }
     }
-  };
+    scan();
+    return () => {
+      alive = false;
+    };
+  }, [api]);
 
-  const [savingStatusText, setSavingStatusText] = useState<string>('');
+  useEffect(() => {
+    if (!filePicker) return;
+    let alive = true;
+    setReading(true);
+    setFiles([]);
+    setError(false);
+    api
+      .listImportFiles(folder, picker)
+      .then((entries: Entry[]) => {
+        if (!alive) return;
+        setFiles(entries);
+        setPosition((i) => Math.min(i, Math.max(0, entries.length - 1)));
+      })
+      .catch(() => {
+        if (alive) setError(true);
+      })
+      .finally(() => {
+        if (alive) setReading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [api, folder, picker, filePicker]);
 
+  function update(path: string, changes: Partial<InstalledProgram>) {
+    setPrograms((old) => old.map((p) => (p.path === path ? { ...p, ...changes } : p)));
+  }
+  function addPath(raw: string) {
+    const path = raw.trim().replace(/^"|"$/g, '');
+    if (!path) return;
+    const web = /^https?:\/\//i.test(path);
+    let name = '';
+    if (web) {
+      try {
+        name = new URL(path).hostname;
+      } catch {
+        setError(true);
+        return;
+      }
+      if (selectedType !== 'media' && !selected.length) setSelectedType('web');
+    }
+    const { suggestedName, exeName, folderName } = extractSmartGameName(path);
+    const old = programs.find((p) => p.path.toLowerCase() === path.toLowerCase());
+    const item = {
+      ...(old ?? { name: name || suggestedName || path, path, exeName, folderName, isCustom: true }),
+      checked: true,
+    };
+    setPrograms((prev) => [item, ...prev.filter((p) => p !== old)]);
+    setSearchQuery('');
+    setIndex(0);
+    setAction(null);
+    setReview(false);
+  }
+  function edit(mode: Field, value = '') {
+    setError(false);
+    setDraft(value);
+    setField(mode);
+  }
+  function commit(value: string) {
+    const text = value.trim();
+    if (field === 'search') {
+      setSearchQuery(text);
+      setIndex(0);
+      setAction(null);
+      setReview(false);
+    }
+    if (field === 'rename' && current && text) {
+      update(current.path, { name: text });
+      if (searchQuery && !review) {
+        setSearchQuery('');
+        setIndex(programs.indexOf(current));
+      }
+    }
+    if (field === 'art' && current) update(current.path, { cover: text });
+    if (field === 'manual') addPath(text);
+    setField(null);
+  }
+  async function browse(kind: Picker, initial = 0) {
+    setError(false);
+    if (['game', 'media', 'cover'].includes(kind)) {
+      if (!api?.listImportFiles) {
+        try {
+          const path = await (kind === 'cover' ? api?.selectImage?.() : api?.selectFile?.());
+          if (path && kind === 'cover' && current) update(current.path, { cover: path });
+          else if (path) addPath(path);
+          else if (!api) edit(kind === 'cover' ? 'art' : 'manual');
+        } catch {
+          setError(true);
+        }
+        return;
+      }
+      setFiles([]);
+      setReading(true);
+      history.current = [];
+      setFolder('');
+    }
+    setPosition(Math.max(0, initial));
+    setPicker(kind);
+  }
+  function choose(i: number) {
+    const item = rows[i];
+    if (!item) return;
+    setError(false);
+    if (!picker) {
+      setIndex(i);
+      setAction(null);
+      const p = list[i];
+      if (review) edit('rename', p.name);
+      else update(p.path, { checked: !p.checked });
+      return;
+    }
+    if (item.directory) {
+      history.current.push({ folder, position: i });
+      setFolder(item.path);
+      setFiles([]);
+      setPosition(0);
+      return;
+    }
+    if (picker === 'type') setSelectedType(types[i].id);
+    else if (picker === 'platform') setSelectedPlatform(item.path);
+    else if (picker === 'retro') setRetroSystem(item.path);
+    else if (picker === 'cover' && current) update(current.path, { cover: item.path });
+    else addPath(item.path);
+    setPicker(null);
+  }
   // Función para obtener todos los metadatos y arte del juego (SteamGridDB + IGDB)
   const fetchFullGameMetadata = async (title: string, allowSteam: boolean = true) => {
     const fieldPrefs = resolveFieldSyncPreferences(activeUser?.settings?.syncPreferences);
@@ -363,7 +436,15 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
     }
 
     // 2b. RAWG (descripción, rating e info cuando es la fuente elegida)
-    if ([descSource, ratingSource, infoSource('publisher'), infoSource('genres'), infoSource('releaseDate')].includes('rawg')) {
+    if (
+      [
+        descSource,
+        ratingSource,
+        infoSource('publisher'),
+        infoSource('genres'),
+        infoSource('releaseDate'),
+      ].includes('rawg')
+    ) {
       try {
         const rawgData = await fetchRawgFieldData(title);
         if (rawgData) {
@@ -371,7 +452,8 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
           if (ratingSource === 'rawg' && rawgData.rating != null) metadata.rating = rawgData.rating;
           if (infoSource('publisher') === 'rawg' && rawgData.publisher) metadata.publisher = rawgData.publisher;
           if (infoSource('genres') === 'rawg' && rawgData.genres.length > 0) metadata.genres = rawgData.genres;
-          if (infoSource('releaseDate') === 'rawg' && rawgData.releaseDate) metadata.releaseDate = rawgData.releaseDate;
+          if (infoSource('releaseDate') === 'rawg' && rawgData.releaseDate)
+            metadata.releaseDate = rawgData.releaseDate;
         }
       } catch (e) {
         console.error('[AddAppModal] Error en RAWG para:', title, e);
@@ -380,16 +462,29 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
 
     // 3. PSN: descripción + rating + arte (API propia /api/psn).
     // Se omite en plataformas no elegibles para no mezclar el juego homónimo.
-    if (psnEligible && [descSource, ratingSource, infoSource('publisher'), infoSource('genres'), infoSource('releaseDate')].includes('psn')) {
+    if (
+      psnEligible &&
+      [
+        descSource,
+        ratingSource,
+        infoSource('publisher'),
+        infoSource('genres'),
+        infoSource('releaseDate'),
+      ].includes('psn')
+    ) {
       try {
         const psnRes = await fetchPsnMetadata(title, { locale: psnLocaleForLanguage(language) });
-        if (descSource === 'psn' && psnRes?.details?.description) metadata.description = psnRes.details.description;
+        if (descSource === 'psn' && psnRes?.details?.description)
+          metadata.description = psnRes.details.description;
         if (ratingSource === 'psn' && psnRes?.details?.communityScore != null) {
           metadata.rating = Math.round((psnRes.details.communityScore / 20) * 10) / 10;
         }
-        if (infoSource('publisher') === 'psn' && psnRes?.details?.publisher) metadata.publisher = psnRes.details.publisher;
-        if (infoSource('genres') === 'psn' && psnRes?.details?.genres?.length) metadata.genres = psnRes.details.genres;
-        if (infoSource('releaseDate') === 'psn' && psnRes?.details?.releaseDate) metadata.releaseDate = psnRes.details.releaseDate;
+        if (infoSource('publisher') === 'psn' && psnRes?.details?.publisher)
+          metadata.publisher = psnRes.details.publisher;
+        if (infoSource('genres') === 'psn' && psnRes?.details?.genres?.length)
+          metadata.genres = psnRes.details.genres;
+        if (infoSource('releaseDate') === 'psn' && psnRes?.details?.releaseDate)
+          metadata.releaseDate = psnRes.details.releaseDate;
       } catch (e) {
         console.error('[AddAppModal] Error en PSN para:', title, e);
       }
@@ -425,13 +520,17 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
   // Guardar programas seleccionados
   const handleSaveSelected = async () => {
     const selectedPrograms = programs.filter((p) => p.checked);
-    if (selectedPrograms.length === 0) return;
+    if (!selectedPrograms.length || busy.current) return;
+    busy.current = true;
+    setError(false);
+    const completed = new Set<string>();
 
     setIsSaving(true);
     soundService.playActivation?.();
 
     try {
       let addedCount = 0;
+      if (!api?.saveApp) throw Error();
       const total = selectedPrograms.length;
 
       for (let i = 0; i < total; i++) {
@@ -447,10 +546,15 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
           title: prog.name,
           path: prog.path,
           type: selectedType,
-          platform: selectedType === 'game'
-            ? (selectedPlatform === 'Xbox' || prog.source === 'xbox' ? 'Xbox' : (selectedPlatform === 'Retro' ? 'Retro' : selectedPlatform))
-            : '',
-          ...(selectedType === 'game' && selectedPlatform === 'Retro'
+          platform:
+            selectedType === 'game'
+              ? selectedPlatform === 'Xbox' || prog.source === 'xbox'
+                ? 'Xbox'
+                : selectedPlatform === 'Retro'
+                  ? 'Retro'
+                  : selectedPlatform
+              : '',
+          ...(selectedType === 'game' && selectedPlatform === 'Retro' && prog.source !== 'xbox'
             ? { retroSystem: retroSystem.trim() || 'PSP' }
             : {}),
           image: prog.icon || '',
@@ -470,891 +574,532 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
           if (meta.releaseDate) appToSave.releaseDate = meta.releaseDate;
         }
 
-        if ((window as any).electronAPI?.saveApp) {
-          await (window as any).electronAPI.saveApp(appToSave);
-          addedCount++;
-        }
+        if (prog.cover) appToSave.image = prog.cover;
+        await api.saveApp(appToSave);
+        completed.add(prog.path);
+        addedCount++;
       }
 
       toastService.show(
         addedCount === 1
           ? t('addModal.addedSingle', { count: addedCount })
           : t('addModal.addedMultiple', { count: addedCount }),
-        { icon: require('@/assets/images/install.png') }
+        { icon: require('@/assets/images/install.png') },
       );
 
       onAppsAdded();
       onClose();
     } catch (err) {
+      setError(true);
+      if (completed.size) {
+        setPrograms((old) => old.filter((p) => !completed.has(p.path)));
+        onAppsAdded();
+      }
       console.error('Error al guardar programas seleccionados:', err);
     } finally {
+      busy.current = false;
       setIsSaving(false);
       setSavingStatusText('');
     }
   };
 
-  const selectedCount = useMemo(() => programs.filter((p) => p.checked).length, [programs]);
-
-  // Manejador de teclado para navegación fluida
-  useEffect(() => {
-    if (!visible) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (editingPath) {
-          setEditingPath(null);
-          setEditingName('');
-          return;
+  const labels = {
+    game: t('importGames.browse'),
+    media: t('importGames.browse'),
+    cover: t('importGames.cover'),
+    platform: t('cc.platform'),
+    type: t('cc.appType'),
+    retro: t('importGames.system'),
+  };
+  const actions: { label: string; icon: keyof typeof Ionicons.glyphMap; run: () => void; primary?: boolean }[] =
+    [];
+  if (selected.length)
+    actions.push({
+      icon: review ? 'checkmark-circle-outline' : 'arrow-forward-circle-outline',
+      primary: true,
+      label: review
+        ? t('addModal.addSelectedCount', { count: selected.length })
+        : t('importGames.review') + '  ·  ' + selected.length,
+      run: () => {
+        if (review) void handleSaveSelected();
+        else {
+          setReview(true);
+          setIndex(0);
+          setAction(0);
         }
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [visible, onClose, editingPath]);
-
-  // Estilos dinámicos calculados según el tamaño de la ventana
-  const styles = useMemo(() => {
-    const scaleW = windowWidth / 1920;
-    const scaleH = windowHeight / 1080;
-    const scale = Math.min(scaleW, scaleH);
-    const s = (px: number) => Math.max(1, Math.round(px * scale));
-    const sW = (px: number) => Math.max(1, Math.round(px * scaleW));
-    const sH = (px: number) => Math.max(1, Math.round(px * scaleH));
-
-    return StyleSheet.create({
-      modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.78)',
-        justifyContent: 'center',
-        alignItems: 'center',
-      },
-      modalContainer: {
-        width: Math.min(sW(1020), windowWidth * 0.9),
-        height: Math.min(sH(780), windowHeight * 0.88),
-        backgroundColor: '#12171F',
-        borderRadius: s(16),
-        overflow: 'hidden',
-        boxShadow: '0 20px 60px rgba(0, 0, 0, 0.8)',
-        display: 'flex',
-        flexDirection: 'column',
-      } as any,
-      header: {
-        paddingHorizontal: s(28),
-        paddingTop: s(22),
-        paddingBottom: s(16),
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255, 255, 255, 0.08)',
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-      },
-      title: {
-        color: '#FFFFFF',
-        fontSize: s(22),
-        fontFamily: 'SSTMedium',
-        fontWeight: '600',
-        letterSpacing: 0.2,
-      },
-      subtitle: {
-        color: 'rgba(255, 255, 255, 0.6)',
-        fontSize: s(14),
-        fontFamily: 'SSTRg',
-        marginTop: s(4),
-      },
-      closeBtn: {
-        padding: s(6),
-        borderRadius: s(20),
-        backgroundColor: 'rgba(255, 255, 255, 0.06)',
-      },
-      searchContainer: {
-        paddingHorizontal: s(28),
-        paddingVertical: s(14),
-        backgroundColor: '#0E1219',
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255, 255, 255, 0.06)',
-      },
-      searchInputWrap: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255, 255, 255, 0.06)',
-        borderRadius: s(8),
-        paddingHorizontal: s(14),
-        height: s(42),
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.08)',
-      },
-      searchInput: {
-        flex: 1,
-        color: '#FFFFFF',
-        fontSize: s(15),
-        fontFamily: 'SSTRg',
-        marginLeft: s(10),
-        outlineStyle: 'none' as any,
-      },
-      tableHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: s(28),
-        paddingVertical: s(10),
-        backgroundColor: '#161C26',
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255, 255, 255, 0.08)',
-      },
-      tableHeaderColCheck: {
-        width: s(46),
-        alignItems: 'center',
-      },
-      tableHeaderColName: {
-        flex: 1.2,
-        flexDirection: 'row',
-        alignItems: 'center',
-      },
-      tableHeaderColPath: {
-        flex: 1.8,
-      },
-      tableHeaderText: {
-        color: 'rgba(255, 255, 255, 0.55)',
-        fontSize: s(12),
-        fontFamily: 'SSTMedium',
-        fontWeight: '600',
-        letterSpacing: 0.8,
-        textTransform: 'uppercase',
-      },
-      listContainer: {
-        flex: 1,
-        backgroundColor: '#0E1219',
-      },
-      loadingWrap: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: s(40),
-      },
-      loadingText: {
-        color: 'rgba(255, 255, 255, 0.6)',
-        fontSize: s(15),
-        fontFamily: 'SSTRg',
-        marginTop: s(14),
-      },
-      emptyWrap: {
-        padding: s(40),
-        alignItems: 'center',
-      },
-      emptyText: {
-        color: 'rgba(255, 255, 255, 0.4)',
-        fontSize: s(15),
-        fontFamily: 'SSTRg',
-      },
-      row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: s(28),
-        paddingVertical: s(10),
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255, 255, 255, 0.04)',
-        backgroundColor: 'transparent',
-      },
-      rowSelected: {
-        backgroundColor: 'rgba(0, 112, 209, 0.12)',
-      },
-      rowFocused: {
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-      },
-      checkboxContainer: {
-        width: s(46),
-        alignItems: 'center',
-        justifyContent: 'center',
-      },
-      checkbox: {
-        width: s(20),
-        height: s(20),
-        borderRadius: s(4),
-        borderWidth: 1.5,
-        borderColor: 'rgba(255, 255, 255, 0.35)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.2)',
-      },
-      checkboxChecked: {
-        backgroundColor: '#0070D1',
-        borderColor: '#0070D1',
-      },
-      programColName: {
-        flex: 1.2,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingRight: s(12),
-      },
-      iconWrap: {
-        width: s(32),
-        height: s(32),
-        borderRadius: s(6),
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: s(12),
-        overflow: 'hidden',
-      },
-      appIcon: {
-        width: s(26),
-        height: s(26),
-      },
-      programName: {
-        color: '#FFFFFF',
-        fontSize: s(15),
-        fontFamily: 'SSTMedium',
-        fontWeight: '500',
-        flex: 1,
-      },
-      nameWithEditWrap: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingRight: s(6),
-      },
-      editPencilBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: s(4),
-        paddingHorizontal: s(6),
-        paddingVertical: s(3),
-        borderRadius: s(4),
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.1)',
-        marginLeft: s(8),
-      },
-      editPencilText: {
-        color: 'rgba(255, 255, 255, 0.7)',
-        fontSize: s(11),
-        fontFamily: 'SSTRg',
-      },
-      inlineEditWrap: {
-        flex: 1,
-        flexDirection: 'column',
-        gap: s(4),
-      },
-      inlineInputRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: s(6),
-      },
-      inlineEditInput: {
-        flex: 1,
-        backgroundColor: '#090D14',
-        borderRadius: s(6),
-        borderWidth: 1.5,
-        borderColor: '#0070D1',
-        color: '#FFFFFF',
-        fontSize: s(14),
-        fontFamily: 'SSTMedium',
-        paddingHorizontal: s(10),
-        paddingVertical: s(4),
-        height: s(32),
-        outlineStyle: 'none' as any,
-      },
-      inlineEditConfirmBtn: {
-        width: s(30),
-        height: s(30),
-        borderRadius: s(6),
-        backgroundColor: '#0070D1',
-        alignItems: 'center',
-        justifyContent: 'center',
-      },
-      inlineEditCancelBtn: {
-        width: s(30),
-        height: s(30),
-        borderRadius: s(6),
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-        alignItems: 'center',
-        justifyContent: 'center',
-      },
-      quickChipsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: s(6),
-        marginTop: s(2),
-      },
-      quickChip: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: s(7),
-        paddingVertical: s(2),
-        borderRadius: s(4),
-        backgroundColor: 'rgba(0, 112, 209, 0.15)',
-        borderWidth: 1,
-        borderColor: 'rgba(0, 112, 209, 0.35)',
-      },
-      quickChipText: {
-        color: '#70B5FF',
-        fontSize: s(11),
-        fontFamily: 'SSTRg',
-      },
-      programColPath: {
-        flex: 1.8,
-      },
-      programPath: {
-        color: 'rgba(255, 255, 255, 0.45)',
-        fontSize: s(13),
-        fontFamily: 'SSTRg',
-        fontStyle: 'italic',
-      },
-      footer: {
-        paddingHorizontal: s(28),
-        paddingVertical: s(16),
-        backgroundColor: '#141A24',
-        borderTopWidth: 1,
-        borderTopColor: 'rgba(255, 255, 255, 0.08)',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: s(12),
-      },
-      browseBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: s(18),
-        paddingVertical: s(10),
-        borderRadius: s(8),
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.12)',
-        gap: s(8),
-      },
-      browseBtnText: {
-        color: '#FFFFFF',
-        fontSize: s(14),
-        fontFamily: 'SSTMedium',
-      },
-      middleOptions: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: s(16),
-      },
-      typeLabel: {
-        color: 'rgba(255, 255, 255, 0.6)',
-        fontSize: s(13),
-        fontFamily: 'SSTMedium',
-      },
-      typeSelectorRow: {
-        flexDirection: 'row',
-        backgroundColor: 'rgba(0, 0, 0, 0.3)',
-        borderRadius: s(8),
-        padding: s(3),
-        gap: s(2),
-      },
-      typeBtn: {
-        paddingHorizontal: s(14),
-        paddingVertical: s(7),
-        borderRadius: s(6),
-      },
-      typeBtnActive: {
-        backgroundColor: '#0070D1',
-      },
-      typeBtnText: {
-        color: 'rgba(255, 255, 255, 0.6)',
-        fontSize: s(13),
-        fontFamily: 'SSTMedium',
-      },
-      typeBtnTextActive: {
-        color: '#FFFFFF',
-        fontWeight: '600',
-      },
-      platformSelectorRow: {
-        flexDirection: 'row',
-        gap: s(6),
-        alignItems: 'center',
-      },
-      platformBtn: {
-        paddingHorizontal: s(10),
-        paddingVertical: s(6),
-        borderRadius: s(6),
-        backgroundColor: 'rgba(255, 255, 255, 0.06)',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: s(4),
-      },
-      platformBtnActive: {
-        backgroundColor: 'rgba(0, 112, 209, 0.4)',
-        borderColor: '#0070D1',
-        borderWidth: 1,
-      },
-      platformBtnText: {
-        color: 'rgba(255, 255, 255, 0.5)',
-        fontSize: s(12),
-        fontFamily: 'SSTMedium',
-      },
-      platformBtnTextActive: {
-        color: '#FFFFFF',
-        fontWeight: '600',
-      },
-      retroSystemWrap: {
-        marginTop: s(8),
-        backgroundColor: 'rgba(255,255,255,0.04)',
-        borderRadius: s(8),
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.10)',
-        overflow: 'hidden',
-      },
-      retroFloatingPanel: {
-        width: '100%',
-        backgroundColor: '#0E1520',
-        borderTopWidth: 1,
-        borderTopColor: 'rgba(255, 150, 0, 0.25)',
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255,255,255,0.06)',
-        paddingVertical: s(4),
-      },
-      retroSystemScrollRow: {
-        flexDirection: 'row',
-        gap: s(6),
-        paddingHorizontal: s(10),
-        paddingVertical: s(8),
-        alignItems: 'center',
-      },
-      retroSystemChip: {
-        paddingHorizontal: s(12),
-        paddingVertical: s(5),
-        borderRadius: s(20),
-        backgroundColor: 'rgba(255,255,255,0.07)',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.12)',
-      },
-      retroSystemChipActive: {
-        backgroundColor: 'rgba(255, 150, 0, 0.25)',
-        borderColor: 'rgba(255, 150, 0, 0.6)',
-      },
-      retroSystemChipText: {
-        color: 'rgba(255,255,255,0.55)',
-        fontSize: s(12),
-        fontFamily: 'SSTMedium',
-      },
-      retroSystemChipTextActive: {
-        color: '#FFAA00',
-        fontFamily: 'SSTBold',
-      },
-      retroSystemInput: {
-        flex: 1,
-        color: '#FFFFFF',
-        fontSize: s(13),
-        fontFamily: 'SSTRg',
-        outlineStyle: 'none' as any,
-      },
-      actionBtnsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: s(12),
-      },
-      cancelBtn: {
-        paddingHorizontal: s(20),
-        paddingVertical: s(11),
-        borderRadius: s(8),
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-      },
-      cancelBtnText: {
-        color: 'rgba(255, 255, 255, 0.8)',
-        fontSize: s(14),
-        fontFamily: 'SSTMedium',
-      },
-      saveBtn: {
-        paddingHorizontal: s(24),
-        paddingVertical: s(11),
-        borderRadius: s(8),
-        backgroundColor: '#0070D1',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: s(8),
-      },
-      saveBtnDisabled: {
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-        opacity: 0.5,
-      },
-      saveBtnText: {
-        color: '#FFFFFF',
-        fontSize: s(14),
-        fontFamily: 'SSTMedium',
-        fontWeight: '600',
       },
     });
-  }, [windowWidth, windowHeight]);
-
-  if (!visible) return null;
+  if (!review) {
+    actions.push(
+      {
+        icon: 'folder-open-outline',
+        label: labels.game,
+        run: () => browse(selectedType === 'media' ? 'media' : 'game'),
+      },
+      { icon: 'link-outline', label: t('importGames.manual'), run: () => edit('manual') },
+    );
+  }
+  actions.push({
+    icon: 'layers-outline',
+    label: t('addModal.typeLabel') + ' ' + types.find((x) => x.id === selectedType)?.label,
+    run: () =>
+      browse(
+        'type',
+        types.findIndex((x) => x.id === selectedType),
+      ),
+  });
+  if (selectedType === 'game') {
+    actions.push({
+      icon: 'game-controller-outline',
+      label: labels.platform + '   ·   ' + selectedPlatform,
+      run: () =>
+        browse(
+          'platform',
+          PLATFORMS.findIndex((p) => p.id === selectedPlatform),
+        ),
+    });
+    if (selectedPlatform === 'Retro')
+      actions.push({
+        icon: 'hardware-chip-outline',
+        label: labels.retro + '   ·   ' + retroSystem,
+        run: () =>
+          browse(
+            'retro',
+            RETRO_SYSTEMS.findIndex((p) => p.id === retroSystem),
+          ),
+      });
+  }
+  if (current) {
+    actions.push(
+      { icon: 'pencil-outline', label: t('addModal.editName'), run: () => edit('rename', current.name) },
+      { icon: 'image-outline', label: labels.cover, run: () => browse('cover') },
+    );
+    if (!review)
+      actions.push({
+        icon: 'checkbox-outline',
+        label: checked ? t('importGames.clear') : t('importGames.selectAll'),
+        run: () => {
+          const paths = new Set(filtered.map((p) => p.path));
+          setPrograms((old) => old.map((p) => (paths.has(p.path) ? { ...p, checked: !checked } : p)));
+          setAction(null);
+        },
+      });
+  }
+  const option = action === null || picker ? null : Math.min(action, actions.length - 1);
+  const direction = useTravel(option === null ? focus : 10000 + option, 1);
+  const back = () => {
+    if (busy.current) return;
+    soundService.playBack();
+    setError(false);
+    if (field) {
+      setField(null);
+      return;
+    }
+    if (picker) {
+      const prev = filePicker ? history.current.pop() : undefined;
+      if (prev) {
+        setFolder(prev.folder);
+        setFiles([]);
+        setPosition(prev.position);
+      } else setPicker(null);
+    } else if (review) {
+      setReview(false);
+      setIndex(
+        Math.max(
+          0,
+          filtered.findIndex((p) => p.path === current?.path),
+        ),
+      );
+      setAction(null);
+    } else if (action !== null && current) setAction(null);
+    else if (searchQuery) {
+      setSearchQuery('');
+      setIndex(0);
+      setAction(null);
+    } else onClose();
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || field) return;
+    function keydown(event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const k = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      if (busy.current || (event.repeat && !k.startsWith('Arrow'))) return;
+      if (['Escape', 'Backspace', 'b'].includes(k)) {
+        back();
+        return;
+      }
+      if (k === 't' && !picker && !review) {
+        edit('search', searchQuery);
+        return;
+      }
+      if (k === 'x' && !picker && current) {
+        edit('rename', current.name);
+        return;
+      }
+      if (k === 'x' && picker === 'cover') {
+        setPicker(null);
+        edit('art', current?.cover);
+        return;
+      }
+      if (k === 's' && !picker && selected.length && !review) {
+        actions[0].run();
+        return;
+      }
+      if (k === 'Enter' || k === ' ') {
+        soundService.playActivation();
+        if (option !== null) actions[option].run();
+        else if (rows.length) choose(focus);
+        else if (!picker) setAction(0);
+        return;
+      }
+      if (!picker && k === 'ArrowRight') {
+        setAction(0);
+      } else if (!picker && k === 'ArrowLeft') {
+        setAction(null);
+      } else if (option !== null && (k === 'ArrowDown' || k === 'ArrowUp')) {
+        setAction((option + (k === 'ArrowDown' ? 1 : -1) + actions.length) % actions.length);
+      } else if (['ArrowDown', 'ArrowUp', 'q', 'e', 'PageDown', 'PageUp'].includes(k)) {
+        const d =
+          k === 'ArrowUp' ? -1 : k === 'ArrowDown' ? 1 : k === 'q' || k === 'PageUp' ? -pageSize : pageSize;
+        const next = Math.max(0, Math.min(rows.length - 1, focus + d));
+        if (picker) setPosition(next);
+        else {
+          setIndex(next);
+          setAction(rows.length ? null : 0);
+        }
+      } else return;
+      soundService.playNavigation();
+    }
+    window.addEventListener('keydown', keydown, true);
+    return () => window.removeEventListener('keydown', keydown, true);
+  });
+  const title = picker ? labels[picker] : review ? t('importGames.selected') : t('importGames.library');
+  const hint = picker ? folder : current?.path;
+  const text = (size: number, strong = false, color = '#f3f6ff') => ({
+    fontFamily: strong ? 'SSTBold' : 'SSTLight',
+    fontSize: s(size),
+    color,
+  });
+  const row = { flexDirection: 'row', alignItems: 'center' } as const;
+  const muted = '#c1cbd9';
+  const icon = current?.cover || current?.icon;
+  const imageUri =
+    icon && /^[A-Za-z]:/.test(icon) ? 'file:///' + icon.split(String.fromCharCode(92)).join('/') : icon;
+  const outline = (active: boolean) =>
+    active ? (
+      <>
+        <SpinningBorder wide />
+        <Sweep direction={direction} radius={s(10)} />
+      </>
+    ) : null;
+  const buttonHint = (buttons: string[], label: string) => (
+    <View style={[row, { gap: s(8) }]}>
+      {buttons.map((char) => (
+        <PSIcon key={char} char={char} size={s(28)} />
+      ))}
+      <Text style={text(21)}>{label}</Text>
+    </View>
+  );
+  const offset = (delta: number) => {
+    const next = Math.max(0, Math.min(rows.length - 1, focus + delta));
+    if (picker) setPosition(next);
+    else {
+      setIndex(next);
+      setAction(null);
+    }
+  };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContainer}>
-          {/* HEADER */}
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.title}>{t('addModal.title')}</Text>
-              <Text style={styles.subtitle}>
-                {t('addModal.subtitle')}
-              </Text>
-            </View>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-              <Ionicons name="close" size={22} color="rgba(255, 255, 255, 0.7)" />
-            </TouchableOpacity>
-          </View>
-
-          {/* SEARCH INPUT */}
-          <View style={styles.searchContainer}>
-            <View style={styles.searchInputWrap}>
-              <Ionicons name="search" size={18} color="rgba(255, 255, 255, 0.4)" />
-              <TextInput
-                ref={searchInputRef}
-                style={styles.searchInput}
-                placeholder={t('addModal.searchPlaceholder')}
-                placeholderTextColor="rgba(255, 255, 255, 0.35)"
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-              />
-              {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => setSearchQuery('')}>
-                  <Ionicons name="close-circle" size={18} color="rgba(255, 255, 255, 0.4)" />
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-
-          {/* TABLE HEADER */}
-          <View style={styles.tableHeader}>
-            <TouchableOpacity style={styles.tableHeaderColCheck} onPress={toggleSelectAll}>
-              <View
+    <Modal visible transparent animationType="fade" onRequestClose={Platform.OS === 'web' ? undefined : back}>
+      <View style={{ flex: 1, backgroundColor: '#070a10', justifyContent: 'center', alignItems: 'center' }}>
+        <Image
+          source={require('@/assets/images/gamesGrid.png')}
+          contentFit="cover"
+          style={[fill, { opacity: 0.24 }]}
+        />
+        <LinearGradient
+          colors={['#040811eb', '#0a1729cb', '#111b2bb5']}
+          style={fill}
+          start={{ x: 0, y: 1 }}
+          end={{ x: 1, y: 0 }}
+        />
+        <View pointerEvents={isSaving || field ? 'none' : 'auto'} style={{ width: s(1630), height: s(952) }}>
+          <View style={[row, { height: s(108), gap: s(24) }]}>
+            <Pressable
+              accessibilityLabel={t('common.back')}
+              onPress={back}
+              style={{ padding: s(12), backgroundColor: '#ffffff16', borderRadius: s(42) }}
+            >
+              <Ionicons name="chevron-back" size={s(34)} color="white" />
+            </Pressable>
+            <Text style={text(48)}>{title}</Text>
+            <View style={{ flex: 1 }} />
+            {!picker && !review && (
+              <Pressable
+                onPress={() => edit('search', searchQuery)}
                 style={[
-                  styles.checkbox,
-                  allChecked && filteredPrograms.length > 0 && styles.checkboxChecked,
+                  row,
+                  {
+                    gap: s(15),
+                    paddingHorizontal: s(24),
+                    height: s(62),
+                    borderRadius: s(34),
+                    backgroundColor: '#ffffff18',
+                  },
                 ]}
               >
-                {allChecked && filteredPrograms.length > 0 && (
-                  <Ionicons name="checkmark" size={14} color="#FFF" />
-                )}
-              </View>
-            </TouchableOpacity>
-            <View style={styles.tableHeaderColName}>
-              <Text style={styles.tableHeaderText}>{t('addModal.colProgram')}</Text>
-            </View>
-            <View style={styles.tableHeaderColPath}>
-              <Text style={styles.tableHeaderText}>{t('addModal.colLocation')}</Text>
-            </View>
-          </View>
-
-          {/* LIST CONTENT */}
-          <View style={styles.listContainer}>
-            {loading ? (
-              <View style={styles.loadingWrap}>
-                <ActivityIndicator size="large" color="#0070D1" />
-                <Text style={styles.loadingText}>{t('addModal.scanning')}</Text>
-              </View>
-            ) : filteredPrograms.length === 0 ? (
-              <View style={styles.emptyWrap}>
-                <Text style={styles.emptyText}>
-                  {searchQuery
-                    ? t('addModal.emptySearch')
-                    : t('addModal.emptyList')}
+                <Ionicons name="search" size={s(27)} color="white" />
+                <Text numberOfLines={1} style={[text(23), { maxWidth: s(440) }]}>
+                  {searchQuery || t('addModal.searchPlaceholder')}
                 </Text>
-              </View>
-            ) : (
-              <ScrollView showsVerticalScrollIndicator={true} style={{ flex: 1 }}>
-                {filteredPrograms.map((program, idx) => {
-                  const isChecked = !!program.checked;
-                  const isEditing = editingPath === program.path;
-                  return (
-                    <TouchableOpacity
-                      key={program.path + '_' + idx}
-                      style={[styles.row, isChecked && styles.rowSelected]}
-                      activeOpacity={0.7}
-                      onPress={() => {
-                        if (!isEditing) {
-                          toggleProgram(program.path);
-                        }
-                      }}
-                    >
-                      <View style={styles.checkboxContainer}>
-                        <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
-                          {isChecked && <Ionicons name="checkmark" size={14} color="#FFF" />}
-                        </View>
-                      </View>
-
-                      <View style={styles.programColName}>
-                        <View style={styles.iconWrap}>
-                          {program.icon ? (
-                            <Image
-                              source={{ uri: program.icon }}
-                              style={styles.appIcon}
-                              contentFit="contain"
-                            />
-                          ) : (
-                            <Ionicons
-                              name="cube-outline"
-                              size={20}
-                              color="rgba(255, 255, 255, 0.6)"
-                            />
-                          )}
-                        </View>
-
-                        {isEditing ? (
-                          <View
-                            style={styles.inlineEditWrap}
-                            // @ts-ignore
-                            onClick={(e: any) => e.stopPropagation()}
-                          >
-                            <View style={styles.inlineInputRow}>
-                              <TextInput
-                                style={styles.inlineEditInput}
-                                value={editingName}
-                                onChangeText={setEditingName}
-                                autoFocus
-                                selectTextOnFocus
-                                onSubmitEditing={() => handleSaveEdit(program.path)}
-                                placeholder={t('addModal.namePlaceholder')}
-                                placeholderTextColor="rgba(255, 255, 255, 0.4)"
-                              />
-                              <TouchableOpacity
-                                style={styles.inlineEditConfirmBtn}
-                                onPress={() => handleSaveEdit(program.path)}
-                              >
-                                <Ionicons name="checkmark" size={16} color="#FFF" />
-                              </TouchableOpacity>
-                              <TouchableOpacity
-                                style={styles.inlineEditCancelBtn}
-                                onPress={handleCancelEdit}
-                              >
-                                <Ionicons name="close" size={16} color="rgba(255, 255, 255, 0.7)" />
-                              </TouchableOpacity>
-                            </View>
-
-                            {(program.folderName || program.exeName) && (
-                              <View style={styles.quickChipsRow}>
-                                {program.folderName && program.folderName !== editingName && (
-                                  <TouchableOpacity
-                                    style={styles.quickChip}
-                                    onPress={() => setEditingName(program.folderName!)}
-                                  >
-                                    <Ionicons name="folder-outline" size={12} color="#70B5FF" style={{ marginRight: 4 }} />
-                                    <Text style={styles.quickChipText} numberOfLines={1}>{program.folderName}</Text>
-                                  </TouchableOpacity>
-                                )}
-                                {program.exeName && program.exeName !== editingName && (
-                                  <TouchableOpacity
-                                    style={styles.quickChip}
-                                    onPress={() => setEditingName(program.exeName!)}
-                                  >
-                                    <Ionicons name="cog-outline" size={12} color="#70B5FF" style={{ marginRight: 4 }} />
-                                    <Text style={styles.quickChipText} numberOfLines={1}>{program.exeName}</Text>
-                                  </TouchableOpacity>
-                                )}
-                              </View>
-                            )}
-                          </View>
-                        ) : (
-                          <View style={styles.nameWithEditWrap}>
-                            {program.source === 'xbox' && (
-                              <View
-                                style={{
-                                  backgroundColor: 'rgba(16, 124, 65, 0.25)',
-                                  borderColor: 'rgba(16, 124, 65, 0.7)',
-                                  borderWidth: 1,
-                                  borderRadius: 4,
-                                  paddingHorizontal: 6,
-                                  paddingVertical: 1,
-                                  marginRight: 6,
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                }}
-                              >
-                                <MaterialCommunityIcons name="microsoft-xbox" size={12} color="#589745" style={{ marginRight: 3 }} />
-                                <Text style={{ color: '#589745', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 }}>XBOX</Text>
-                              </View>
-                            )}
-                            <Text style={styles.programName} numberOfLines={1}>
-                              {program.name}
-                            </Text>
-                            <TouchableOpacity
-                              style={styles.editPencilBtn}
-                              onPress={(e: any) => {
-                                e?.stopPropagation?.();
-                                handleStartEdit(program);
-                              }}
-                            >
-                              <Ionicons name="pencil" size={12} color="rgba(255, 255, 255, 0.5)" />
-                              <Text style={styles.editPencilText}>{t('addModal.editName')}</Text>
-                            </TouchableOpacity>
-                          </View>
-                        )}
-                      </View>
-
-                      <View style={styles.programColPath}>
-                        <Text style={styles.programPath} numberOfLines={1}>
-                          {program.path}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+                <PSIcon char={PSIcons.triangle} size={s(28)} color="#a2ffda" />
+              </Pressable>
             )}
           </View>
-
-          {/* Floating retro system picker — aparece encima del footer */}
-          {selectedType === 'game' && selectedPlatform === 'Retro' && (
-            <View style={styles.retroFloatingPanel}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.retroSystemScrollRow}
+          <View style={{ flexDirection: 'row', gap: s(58), height: s(754) }}>
+            <View style={{ width: s(988) }}>
+              <View style={[row, { height: s(76), justifyContent: 'space-between' }]}>
+                <Text numberOfLines={1} ellipsizeMode="middle" style={[text(25, false, muted), { flex: 1 }]}>
+                  {picker ? folder || title : review ? t('importGames.review') : t('importGames.installed')}
+                </Text>
+                <Pressable
+                  accessibilityLabel={t('common.back')}
+                  onPress={() => offset(-pageSize)}
+                  style={{ padding: s(14) }}
+                >
+                  <Ionicons name="chevron-up" color={muted} size={s(24)} />
+                </Pressable>
+                <Text style={text(22, true)}>
+                  {rows.length ? focus + 1 : 0} / {rows.length}
+                </Text>
+                <Pressable
+                  accessibilityLabel={t('importGames.page')}
+                  onPress={() => offset(pageSize)}
+                  style={{ padding: s(14) }}
+                >
+                  <Ionicons name="chevron-down" color={muted} size={s(24)} />
+                </Pressable>
+              </View>
+              <View
+                {...(Platform.OS === 'web'
+                  ? {
+                      onWheel: (event: any) => {
+                        if (event.deltaY) offset(Math.sign(event.deltaY));
+                      },
+                    }
+                  : {})}
               >
-                {RETRO_SYSTEMS.map((sys) => (
-                  <TouchableOpacity
-                    key={sys.id}
-                    style={[
-                      styles.retroSystemChip,
-                      retroSystem === sys.id && styles.retroSystemChipActive,
-                    ]}
-                    onPress={() => setRetroSystem(sys.id)}
-                  >
-                    <Text
+                {!rows.length && (
+                  <View style={{ height: s(560), justifyContent: 'center', alignItems: 'center', gap: s(22) }}>
+                    {(picker ? reading : loading) ? (
+                      <ActivityIndicator size="large" color="white" />
+                    ) : (
+                      <Ionicons name="folder-open-outline" size={s(74)} color={muted} />
+                    )}
+                    <Text style={[text(26), { textAlign: 'center' }]}>
+                      {picker
+                        ? reading
+                          ? t('addModal.scanning')
+                          : t('importGames.filesEmpty')
+                        : loading
+                          ? t('addModal.scanning')
+                          : searchQuery
+                            ? t('addModal.emptySearch')
+                            : t('importGames.browse')}
+                    </Text>
+                  </View>
+                )}
+                {rows.slice(first, first + pageSize).map((entry, n) => {
+                  const i = first + n,
+                    active = i === focus && option === null && !field && !isSaving;
+                  const p = picker ? null : list[i];
+                  const fg = active ? '#101723' : '#fff';
+                  return (
+                    <Pressable
+                      key={entry.path}
+                      accessibilityRole="button"
+                      accessibilityLabel={entry.name}
+                      accessibilityState={{ selected: active, checked: p?.checked }}
+                      onPress={() => choose(i)}
                       style={[
-                        styles.retroSystemChipText,
-                        retroSystem === sys.id && styles.retroSystemChipTextActive,
+                        row,
+                        {
+                          height: s(82),
+                          marginBottom: s(14),
+                          borderRadius: s(10),
+                          gap: s(20),
+                          paddingHorizontal: s(22),
+                          backgroundColor: active ? '#f4f6fc' : i === focus ? '#ffffff29' : '#ffffff0e',
+                        },
                       ]}
                     >
-                      {sys.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-          )}
-
-          {/* FOOTER */}
-          <View style={styles.footer}>
-            {/* Left: Browse manual file */}
-            <TouchableOpacity style={styles.browseBtn} onPress={handleBrowseFile}>
-              <Ionicons name="folder-open-outline" size={18} color="#FFF" />
-              <Text style={styles.browseBtnText}>{t('addModal.browseBtn')}</Text>
-            </TouchableOpacity>
-
-            {/* Middle: Type & Platform selectors */}
-            <View style={styles.middleOptions}>
-              <Text style={styles.typeLabel}>{t('addModal.typeLabel')}</Text>
-              <View style={styles.typeSelectorRow}>
-                <TouchableOpacity
-                  style={[styles.typeBtn, selectedType === 'game' && styles.typeBtnActive]}
-                  onPress={() => setSelectedType('game')}
-                >
-                  <Text
-                    style={[
-                      styles.typeBtnText,
-                      selectedType === 'game' && styles.typeBtnTextActive,
-                    ]}
-                  >
-                    {t('cc.typeGames')}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.typeBtn, selectedType === 'media' && styles.typeBtnActive]}
-                  onPress={() => setSelectedType('media')}
-                >
-                  <Text
-                    style={[
-                      styles.typeBtnText,
-                      selectedType === 'media' && styles.typeBtnTextActive,
-                    ]}
-                  >
-                    {t('cc.typeMedia')}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.typeBtn, selectedType === 'web' && styles.typeBtnActive]}
-                  onPress={() => setSelectedType('web')}
-                >
-                  <Text
-                    style={[
-                      styles.typeBtnText,
-                      selectedType === 'web' && styles.typeBtnTextActive,
-                    ]}
-                  >
-                    {t('cc.typeWeb')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {selectedType === 'game' && (
-                <>
-                  <View style={styles.platformSelectorRow}>
-                    {PLATFORMS.map((plat) => (
-                      <TouchableOpacity
-                        key={plat.id}
-                        style={[
-                          styles.platformBtn,
-                          selectedPlatform === plat.id && styles.platformBtnActive,
-                        ]}
-                        onPress={() => setSelectedPlatform(plat.id)}
-                      >
-                        <MaterialCommunityIcons
-                          name={plat.icon as any}
-                          size={14}
-                          color={
-                            selectedPlatform === plat.id ? '#FFF' : 'rgba(255, 255, 255, 0.4)'
-                          }
+                      {outline(active)}
+                      {p?.icon ? (
+                        <Image
+                          source={{ uri: p.icon }}
+                          style={{ width: s(48), height: s(48) }}
+                          contentFit="contain"
                         />
-                        <Text
-                          style={[
-                            styles.platformBtnText,
-                            selectedPlatform === plat.id && styles.platformBtnTextActive,
-                          ]}
-                        >
-                          {plat.id}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </>
+                      ) : (
+                        <Ionicons
+                          name={
+                            entry.directory ? 'folder' : picker ? 'document-outline' : 'game-controller-outline'
+                          }
+                          size={s(40)}
+                          color={fg}
+                        />
+                      )}
+                      <Text numberOfLines={1} style={[text(26, active, fg), { flex: 1 }]}>
+                        {entry.name}
+                      </Text>
+                      {p?.source && <Text style={text(17, true, fg)}>{p.source.toUpperCase()}</Text>}
+                      <Ionicons
+                        name={picker ? 'chevron-forward' : p?.checked ? 'checkmark-circle' : 'ellipse-outline'}
+                        color={p?.checked ? (active ? '#076cbe' : '#86d2ff') : fg}
+                        size={s(31)}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+            <View style={{ flex: 1, paddingTop: s(28) }}>
+              <View style={[row, { height: s(124), gap: s(22), marginBottom: s(20) }]}>
+                {!picker && imageUri ? (
+                  <Image
+                    source={{ uri: imageUri }}
+                    style={{ width: s(98), height: s(98), borderRadius: s(12) }}
+                    contentFit="contain"
+                  />
+                ) : (
+                  <Ionicons
+                    name={picker ? 'folder-open-outline' : 'albums-outline'}
+                    color="#bfddff"
+                    size={s(62)}
+                  />
+                )}
+                <View style={{ flex: 1, gap: s(8) }}>
+                  <Text numberOfLines={1} style={text(29, true)}>
+                    {rows[focus]?.name || t('importGames.choose')}
+                  </Text>
+                  <Text numberOfLines={2} ellipsizeMode="middle" style={text(19, false, muted)}>
+                    {picker ? rows[focus]?.path : hint}
+                  </Text>
+                </View>
+              </View>
+              {picker ? (
+                <View style={{ gap: s(22) }}>
+                  {buttonHint([PSIcons.cross], t('common.select'))}
+                  {picker === 'cover' && (
+                    <Pressable
+                      onPress={() => {
+                        setPicker(null);
+                        edit('art', current?.cover);
+                      }}
+                    >
+                      {buttonHint([PSIcons.square], t('importGames.manual'))}
+                    </Pressable>
+                  )}
+                </View>
+              ) : (
+                actions.map((item, i) => {
+                  const active = option === i && !field && !isSaving;
+                  const fg = active ? '#101826' : 'white';
+                  return (
+                    <Pressable
+                      key={item.icon}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.label}
+                      accessibilityState={{ selected: active }}
+                      onPress={item.run}
+                      style={[
+                        row,
+                        {
+                          height: s(55),
+                          borderRadius: s(10),
+                          paddingHorizontal: s(18),
+                          marginBottom: s(10),
+                          gap: s(16),
+                          backgroundColor: active ? 'white' : item.primary ? '#075fb6' : '#ffffff10',
+                        },
+                      ]}
+                    >
+                      {outline(active)}
+                      <Ionicons name={item.icon} size={s(25)} color={fg} />
+                      <Text numberOfLines={1} style={[text(22, active || item.primary, fg), { flex: 1 }]}>
+                        {item.label}
+                      </Text>
+                      <Ionicons name="chevron-forward" size={s(19)} color={fg} />
+                    </Pressable>
+                  );
+                })
               )}
             </View>
-
-            {/* Right: Actions */}
-            <View style={styles.actionBtnsRow}>
-              <TouchableOpacity
-                style={[styles.cancelBtn, isSaving && { opacity: 0.5 }]}
-                onPress={onClose}
-                disabled={isSaving}
-              >
-                <Text style={styles.cancelBtnText}>{t('common.cancel')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.saveBtn,
-                  (selectedCount === 0 || isSaving) && styles.saveBtnDisabled,
-                ]}
-                onPress={handleSaveSelected}
-                disabled={selectedCount === 0 || isSaving}
-              >
-                {isSaving ? (
-                  <ActivityIndicator size="small" color="#FFF" />
-                ) : (
-                  <Ionicons name="add-circle-outline" size={18} color="#FFF" />
-                )}
-                <Text style={styles.saveBtnText}>
-                  {isSaving
-                    ? (savingStatusText || t('addModal.savingDefault'))
-                    : selectedCount > 0
-                      ? t('addModal.addSelectedCount', { count: selectedCount })
-                      : t('addModal.addSelected')}
-                </Text>
-              </TouchableOpacity>
+          </View>
+          <View
+            style={[
+              row,
+              { height: s(90), borderTopWidth: 1, borderTopColor: '#ffffff30', justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={text(22, true, error ? '#ffb1a0' : '#b4dcff')}>
+              {error ? t('importGames.error') : t('importGames.selected') + '   ' + selected.length}
+            </Text>
+            <View style={[row, { gap: s(30) }]}>
+              {rows.length > pageSize && buttonHint([PSIcons.l1, PSIcons.r1], t('importGames.page'))}
+              {!picker && buttonHint([PSIcons.dpadLeft, PSIcons.dpadRight], t('importGames.options'))}
+              {!picker && current && buttonHint([PSIcons.square], t('addModal.editName'))}
+              {buttonHint(
+                [PSIcons.cross],
+                review && option === null ? t('addModal.editName') : t('common.select'),
+              )}
+              {buttonHint([PSIcons.circle], t('common.back'))}
             </View>
           </View>
         </View>
+        {isSaving && (
+          <View
+            style={[
+              fill,
+              { justifyContent: 'center', alignItems: 'center', backgroundColor: '#050911ed', gap: s(32) },
+            ]}
+          >
+            <ActivityIndicator size="large" color="#fff" />
+            <Text style={text(28)}>{savingStatusText}</Text>
+          </View>
+        )}
+        {field && (
+          <View style={[fill, { backgroundColor: '#020611dc', alignItems: 'center', paddingTop: s(88) }]}>
+            <Text style={text(38)}>
+              {field === 'search'
+                ? t('importGames.search')
+                : field === 'rename'
+                  ? t('addModal.editName')
+                  : field === 'art'
+                    ? labels.cover
+                    : t('importGames.manual')}
+            </Text>
+            {field === 'rename' && current?.exeName && (
+              <Pressable onPress={() => setDraft(current.exeName!)}>
+                <Text style={text(23)}>
+                  {t('importGames.useName')} · {current.exeName}
+                </Text>
+              </Pressable>
+            )}
+            <VirtualKeyboard
+              physicalText
+              visible
+              value={draft}
+              onChange={setDraft}
+              onClose={() => setField(null)}
+              onConfirm={commit}
+            />
+          </View>
+        )}
       </View>
     </Modal>
   );
-};
-
+}
 export default AddAppModal;

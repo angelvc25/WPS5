@@ -231,6 +231,30 @@ function registerSystemIpc(ctx) {
   });
 
   // ── Diálogos de archivos y carpetas ───────────────────────────────────
+  ipcMain.handle('list-import-files', async ({ sender }, folder, kind) => {
+    if (sender !== state.mainWindow?.webContents) throw new Error('Invalid window');
+    const extensions = {
+      game: /\.(exe|lnk|url|bat|cmd)$/i,
+      media: /\.(exe|lnk|url|bat|cmd|mp4|mkv|avi|mov|webm|mp3|wav|flac|ogg|m4a)$/i,
+      cover: /\.(jpg|png|jpeg|webp)$/i,
+    };
+    if (!Object.hasOwn(extensions, kind)) throw new Error('Invalid file type');
+    if (!folder) {
+      const shortcuts = ['desktop', 'documents', 'downloads', 'pictures'].map(key => app.getPath(key));
+      const drives = await Promise.all(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', async letter => {
+        const root = letter + ':\\';
+        return fs.promises.access(root).then(() => root, () => null);
+      }));
+      return [...new Set([...shortcuts, ...drives])].filter(p => p && /^[a-z]:\\/i.test(p))
+        .map(p => ({ name: path.basename(p) || p, path: p, directory: true }));
+    }
+    if (typeof folder !== 'string' || !/^[a-z]:\\/i.test(folder)) throw new Error('Invalid folder');
+    const entries = await fs.promises.readdir(folder, { withFileTypes: true });
+    return entries.filter(entry => entry.isDirectory() || (entry.isFile() && extensions[kind].test(entry.name)))
+      .map(entry => ({ name: entry.name, directory: entry.isDirectory(), path: path.join(folder, entry.name) }))
+      .sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
+  });
+
   const fileDialogConfigs = [
     ['select-file', {
       properties: ['openFile', 'noResolveAliases'],

@@ -17,7 +17,7 @@ import { Image } from 'expo-image';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { soundService } from '@/services/soundService';
-import { StoreOffer } from '@/services/storeService';
+import { storeUrl, type StoreOffer } from '@/services/storeService';
 import { getOnlineSession } from '@/services/onlineAccountService';
 import { fetchOnlineDiscover, searchOnlineUsers } from '@/services/onlineFriendsService';
 import type { OnlineUser } from '@/services/onlineAccountService';
@@ -254,7 +254,7 @@ const SearchView: React.FC<SearchViewProps> = ({
   gamepadConnected,
 }) => {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const [activeTab, setActiveTab] = useState<SearchTab>('games');
   const [query, setQuery] = useState('');
   const [onlinePlayers, setOnlinePlayers] = useState<OnlineUser[]>([]);
@@ -354,7 +354,7 @@ const SearchView: React.FC<SearchViewProps> = ({
           platformLabel: 'PS5',
           kind: 'store' as const,
           offer,
-          url: offer.url,
+          url: storeUrl(offer.url, language),
         };
       });
     }
@@ -381,7 +381,7 @@ const SearchView: React.FC<SearchViewProps> = ({
         onlineUser: user,
       })),
     ];
-  }, [activeTab, storeOffers, libraryByTitle, mediaItems, onlinePlayers]);
+  }, [activeTab, storeOffers, libraryByTitle, mediaItems, onlinePlayers, language, t]);
 
   const searchResults = useMemo((): SearchEntry[] => {
     const q = query.trim();
@@ -423,7 +423,7 @@ const SearchView: React.FC<SearchViewProps> = ({
             platformLabel: 'PS5',
             kind: 'store',
             offer,
-            url: offer.url,
+            url: storeUrl(offer.url, language),
           });
         });
 
@@ -454,7 +454,7 @@ const SearchView: React.FC<SearchViewProps> = ({
       kind: 'player' as const,
       onlineUser: user,
     }));
-  }, [query, activeTab, trendingEntries, libraryGames, storeOffers, mediaItems, onlinePlayers]);
+  }, [query, activeTab, trendingEntries, libraryGames, storeOffers, mediaItems, onlinePlayers, language, t]);
 
   resultsRef.current = searchResults;
 

@@ -608,6 +608,26 @@ test('System notices use verified versions and track unseen themes per profile',
   assert.equal(notices.useRelease(), undefined);
 });
 
+test('Profile selector is visible in the static export before the first window resize', () => {
+  const { JSDOM } = require('jsdom');
+  const empty = () => null;
+  const Selector = load('../components/UserSelectScreen.tsx', {
+    'react-native': { ...require('react-native-web'), useWindowDimensions: () => ({ width: 0, height: 0 }) },
+    '@/components/AppVideo': { ResizeMode: { COVER: 'cover' } },
+    '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
+    '@/constants/psIcons': { PSIcons: {} },
+    '@expo/vector-icons': { Ionicons: empty },
+    'expo-image': { Image: empty },
+    './FocusMotion': { useTravel: empty, MenuPresence: empty, Sweep: empty },
+    './PSIcon': empty, './BackgroundVideo': empty, './PowerExpandedCard': empty,
+  }).default;
+  const html = renderToStaticMarkup(React.createElement(Selector, { inputEnabled: false }));
+  const doc = new JSDOM(html).window.document;
+  const layer = [...doc.querySelectorAll('div')].find(el => el.style.width === '1920px');
+  assert.ok(layer.textContent.includes('userSelect.title'));
+  assert.equal(layer.style.transform, 'scale(1)');
+});
+
 test('Profile menu has two actions, keeps cancel selected and matches the game menu', () => {
   const { JSDOM } = require('jsdom');
   const native = { ...require('react-native-web'), useWindowDimensions: () => ({ width: 1920, height: 1080 }) };

@@ -197,6 +197,7 @@ function getRows(shift: boolean, symbols: boolean): KeyDef[][] {
 // ─── Props ───────────────────────────────────────────────────────────────────
 
 export interface VirtualKeyboardProps {
+  physicalText?: boolean;
   visible: boolean;
   value: string;
   onChange: (v: string) => void;
@@ -207,6 +208,7 @@ export interface VirtualKeyboardProps {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
+  physicalText = false,
   visible,
   value,
   onChange,
@@ -422,7 +424,25 @@ const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   useEffect(() => {
     if (!visible || Platform.OS !== 'web') return;
 
+    const paste = (event: ClipboardEvent) => {
+      event.preventDefault();
+      const text = event.clipboardData?.getData('text/plain');
+      if (text) insertText(text.replace(/[\r\n]/g, ''));
+    };
     const handle = (e: KeyboardEvent) => {
+      if (physicalText && !(e as KeyboardEvent & { fromGamepad?: boolean }).fromGamepad) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+          e.stopPropagation();
+          return;
+        }
+        if (e.key === 'Enter' || e.key.toLowerCase() === 'b') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === 'Enter') onConfirm?.(valueRef.current);
+          else insertText(e.key);
+          return;
+        }
+      }
       e.preventDefault();
       e.stopPropagation();
 
@@ -504,8 +524,12 @@ const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
     };
 
     window.addEventListener('keydown', handle, true);
-    return () => window.removeEventListener('keydown', handle, true);
-  }, [visible, pressKey, onClose, insertText, deleteBack]);
+    if (physicalText) window.addEventListener('paste', paste, true);
+    return () => {
+      window.removeEventListener('keydown', handle, true);
+      window.removeEventListener('paste', paste, true);
+    };
+  }, [visible, pressKey, onClose, onConfirm, physicalText, insertText, deleteBack]);
 
   // ── Layout ─────────────────────────────────────────────────────────────────
   const scale = Math.min(ww / 1920, wh / 1080);

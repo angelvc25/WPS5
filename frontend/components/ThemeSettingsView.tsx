@@ -89,7 +89,9 @@ export default function ThemeSettingsView({ s, visible, gamepadConnected, onExit
     { label: t('settings.audioPacks') },
   ];
   const visual = VISUAL_THEMES.find(item => item.id === visualThemeId);
-  const audio = nav.page === 'audio';
+  if (nav.page === 'audio') {
+    return <AudioPackBrowser s={s} active={visible} gamepadConnected={gamepadConnected} onExit={nav.back} />;
+  }
   let rows: Row[];
   if (nav.section === 0) {
     rows = [{ label: t('settings.visualTheme'), hint: t('settings.visualThemeDesc'), value: visual?.label ?? t('settings.visualThemeNone'),
@@ -106,13 +108,11 @@ export default function ThemeSettingsView({ s, visible, gamepadConnected, onExit
       leading: <View style={{ width: s(34), height: s(34), borderRadius: s(17), borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', backgroundColor: a.color }} />,
     }));
   } else {
-    rows = audio ? [] : [{ label: t('settings.audioPacks'), hint: t('settings.audioPacksDesc'),
+    rows = [{ label: t('settings.audioPacks'), hint: t('settings.audioPacksDesc'),
       value: [audioPackName, musicPackName].filter(Boolean).join(' · '), run: i => nav.open('audio', 0, i) }];
   }
   return (
-    <SettingsColumns nav={nav} s={s} visible={visible && !audio} title={t('settings.themes')}
-      sections={sections} rows={rows} pageLabel={t('settings.audioPacks')}>
-      {audio && <AudioPackBrowser active={visible} gamepadConnected={gamepadConnected} onExit={nav.back} />}
-    </SettingsColumns>
+    <SettingsColumns nav={nav} s={s} visible={visible} title={t('settings.themes')}
+      sections={sections} rows={rows} />
   );
 }

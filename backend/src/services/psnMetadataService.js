@@ -162,7 +162,7 @@ function mapSearchItem(item, locale) {
     description: labels.join(' · ') || null,
     platforms: Array.isArray(item.platforms) ? item.platforms : [],
     coverUrl,
-    price: item.price?.isFree ? 'Gratis' : item.price?.discountedPrice || item.price?.basePrice,
+    price: item.price?.isFree ? (locale.startsWith('en') ? 'Free' : locale.startsWith('pt') ? 'Grátis' : 'Gratis') : item.price?.discountedPrice || item.price?.basePrice,
     originalPrice: item.price?.discountedPrice && item.price.discountedPrice !== item.price.basePrice
       ? item.price.basePrice : undefined,
     discountPercent: Number(item.price?.discountText?.match(/(\d+)\s*%/)?.[1]) || undefined,

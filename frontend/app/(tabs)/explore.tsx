@@ -11,14 +11,14 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { fetchGamingNews, type NewsArticle } from '@/services/newsService';
-import { fetchStoreOffers, type StoreOffer } from '@/services/storeService';
+import { fetchStoreOffers, storeUrl, type StoreOffer } from '@/services/storeService';
 import { openWebLink } from '@/services/linkService';
 import { soundService } from '@/services/soundService';
 import { useTranslation } from '@/contexts/LanguageContext';
 
 export default function ExploreScreen() {
   const router = useRouter();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const [news, setNews] = useState<NewsArticle[]>([]);
   const [offers, setOffers] = useState<StoreOffer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,14 +28,14 @@ export default function ExploreScreen() {
     try {
       const [newsItems, storeItems] = await Promise.all([
         fetchGamingNews().catch(() => []),
-        fetchStoreOffers().catch(() => []),
+        fetchStoreOffers(false, language).catch(() => []),
       ]);
       setNews(newsItems.slice(0, 12));
       setOffers(storeItems.slice(0, 12));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [language]);
 
   useEffect(() => {
     loadExploreData();
@@ -53,7 +53,7 @@ export default function ExploreScreen() {
           <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
           <Text style={styles.backText}>{t('nav.home')}</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Explore</Text>
+        <Text style={styles.headerTitle}>{t('shop.browse')}</Text>
         <TouchableOpacity style={styles.refreshButton} onPress={loadExploreData} activeOpacity={0.75}>
           <Ionicons name="refresh" size={18} color="rgba(255,255,255,0.85)" />
         </TouchableOpacity>
@@ -67,7 +67,7 @@ export default function ExploreScreen() {
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {offers.length > 0 && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>PlayStation Store & Deals</Text>
+              <Text style={styles.sectionTitle}>PlayStation Store · {t('shop.deals')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
                 {offers.map((offer) => (
                   <TouchableOpacity
@@ -76,7 +76,7 @@ export default function ExploreScreen() {
                     activeOpacity={0.8}
                     onPress={() => {
                       soundService.playActivation?.();
-                      openWebLink(offer.url);
+                      openWebLink(storeUrl(offer.url, language));
                     }}
                   >
                     <Image source={{ uri: offer.image }} style={styles.offerImage} contentFit="cover" />

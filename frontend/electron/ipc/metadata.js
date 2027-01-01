@@ -232,11 +232,12 @@ function registerMetadataIpc(ctx) {
     }
   });
 
+  const steamLanguage = lang => lang === 'en' ? 'english' : lang === 'pt' ? 'brazilian' : 'spanish';
   ipcMain.handle('fetch-steam-page', async (_event, input) => {
     if (typeof input.assets === 'string' && /^\d{1,10}(,\d{1,10}){0,24}$/.test(input.assets)) {
       const request = {
         ids: input.assets.split(',').map(id => ({ appid: Number(id) })),
-        context: { language: 'spanish', country_code: 'US' },
+        context: { language: steamLanguage(input.language), country_code: 'US' },
         data_request: { include_assets: true },
       };
       const endpoint = new URL('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/');
@@ -249,7 +250,7 @@ function registerMetadataIpc(ctx) {
     const url = new URL(appid ? 'https://store.steampowered.com/api/appdetails' : 'https://store.steampowered.com/search/results/');
     const params = url.searchParams;
     params.set('cc', 'US');
-    params.set('l', 'spanish');
+    params.set('l', steamLanguage(input.language));
     if (appid) {
       if (!/^\d{1,10}$/.test(appid)) throw new Error('Invalid Steam ID');
       params.set('appids', appid);
@@ -270,11 +271,11 @@ function registerMetadataIpc(ctx) {
     return response.json();
   });
 
-  ipcMain.handle('fetch-steam-specials', async (_event, term) => {
+  ipcMain.handle('fetch-steam-specials', async (_event, term, language) => {
     try {
       const query = typeof term === 'string' ? term.trim().slice(0, 100) : '';
       const endpoint = query ? 'storesearch' : 'featuredcategories';
-      const params = new URLSearchParams({ l: 'spanish', cc: 'US' });
+      const params = new URLSearchParams({ l: steamLanguage(language), cc: 'US' });
       if (query) params.set('term', query);
       const response = await fetch('https://store.steampowered.com/api/' + endpoint + '/?' + params, {
         signal: AbortSignal.timeout(10000),

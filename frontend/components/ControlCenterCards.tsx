@@ -9,13 +9,12 @@ import {
   Modal,
   Pressable,
   Platform,
-  TextInput,
   useWindowDimensions,
 } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { fetchSteamGridData } from '../services/steamGridService';
+import AddAppModal from './AddAppModal';
 import { Video, ResizeMode } from './AppVideo';
 import { controlCardMotion, controlCenterCss, controlRowMotion } from './controlCenterMotion';
 import SpinningBorder from './Spinningborder';
@@ -42,8 +41,6 @@ import { notifyNowPlayingToast } from '@/services/toastService';
 import { TranslationKey } from '@/i18n/translations';
 import PSIcon from './PSIcon';
 import { PSIcons } from '@/constants/psIcons';
-import { PLATFORMS } from '@/constants/platforms';
-import { enrichAppWithSteamInfo } from '@/services/steamDescriptionService';
 
 interface CardData {
   id: string;
@@ -219,94 +216,6 @@ function AnimatedCard({
   const [captureImage, setCaptureImage] = React.useState<string | null>(null);
   const [isCaptureModalVisible, setCaptureModalVisible] = React.useState(false);
 
-  // Form states for adding game
-  const [title, setTitle] = React.useState('');
-  const [path, setPath] = React.useState('');
-  const [image, setImage] = React.useState('');
-  const [platform, setPlatform] = React.useState('PC');
-  const [type, setType] = React.useState<'game' | 'media' | 'web'>('game');
-  const [isSaving, setIsSaving] = React.useState(false);
-  const [focusedField, setFocusedField] = React.useState<string | null>(null);
-
-  const handleSelectFile = async () => {
-    if (Platform.OS === 'web' && (window as any).electronAPI?.selectFile) {
-      const file = await (window as any).electronAPI.selectFile();
-      if (file) {
-        setPath(file);
-        if (!title) {
-          const filename = file.split(/[\\\/]/).pop() || '';
-          const nameWithoutExt = filename.replace(/\.[^/.]+$/, "");
-          setTitle(nameWithoutExt);
-        }
-      }
-    }
-  };
-
-  const handleSelectLocalImage = async () => {
-    if (Platform.OS === 'web' && (window as any).electronAPI?.selectImage) {
-      const img = await (window as any).electronAPI.selectImage();
-      if (img) setImage(img);
-    }
-  };
-
-  const handleSaveApp = async () => {
-    if (!title || !path) {
-      alert(t('cc.completeFields'));
-      return;
-    }
-    setIsSaving(true);
-    try {
-      let appToSave: any = {
-        title,
-        path,
-        image: image || undefined,
-        type, // 'game', 'media' or 'web'
-        platform: type === 'game' ? platform : undefined,
-      };
-
-      if (!appToSave.image && type === 'game') {
-        try {
-          const res = (window as any).electronAPI?.fetchSteamGridData
-            ? await (window as any).electronAPI.fetchSteamGridData(title)
-            : await fetchSteamGridData(title);
-          if (res.success && res.data) {
-            if (res.data.grid) appToSave.image = res.data.grid;
-            if (res.data.hero) appToSave.backgroundImage = res.data.hero;
-            if (res.data.logo) appToSave.logo = res.data.logo;
-          }
-        } catch (error) {
-          console.error('Error fetching SteamGrid data:', error);
-        }
-      }
-
-      if ((window as any).electronAPI?.saveApp) {
-        appToSave = await enrichAppWithSteamInfo(appToSave, activeUser?.settings?.syncPreferences, language);
-        await (window as any).electronAPI.saveApp(appToSave);
-      }
-
-      // Reset form
-      setTitle('');
-      setPath('');
-      setImage('');
-      setPlatform('PC');
-      setType('game');
-
-      // Close expanded card
-      if (onCloseExpanded) {
-        onCloseExpanded();
-      }
-
-      // Reload applications list
-      if (onRefreshApps) {
-        onRefreshApps();
-      }
-    } catch (e) {
-      console.error('Error saving app:', e);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   useEffect(() => {
     if (card.type === 'capture' && Platform.OS === 'web') {
       const fetchCapture = async () => {
@@ -350,7 +259,7 @@ function AnimatedCard({
   }, [isExpanded, card.type]);
 
   useEffect(() => {
-    if (!isExpanded || Platform.OS !== 'web') return;
+    if (!isExpanded || card.type === 'addGame' || Platform.OS !== 'web') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (card.type === 'discover') {
         if (isDiscoverLightboxOpen) {
@@ -527,261 +436,7 @@ function AnimatedCard({
                 />
               )}
               {isExpanded ? (
-                <View style={[StyleSheet.absoluteFill, { zIndex: 2 }]}>
-                  <View style={styles.expandedHeader}>
-                    <View style={styles.iconCircle}>
-                      <Ionicons name="game-controller" size={20} color="#fff" />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.expandedTitle}>{t('cc.addGameFormTitle')}</Text>
-                      <Text style={styles.expandedSubtitle}>{t('cc.addGameFormSubtitle')}</Text>
-                    </View>
-                    <TouchableOpacity style={styles.closeBtn} onPress={onCloseExpanded}>
-                      <Ionicons name="close" size={20} color="#fff" />
-                    </TouchableOpacity>
-                  </View>
-                  <ScrollView style={{ paddingHorizontal: 24, paddingVertical: 20, flex: 1 }} showsVerticalScrollIndicator={false}>
-                    {/* TIPO DE APLICACIÓN */}
-                    <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13, marginBottom: 8, fontWeight: '600', letterSpacing: 0.5 }}>
-                      {t('cc.appType')}
-                    </Text>
-                    <View style={{ flexDirection: 'row', gap: 10, marginBottom: 20 }}>
-                      {[
-                        { id: 'game', label: t('cc.typeGames'), icon: 'game-controller' },
-                        { id: 'media', label: t('cc.typeMedia'), icon: 'musical-notes' },
-                        { id: 'web', label: t('cc.typeWeb'), icon: 'globe' }
-                      ].map((tItem) => {
-                        const isSelected = type === tItem.id;
-                        return (
-                          <TouchableOpacity
-                            key={tItem.id}
-                            activeOpacity={0.8}
-                            onPress={() => setType(tItem.id as any)}
-                            style={{
-                              flex: 1,
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              backgroundColor: isSelected ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.03)',
-                              borderColor: isSelected ? 'rgba(255, 255, 255, 0.5)' : 'rgba(255, 255, 255, 0.08)',
-                              borderWidth: 1,
-                              borderRadius: 8,
-                              paddingVertical: 12,
-                              gap: 6,
-                              // @ts-ignore
-                              boxShadow: isSelected ? '0 0 10px rgba(255, 255, 255, 0.2)' : 'none',
-                            }}
-                          >
-                            <Ionicons name={tItem.icon as any} size={16} color={isSelected ? '#ffffffff' : 'rgba(255, 255, 255, 0.5)'} />
-                            <Text style={{ color: isSelected ? '#fff' : 'rgba(255, 255, 255, 0.6)', fontWeight: isSelected ? '700' : '400', fontSize: 14 }}>
-                              {tItem.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-
-                    {/* NOMBRE */}
-                    <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13, marginBottom: 8, fontWeight: '600', letterSpacing: 0.5 }}>
-                      {type === 'game' ? t('cc.gameName') : t('cc.appName')}
-                    </Text>
-                    <TextInput
-                      style={{
-                        backgroundColor: 'rgba(255,255,255,0.05)',
-                        borderRadius: 8,
-                        color: '#FFF',
-                        padding: 14,
-                        fontSize: 16,
-                        marginBottom: 20,
-                        borderWidth: 1,
-                        borderColor: focusedField === 'title' ? 'rgba(255, 255, 255, 0.4)' : 'rgba(255,255,255,0.1)',
-                      }}
-                      placeholder={type === 'game' ? "Ej: Cyberpunk 2077" : type === 'media' ? "Ej: Spotify" : "Ej: Google"}
-                      placeholderTextColor="rgba(255,255,255,0.3)"
-                      value={title}
-                      onChangeText={setTitle}
-                      onFocus={() => setFocusedField('title')}
-                      onBlur={() => setFocusedField(null)}
-                    />
-
-                    {/* PLATAFORMA (Solo para Juegos) */}
-                    {type === 'game' && (
-                      <View style={{ marginBottom: 20 }}>
-                        <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13, marginBottom: 8, fontWeight: '600', letterSpacing: 0.5 }}>
-                          {t('cc.platform')}
-                        </Text>
-                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                          {PLATFORMS.map((plat) => {
-                            const isSelected = platform === plat.id;
-                            return (
-                              <TouchableOpacity
-                                key={plat.id}
-                                activeOpacity={0.8}
-                                onPress={() => setPlatform(plat.id)}
-                                style={{
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  backgroundColor: isSelected ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.03)',
-                                  borderColor: isSelected ? 'rgba(255, 255, 255, 0.5)' : 'rgba(255, 255, 255, 0.08)',
-                                  borderWidth: 1,
-                                  borderRadius: 8,
-                                  paddingHorizontal: 12,
-                                  paddingVertical: 8,
-                                  gap: 6,
-                                  // @ts-ignore
-                                  boxShadow: isSelected ? '0 0 10px rgba(255, 255, 255, 0.15)' : 'none',
-                                }}
-                              >
-                                <MaterialCommunityIcons
-                                  name={plat.icon as any}
-                                  size={16}
-                                  color={isSelected ? '#fff' : 'rgba(255, 255, 255, 0.5)'}
-                                />
-                                <Text style={{ color: isSelected ? '#fff' : 'rgba(255, 255, 255, 0.6)', fontWeight: isSelected ? '600' : '400', fontSize: 13 }}>
-                                  {plat.id}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    )}
-
-                    {/* RUTA / URL */}
-                    <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13, marginBottom: 8, fontWeight: '600', letterSpacing: 0.5 }}>
-                      {type === 'web' ? t('cc.webUrl') : t('cc.exePath')}
-                    </Text>
-                    {type === 'web' ? (
-                      <TextInput
-                        style={{
-                          backgroundColor: 'rgba(255,255,255,0.05)',
-                          borderRadius: 8,
-                          color: '#FFF',
-                          padding: 14,
-                          fontSize: 16,
-                          marginBottom: 20,
-                          borderWidth: 1,
-                          borderColor: focusedField === 'path' ? 'rgba(120, 255, 255, 0.4)' : 'rgba(255,255,255,0.1)',
-                        }}
-                        placeholder="https://ejemplo.com"
-                        placeholderTextColor="rgba(255,255,255,0.3)"
-                        value={path}
-                        onChangeText={setPath}
-                        onFocus={() => setFocusedField('path')}
-                        onBlur={() => setFocusedField(null)}
-                      />
-                    ) : (
-                      <View style={{ flexDirection: 'row', marginBottom: 20 }}>
-                        <TextInput
-                          style={{
-                            flex: 1,
-                            backgroundColor: 'rgba(255,255,255,0.05)',
-                            borderTopLeftRadius: 8,
-                            borderBottomLeftRadius: 8,
-                            color: '#FFF',
-                            padding: 14,
-                            fontSize: 16,
-                            borderWidth: 1,
-                            borderColor: focusedField === 'path' ? 'rgba(120, 255, 255, 0.4)' : 'rgba(255,255,255,0.1)',
-                            borderRightWidth: 0,
-                          }}
-                          placeholder={type === 'media' ? t('cc.phMediaUrl') : t('cc.phGameUrl')}
-                          placeholderTextColor="rgba(255,255,255,0.3)"
-                          value={path}
-                          onChangeText={setPath}
-                          onFocus={() => setFocusedField('path')}
-                          onBlur={() => setFocusedField(null)}
-                        />
-                        <TouchableOpacity
-                          activeOpacity={0.8}
-                          onPress={handleSelectFile}
-                          style={{
-                            backgroundColor: 'rgba(255,255,255,0.1)',
-                            paddingHorizontal: 20,
-                            justifyContent: 'center',
-                            borderTopRightRadius: 8,
-                            borderBottomRightRadius: 8,
-                            borderWidth: 1,
-                            borderColor: focusedField === 'path' ? 'rgba(120, 255, 255, 0.4)' : 'rgba(255,255,255,0.1)',
-                          }}
-                        >
-                          <Ionicons name="folder-open" size={20} color="#FFF" />
-                        </TouchableOpacity>
-                      </View>
-                    )}
-
-                    {/* PORTADA (OPCIONAL) */}
-                    <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13, marginBottom: 8, fontWeight: '600', letterSpacing: 0.5 }}>
-                      {t('cc.coverOptional')}
-                    </Text>
-                    <View style={{ flexDirection: 'row', marginBottom: 30 }}>
-                      <TextInput
-                        style={{
-                          flex: 1,
-                          backgroundColor: 'rgba(255,255,255,0.05)',
-                          borderTopLeftRadius: 8,
-                          borderBottomLeftRadius: 8,
-                          color: '#FFF',
-                          padding: 14,
-                          fontSize: 16,
-                          borderWidth: 1,
-                          borderColor: focusedField === 'image' ? 'rgba(120, 255, 255, 0.4)' : 'rgba(255,255,255,0.1)',
-                          borderRightWidth: 0,
-                        }}
-                        placeholder={t('cc.phCover')}
-                        placeholderTextColor="rgba(255,255,255,0.3)"
-                        value={image}
-                        onChangeText={setImage}
-                        onFocus={() => setFocusedField('image')}
-                        onBlur={() => setFocusedField(null)}
-                      />
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={handleSelectLocalImage}
-                        style={{
-                          backgroundColor: 'rgba(255,255,255,0.1)',
-                          paddingHorizontal: 20,
-                          justifyContent: 'center',
-                          borderTopRightRadius: 8,
-                          borderBottomRightRadius: 8,
-                          borderWidth: 1,
-                          borderColor: focusedField === 'image' ? 'rgba(120, 255, 255, 0.4)' : 'rgba(255,255,255,0.1)',
-                        }}
-                      >
-                        <Ionicons name="image" size={20} color="#FFF" />
-                      </TouchableOpacity>
-                    </View>
-                  </ScrollView>
-
-                  {/* STICKY BOTTOM BUTTON */}
-                  <View style={{
-                    paddingHorizontal: 24,
-                    paddingBottom: 24,
-                    paddingTop: 16,
-                    borderTopWidth: 1,
-                    borderTopColor: 'rgba(255,255,255,0.08)',
-                    backgroundColor: 'rgba(23, 23, 30, 0.96)',
-                  }}>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={handleSaveApp}
-                      disabled={isSaving}
-                      style={{
-                        backgroundColor: '#fff',
-                        borderRadius: 10,
-                        padding: 16,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        // @ts-ignore
-                        boxShadow: '0 4px 15px rgba(255,255,255,0.2)',
-                      }}
-                    >
-                      <Text style={{ color: '#000', fontSize: 16, fontWeight: '700', letterSpacing: 0.5 }}>
-                        {isSaving ? t('cc.savingApp') : (type === 'game' ? t('cc.saveGame') : t('cc.saveApp'))}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                <AddAppModal visible onClose={() => onCloseExpanded?.()} onAppsAdded={() => onRefreshApps?.()} />
               ) : (
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(38, 41, 48, 0.95)', borderRadius: 16, overflow: 'hidden' }]}>
                   <Image source={require('../assets/images/gamesGrid.png')} style={[StyleSheet.absoluteFill, { opacity: 0.8 }]} contentFit="cover" />

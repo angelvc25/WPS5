@@ -6,7 +6,7 @@ import { Image } from 'expo-image';
 import React, { useEffect, useRef, useState } from 'react';
 import {
     Animated,
-    useWindowDimensions, TextInput,
+    TextInput,
     Easing,
     Platform,
     StyleSheet,
@@ -148,7 +148,9 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
   const [challenge, setChallenge] = useState<{ user: UserProfile; action: 'unlock' | 'delete' | 'rename' } | null>(null);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const { width, height } = useWindowDimensions();
+  // Expo genera el HTML sin ventana. Usar la misma escala inicial al hidratar
+  // y medir el contenedor al montar evita dejar un scale(0) hasta el primer resize.
+  const [{ width, height }, setBounds] = useState({ width: 1920, height: 1080 });
   const scale = Math.min(width / 1920, height / 1080);
   const [renaming, setRenaming] = useState<UserProfile | null>(null);
   const [draft, setDraft] = useState('');
@@ -601,7 +603,12 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
   }
 
   return (
-    <View style={styles.container} pointerEvents={inputEnabled ? 'auto' : 'none'}>
+    <View style={styles.container} pointerEvents={inputEnabled ? 'auto' : 'none'}
+      onLayout={({ nativeEvent: { layout } }) => {
+        if (layout.width > 0 && layout.height > 0) {
+          setBounds({ width: layout.width, height: layout.height });
+        }
+      }}>
       {/* BACKGROUND — COVER en vez de STRETCH: STRETCH deforma la imagen al
           rellenar un contenedor 21:9/32:9 que no comparte el aspect ratio
           original del video; COVER recorta manteniendo proporciones, igual
@@ -616,7 +623,8 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
       />
       <View style={styles.overlay} />
 
-      <View style={{ position: 'absolute', width: 1920, height: 1080, alignItems: 'center',
+      <View style={{ position: 'absolute', width: 1920, height: 1080, alignItems: 'center', zIndex: 1,
+        ...(Platform.OS === 'web' && inputEnabled ? { willChange: 'transform' } : {}),
         transform: [{ scale }], justifyContent: 'center' }}>
         <Animated.View style={{ position: 'absolute', top: 49, right: 80, opacity: othersOpacity }}>
           <Text style={{ fontFamily: 'SSTLight', fontSize: 32, color: '#fff' }}>{time}</Text>

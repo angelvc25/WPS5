@@ -2,6 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { browsePlayStation, getDeals } from '../src/services/playstationService.js';
 
+test('PlayStation separa ofertas y enlaces por idioma sin mezclar la caché', async (t) => {
+  const locales = [];
+  t.mock.method(global, 'fetch', async (_, { headers }) => {
+    const locale = headers['x-psn-store-locale-override'];
+    locales.push(locale);
+    const product = { id: 'demo', name: locale, price: { isFree: true } };
+    return Response.json({ data: { categoryGridRetrieve: { products: [product] } } });
+  });
+  for (const [language, locale, price] of [['en', 'en-US', 'Free'], ['pt', 'pt-BR', 'Grátis'], ['en', 'en-US', 'Free']]) {
+    const [offer] = await getDeals({ language });
+    assert.equal(offer.title, locale);
+    assert.equal(offer.price, price);
+    assert.equal(new URL(offer.url).pathname, '/' + locale.toLowerCase() + '/product/demo');
+  }
+  assert.deepEqual(locales, ['en-US', 'en-US', 'en-US', 'pt-BR', 'pt-BR', 'pt-BR']);
+});
+
 test('El catálogo PS5 conserva las otras secciones y recupera una fila si falla su actualización', async (t) => {
   let failRecent = true;
   let request;

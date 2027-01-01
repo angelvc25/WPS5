@@ -10,10 +10,17 @@ function load(file, deps) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
   const exports = {};
-  new Function('exports', 'require', outputText)(exports, (key) => deps[key] ?? require(key));
+  new Function('exports', 'require', outputText)(
+    exports,
+    (key) =>
+      deps[key] ??
+      (key === '../i18n/translations' ? i18n : key === './steamLanguage' ? steamLanguage : require(key)),
+  );
   return exports;
 }
 
+const i18n = load('../i18n/translations.ts', {});
+const steamLanguage = load('../services/steamLanguage.ts', {});
 const service = load('../services/steamSpecialsService.ts', { 'react-native': { Platform: { OS: 'web' } } });
 const deal = { id: 10, name: 'Oferta', type: 0, final_price: 199, original_price: 999, discount_percent: 80 };
 const feed = {
@@ -22,6 +29,35 @@ const feed = {
   new_releases: { items: [{ id: 20, name: 'Estreno', type: 0, final_price: 0 }] },
   coming_soon: { items: [{ id: 30, name: 'Futuro', type: 0, final_price: 0 }] },
 };
+
+test('Electron usa el idioma del launcher en ofertas, búsqueda, catálogo, fichas e imágenes', async (t) => {
+  const handlers = {};
+  require('../electron/ipc/metadata').registerMetadataIpc({
+    ipcMain: {
+      handle: (key, fn) => {
+        handlers[key] = fn;
+      },
+    },
+  });
+  const languages = [];
+  t.mock.method(global, 'fetch', async (url) => {
+    const params = new URL(url).searchParams;
+    languages.push(params.get('l') || JSON.parse(params.get('input_json')).context.language);
+    return Response.json({});
+  });
+  for (const [language, expected] of [
+    ['en', 'english'],
+    ['pt', 'brazilian'],
+    ['es', 'spanish'],
+  ]) {
+    await handlers['fetch-steam-specials'](null, '', language);
+    await handlers['fetch-steam-specials'](null, 'demo', language);
+    for (const params of [{ start: '0' }, { appid: '10' }, { assets: '10' }]) {
+      await handlers['fetch-steam-page'](null, { ...params, language });
+    }
+    assert.deepEqual(languages.splice(0), Array(5).fill(expected));
+  }
+});
 
 test('Steam distingue descuentos, gratuitos y reservas sin duplicar aplicaciones ni enlazar paquetes', () => {
   const offers = service.mapSteamFeed(feed);
@@ -71,17 +107,33 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
   };
   let keyboard;
   const opened = [];
+  let coverRenders = 0;
+  let tileRenders = 0;
   const Stub = ({ children }) => React.createElement('div', null, children);
+  const scrolls = [];
   const ScrollView = ({ children, ref }) => {
-    React.useImperativeHandle(ref, () => ({ scrollTo() {} }));
+    React.useImperativeHandle(ref, () => ({
+      scrollTo(options) {
+        scrolls.push(options);
+      },
+    }));
     return React.createElement(Stub, null, children);
   };
+  let language = 'es';
+  const tStore = (key, vars) => i18n.translations[language][key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
   const deps = {
+    '@/services/storeService': load('../services/storeService.ts', {
+      './psnMetadataService': load('../services/psnMetadataService.ts', {}),
+    }),
+    '@/contexts/LanguageContext': { useTranslation: () => ({ language, t: tStore }) },
     react: { ...React, default: React },
     'react-native': {
       View: ({ children, ref }) => React.createElement('div', { ref }, children),
       Modal: Stub,
-      Pressable: Stub,
+      Pressable: (props) => {
+        if (props.accessibilityState) tileRenders++;
+        return Stub(props);
+      },
       Text: Stub,
       ScrollView,
       Platform: { OS: 'web' },
@@ -89,7 +141,12 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
       StyleSheet: { absoluteFillObject: {} },
       useWindowDimensions: () => ({ width: 1920, height: 1080 }),
     },
-    'expo-image': { Image: Stub },
+    'expo-image': {
+      Image: (props) => {
+        if (props.source?.uri === 'test-cover') coverRenders++;
+        return Stub(props);
+      },
+    },
     'expo-linear-gradient': { LinearGradient: Stub },
     '@expo/vector-icons': { Ionicons: Stub },
     './VirtualKeyboard': {
@@ -145,6 +202,41 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
     window.close();
     for (const prop of ['window', 'document', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT']) delete global[prop];
   });
+  // A full PS5-sized catalog must cost only the visible rows and their buffer.
+  const largeCatalog = Array.from({ length: 10000 }, (_, i) => ({
+    id: String(i),
+    image: 'test-cover',
+    title: 'Test ' + i,
+    price: '$1',
+  }));
+  const renderGrid = (index, scroll) =>
+    act(async () =>
+      root.render(
+        React.createElement(deps['./SteamStorePages'].StoreGrid, {
+          games: largeCatalog,
+          saved: [],
+          ps: true,
+          index,
+          scroll,
+          open() {},
+        }),
+      ),
+    );
+  await renderGrid(0, -562);
+  assert.equal(coverRenders, 15);
+  tileRenders = 0;
+  await renderGrid(1, -562);
+  assert.equal(tileRenders, 2);
+  assert.equal(coverRenders, 15);
+  tileRenders = 0;
+  await renderGrid(1, -552);
+  assert.equal(tileRenders, 0);
+  await renderGrid(5000, 320000 - 58);
+  assert.match(document.body.textContent, /Test 5000/);
+  assert.ok(coverRenders <= 45);
+  coverRenders = 0;
+  await renderGrid(5005, 320320 - 58);
+  assert.equal(coverRenders, 5);
   let closed = false;
   await act(async () =>
     root.render(
@@ -218,7 +310,7 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
   assert.deepEqual(opened, []);
   assert.match(document.body.textContent, /Estudio 20/);
   await press('Enter');
-  assert.deepEqual(opened, ['https://store.steampowered.com/app/20/']);
+  assert.deepEqual(opened, ['https://store.steampowered.com/app/20/?l=spanish']);
   await press('Escape');
   await press('q');
   assert.match(document.body.textContent, /Guardados en este perfil/);
@@ -317,6 +409,10 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
   assert.match(document.body.textContent, /Lanzamiento destacado/);
   await press('e');
   assert.match(document.body.textContent, /Todos los juegos de PS5/);
+  await press('ArrowDown');
+  await press('ArrowDown');
+  assert.equal(scrolls.at(-1).animated, false);
+  assert.match(document.body.textContent, /Juego PS 10/);
   await press('f');
   await press('ArrowDown');
   await press('ArrowRight');
@@ -343,6 +439,36 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
   checkGrid();
   assert.match(document.body.textContent, /Juego PS 5/);
   assert.doesNotMatch(document.body.textContent, /steam/i);
+
+  for (const [lang, discover, browse, free] of [
+    ['en', 'Discover', 'Browse', 'Free'],
+    ['pt', 'Descobrir', 'Explorar', 'Grátis'],
+  ]) {
+    language = lang;
+    const offers = service.mapSteamFeed(feed, false, language);
+    assert.equal(offers[1].price, free);
+    for (const ps of [false, true]) {
+      await act(async () =>
+        root.render(
+          React.createElement(Store, {
+            key: lang + ps,
+            ps,
+            userId: 'test',
+            open: true,
+            offers: ps ? psGames : offers,
+          }),
+        ),
+      );
+      assert.ok(document.body.textContent.includes(discover));
+      assert.ok(document.body.textContent.includes(browse));
+      assert.doesNotMatch(document.body.textContent, /Descubrir|Ofertas destacadas|Ver detalles/);
+      await press('q');
+      await press('q');
+      assert.equal(ps ? psRequests.at(-1).searchParams.get('language') : requests.at(-1).language, lang);
+      await press('f');
+      assert.ok(document.body.textContent.includes(lang === 'en' ? 'Sort and filter' : 'Ordenar e filtrar'));
+    }
+  }
 
   // Comprueba el listener global incluso si recibe el evento sin que el modal lo intercepte.
   const { useFocusNavigation } = load('../hooks/useFocusNavigation.ts', {
