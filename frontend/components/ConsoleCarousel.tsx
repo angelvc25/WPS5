@@ -10,10 +10,10 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
-import { animateCarousel } from '../services/carouselMotion';
+import { carouselOffset } from '../services/carouselMotion';
 import AnimatedCardWrapper from './AnimatedCardWrapper';
 import SpinningBorder, { SpinningBorderStyles } from './SpinningBorderConic';
 
@@ -26,14 +26,11 @@ interface ConsoleCarouselProps {
   focusArea: string;
   isContextMenuOpen: boolean;
   activeCardRef: React.RefObject<View | null>;
-  scrollRef: React.RefObject<ScrollView | null>;
   handleAppPress: (index: number, item: ConsoleItem) => void;
   openContextMenu: () => void;
   setIsContextMenuOpen: (open: boolean) => void;
   CARD_SIZE: number;
-  ITEM_WIDTH: number;
   LEFT_PADDING: number;
-  RIGHT_PADDING: number;
   media: ConsoleItem[];
   games: ConsoleItem[];
   collapsed: boolean;
@@ -497,14 +494,11 @@ const ConsoleCarouselComponent = ({
   focusArea,
   isContextMenuOpen,
   activeCardRef,
-  scrollRef,
   handleAppPress,
   openContextMenu,
   setIsContextMenuOpen,
   CARD_SIZE,
-  ITEM_WIDTH,
   LEFT_PADDING,
-  RIGHT_PADDING,
   media,
   games,
   collapsed,
@@ -513,13 +507,31 @@ const ConsoleCarouselComponent = ({
 }: ConsoleCarouselProps) => {
   const { t } = useTranslation();
 
-  const position = React.useRef(activeIndex);
-  React.useLayoutEffect(() => {
-    const scroll = scrollRef.current;
-    if (!scroll) return;
-    const node = scroll.getScrollableNode() as HTMLElement;
-    return animateCarousel(node, position, activeIndex, ITEM_WIDTH);
-  }, [activeIndex, ITEM_WIDTH, scrollRef]);
+  const lastWheel = React.useRef(-Infinity);
+  const touchStart = React.useRef<{ x: number; y: number } | null>(null);
+  const suppressClick = React.useRef(false);
+  const moveBy = (delta: number) => {
+    const next = activeIndex + Math.sign(delta);
+    if (delta && currentData[next]) handleAppPress(next, currentData[next]);
+  };
+  const onWheel = (event: React.WheelEvent) => {
+    const dx = event.deltaX || (event.shiftKey ? event.deltaY : 0);
+    if (Math.abs(dx) < 3 || (!event.shiftKey && Math.abs(dx) < Math.abs(event.deltaY))) return;
+    if (event.timeStamp - lastWheel.current < 130) return;
+    lastWheel.current = event.timeStamp;
+    moveBy(dx);
+  };
+  const onTouchEnd = (event: React.TouchEvent) => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start) return;
+    const end = event.changedTouches[0];
+    const dx = start.x - end.clientX;
+    if (Math.abs(dx) < Math.max(30, Math.abs(start.y - end.clientY))) return;
+    // El clic sintetizado tras deslizar no debe lanzar el juego recién enfocado.
+    suppressClick.current = true;
+    moveBy(dx);
+  };
 
   const favoriteMedia = React.useMemo(() => media.filter(m => m.isFavorite), [media]);
   const favoriteGames = React.useMemo(() => games.filter(g => g.isFavorite), [games]);
@@ -589,20 +601,22 @@ const ConsoleCarouselComponent = ({
   return (
     <>
       <SpinningBorderStyles />
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ '--cover-sweep': travel === 'left' ? 'reverse' : 'normal', paddingLeft: LEFT_PADDING, paddingRight: RIGHT_PADDING, marginTop: CARD_SIZE * 20 / 106 } as any}
-        snapToInterval={ITEM_WIDTH}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        scrollEventThrottle={16}
-        onLayout={() => {
-          if (scrollRef.current) {
-            scrollRef.current.scrollTo({ x: position.current * ITEM_WIDTH, animated: false });
-          }
+      <div
+        onWheel={onWheel}
+        onPointerDownCapture={() => { suppressClick.current = false; }}
+        onTouchStart={event => {
+          const touch = event.touches[0];
+          touchStart.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
         }}
+        onTouchEnd={onTouchEnd}
+        onClickCapture={event => {
+          if (suppressClick.current && event.detail) event.stopPropagation();
+          suppressClick.current = false;
+        }}
+        style={{
+          '--cover-sweep': travel === 'left' ? 'reverse' : 'normal',
+          position: 'relative', height: '100%', overflow: 'clip', touchAction: 'pan-y',
+        } as React.CSSProperties}
       >
         {currentData.map((item, index) => {
           const isActive = index === activeIndex;
@@ -613,32 +627,40 @@ const ConsoleCarouselComponent = ({
               : item.title;
 
           return (
-            <CarouselCardItem
+            <div
               key={item.id}
-              item={item}
-              index={index}
-              isActive={isActive}
-              carouselKey={carouselKey}
-              CARD_SIZE={CARD_SIZE}
-              focusArea={focusArea}
-              isContextMenuOpen={isContextMenuOpen}
-              setIsContextMenuOpen={setIsContextMenuOpen}
-              openContextMenu={openContextMenu}
-              handleAppPress={handleAppPress}
-              activeCardRef={activeCardRef}
-              lastPlayedGame={lastPlayedGame}
-              downloadsByAppId={downloadsByAppId}
-              favoriteMedia={favoriteMedia}
-              favoriteGames={favoriteGames}
-              spinningBorderContainerStyle={spinningBorderContainerStyle}
-              spinningBorderStyle={spinningBorderStyle}
-              activeImageStyle={activeImageStyle}
-              inactiveImageStyle={inactiveImageStyle}
-              titleText={titleText}
-            />
+              style={{
+                '--wps5-card-x': `${carouselOffset(index - activeIndex, CARD_SIZE)}px`,
+                position: 'absolute', left: LEFT_PADDING, top: CARD_SIZE * 20 / 106,
+                width: CARD_SIZE * 180 / 106, pointerEvents: 'none', zIndex: isActive ? 10 : 1,
+              } as React.CSSProperties}
+            >
+              <CarouselCardItem
+                item={item}
+                index={index}
+                isActive={isActive}
+                carouselKey={carouselKey}
+                CARD_SIZE={CARD_SIZE}
+                focusArea={focusArea}
+                isContextMenuOpen={isContextMenuOpen}
+                setIsContextMenuOpen={setIsContextMenuOpen}
+                openContextMenu={openContextMenu}
+                handleAppPress={handleAppPress}
+                activeCardRef={activeCardRef}
+                lastPlayedGame={lastPlayedGame}
+                downloadsByAppId={downloadsByAppId}
+                favoriteMedia={favoriteMedia}
+                favoriteGames={favoriteGames}
+                spinningBorderContainerStyle={spinningBorderContainerStyle}
+                spinningBorderStyle={spinningBorderStyle}
+                activeImageStyle={activeImageStyle}
+                inactiveImageStyle={inactiveImageStyle}
+                titleText={titleText}
+              />
+            </div>
           );
         })}
-      </ScrollView>
+      </div>
     </>
   );
 };

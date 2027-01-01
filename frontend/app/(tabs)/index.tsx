@@ -295,7 +295,6 @@ export default function ConsoleHome() {
   const selectedLightboxMedia = selectedMediaIndex !== null ? steamMedia[selectedMediaIndex] ?? null : null;
 
 
-  const scrollRef = useRef<ScrollView>(null);
   const mainScrollRef = useRef<any>(null);
   const newsScrollRef = useRef<ScrollView>(null);
   const mediaScrollRef = useRef<ScrollView>(null);
@@ -315,9 +314,7 @@ export default function ConsoleHome() {
   // PS5-style card sizing: responsive based on window dimensions
   const homeScale = Math.min(windowWidth / 1920, windowHeight / 1080);
   const CARD_SIZE = Math.round(106 * homeScale);
-  const ITEM_WIDTH = CARD_SIZE * 114 / 106;
   const LEFT_PADDING = Math.round(windowWidth * (172 / 1920) - 6 * CARD_SIZE / 106);
-  const RIGHT_PADDING = Math.max(windowWidth - ITEM_WIDTH - LEFT_PADDING, 60);
 
   // States for dynamic data
   const [gamepadInfo, setGamepadInfo] = useState({ connected: false, name: '', battery: 0 });
@@ -2776,14 +2773,11 @@ export default function ConsoleHome() {
               focusArea={focusArea}
               isContextMenuOpen={isContextMenuOpen}
               activeCardRef={activeCardRef}
-              scrollRef={scrollRef}
               handleAppPress={handleAppPress}
               openContextMenu={openContextMenu}
               setIsContextMenuOpen={setIsContextMenuOpen}
               CARD_SIZE={CARD_SIZE}
-              ITEM_WIDTH={ITEM_WIDTH}
               LEFT_PADDING={LEFT_PADDING}
-              RIGHT_PADDING={RIGHT_PADDING}
               media={media}
               games={games}
               collapsed={collapsed}

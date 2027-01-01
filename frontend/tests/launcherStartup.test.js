@@ -23,37 +23,35 @@ function load(file, mocks = {}, globals = {}) {
   return exports;
 }
 
-test('El carrusel conserva la posición al repetir e invertir la dirección', () => {
-  let now = 0, frame, reduced = false;
-  const { animateCarousel } = load('../services/carouselMotion.ts', {}, {
-    performance: { now: () => now },
-    window: { matchMedia: () => ({ matches: reduced }) },
-    requestAnimationFrame: callback => { frame = callback; return 1; },
-    cancelAnimationFrame: () => { frame = undefined; },
-  });
-  const { JSDOM } = require('jsdom');
-  const node = new JSDOM('').window.document.createElement('div');
-  const position = { current: 1 };
-  const move = target => animateCarousel(node, position, target, 114);
-  let stop = move(2);
-  for (const [target, next] of [[2, 3], [3, 4], [4, 3]]) {
-    frame(now += 130);
-    const x = node.scrollLeft;
-    assert.ok(x > (target - 1) * 114 && x < target * 114);
-    assert.equal(Number(node.style.getPropertyValue('--carousel-position')) * 114, x);
-    stop();
-    assert.equal(frame, undefined);
-    stop = move(next);
-    assert.equal(node.scrollLeft, x);
+test('El carrusel mantiene el centro y la separación al cambiar de dirección', () => {
+  const { carouselOffset } = load('../services/carouselMotion.ts');
+  for (const size of [71, 106, 212]) {
+    const x = distance => carouselOffset(distance, size) * 106 / size;
+    assert.equal(x(0), 0);
+    for (const direction of [-1, 1]) {
+      assert.ok(Math.abs(x(direction) - direction * 147) < 0.001);
+      assert.ok(Math.abs(x(2 * direction) - x(direction) - direction * 114) < 0.001);
+    }
   }
-  frame(now += 200);
-  assert.equal(node.scrollLeft, 342);
-  assert.equal(node.dataset.wpsMoving, undefined);
-  stop();
-  reduced = true;
-  move(1);
-  assert.equal(node.scrollLeft, 114);
-  assert.equal(frame, undefined);
+});
+
+test('El carrusel interpola posición y escala juntas con márgenes fijos', () => {
+  const { JSDOM } = require('jsdom');
+  const { document } = new JSDOM('').window;
+  const { AnimatedCardWrapper } = load('../components/AnimatedCardWrapper.tsx', {
+    '@/hooks/useLauncherSettled': { useIntroReady: () => true, useSplashDone: () => true },
+  }, { document });
+  for (const isActive of [false, true]) {
+    document.body.innerHTML = renderToStaticMarkup(React.createElement(AnimatedCardWrapper, { isActive }));
+    const style = document.querySelector('.wps5-card-focus').style;
+    assert.equal(style.marginInline, '37px');
+    assert.equal(style.transform, 'translate3d(var(--wps5-card-x, 0px), 0, 0) scale(' + (isActive ? 1.585 : 1) + ')');
+  }
+  const css = document.head.textContent;
+  assert.match(css, /prefers-reduced-motion: no-preference/);
+  assert.match(css, /transition-property: transform;/);
+  assert.match(css, /transition-duration: 420ms/);
+  document.defaultView.close();
 });
 
 test('Los paneles animan la primera apertura y cancelan la salida al reabrir', async t => {
