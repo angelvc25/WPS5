@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch src/app.js",
     "start": "node src/app.js",
-    "build": "esbuild src/app.js --bundle --platform=node --format=esm --outfile=dist/app.js --external:electron && node -e \"const fs=require('fs');if(fs.existsSync('.env'))fs.copyFileSync('.env','dist/.env');\""
+    "build": "esbuild src/app.js --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/app.js --external:electron && node -e \"const fs=require('fs');fs.writeFileSync('dist/package.json',JSON.stringify({type:'module'}));if(fs.existsSync('.env'))fs.copyFileSync('.env','dist/.env');\""
   },
   "dependencies": {
     "cors": "^2.8.5",
