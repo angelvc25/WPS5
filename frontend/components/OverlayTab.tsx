@@ -1,8 +1,8 @@
-import React, { useEffect } from 'react';
+import { transition, usePresence } from '@/components/launcherMotion';
+import React from 'react';
 import { View, StyleSheet, TouchableOpacity, Text, Platform, Modal } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { useSharedValue, useAnimatedStyle, withTiming, withDelay } from 'react-native-reanimated';
 
 interface OverlayTabProps {
   isVisible: boolean;
@@ -12,37 +12,21 @@ interface OverlayTabProps {
 }
 
 export default function OverlayTab({ isVisible, onClose, title, children }: OverlayTabProps) {
-  const slideAnim = useSharedValue(500); // starts offscreen to the right
-  const backdropOpacity = useSharedValue(0);
-
-  useEffect(() => {
-    if (isVisible) {
-      backdropOpacity.value = withTiming(1, { duration: 350 });
-      slideAnim.value = withDelay(50, withTiming(0, { duration: 400 }));
-    } else {
-      slideAnim.value = withTiming(500, { duration: 300 });
-      backdropOpacity.value = withDelay(100, withTiming(0, { duration: 300 }));
-    }
-  }, [isVisible]);
-
-  const animatedBackdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
-
-  const animatedPanelStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: slideAnim.value }],
-  }));
-
-  if (!isVisible) return null;
+  const { mounted, shown } = usePresence(isVisible, 400);
+  const animatedBackdropStyle = transition({ opacity: shown ? 1 : 0 }, 'opacity', 350);
+  const animatedPanelStyle = transition({
+    transform: [{ translateX: shown ? 0 : 500 }],
+  }, 'transform', isVisible ? 400 : 300);
+  if (!mounted) return null;
 
   return (
-    <Modal visible={isVisible} transparent animationType="none" onRequestClose={onClose}>
-      <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, animatedBackdropStyle]}>
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
+      <View style={[StyleSheet.absoluteFill, styles.backdrop, animatedBackdropStyle]}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose}>
           <BlurView intensity={45} tint="dark" style={StyleSheet.absoluteFill} />
         </TouchableOpacity>
 
-        <Animated.View style={[styles.panel, animatedPanelStyle]}>
+        <View style={[styles.panel, animatedPanelStyle]}>
           <BlurView intensity={70} tint="dark" style={StyleSheet.absoluteFill} />
 
           <View style={styles.header}>
@@ -57,8 +41,8 @@ export default function OverlayTab({ isVisible, onClose, title, children }: Over
           <View style={styles.content}>
             {children}
           </View>
-        </Animated.View>
-      </Animated.View>
+        </View>
+      </View>
     </Modal>
   );
 }

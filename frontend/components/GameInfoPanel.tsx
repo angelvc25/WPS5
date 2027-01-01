@@ -1,3 +1,4 @@
+import { animation } from '@/components/launcherMotion';
 import { IdleShimmer } from './FocusMotion';
 import { DownloadProgressFill } from './DownloadProgressFill';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -10,7 +11,7 @@ import { Image } from 'expo-image';
 import React from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { sectionStyle } from './home/panelMotion';
-import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
 import { useAchievementWatcher } from '../hooks/useAchievementWatcher';
 import { getRpcs3AppId } from '../services/achievementWatcherService';
@@ -32,25 +33,14 @@ import MusicPlayerCard from './MusicPlayerCard';
 
 // ─── Indeterminate progress bar for Epic installs where size is not yet known ─
 function EpicIndeterminateBar() {
-  const translateX = useSharedValue(-1);
-  React.useEffect(() => {
-    translateX.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
-        withTiming(-1, { duration: 0 })
-      ),
-      -1,
-      false
-    );
-  }, []);
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: `${translateX.value * 100}%` as unknown as number }],
+  const animStyle = {
+    ...animation('wps5Shimmer 1200ms ease-in-out infinite'),
     width: '45%',
     height: '100%',
     backgroundColor: 'rgba(255,255,255,0.9)',
     borderRadius: 2,
-  }));
-  return <Animated.View style={animStyle} />;
+  } as const;
+  return <View style={animStyle} />;
 }
 
 // ─── Shimmer skeleton placeholder (usado mientras cargan capturas/noticias) ──

@@ -1,3 +1,4 @@
+import { animation, transition } from '@/components/launcherMotion';
 import { computeWidgetColumns, placeWidget } from '@/services/widgetLayout';
 import { AnimatedSpinningBorderTabs } from '@/components/AnimatedSpinningBorders';
 import { ResizeMode, Video } from '@/components/AppVideo';
@@ -32,7 +33,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import Animated, { cancelAnimation, Easing, Extrapolation, FadeIn, FadeOut, interpolate, measure, runOnJS, useAnimatedRef, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 // WPS5 UI Expansion Components
 import DeleteConfirmView from '@/components/DeleteConfirmView';
@@ -157,65 +158,28 @@ const HomeLightboxImage = React.memo(({
   uri: string;
   thumbnail?: string;
 }) => {
-  const opacity = useSharedValue(0);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }));
-
-  const animateIn = useCallback(() => {
-    opacity.value = withTiming(1, { duration: 300, easing: Easing.out(Easing.cubic) });
-  }, []);
-
-  useEffect(() => {
-    animateIn();
-  }, [animateIn]);
+  const animatedStyle = animation('wps5Fade 300ms ease-out');
 
   return (
-    <Animated.View style={[{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }, animatedStyle]}>
-      {Platform.OS === 'web' && (
-        <style>
-          {`
-            @keyframes wps5-lightbox-fade {
-              0% { opacity: 0; }
-              100% { opacity: 1; }
-            }
-          `}
-        </style>
-      )}
+    <View style={[{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }, animatedStyle]}>
       <Image
         source={{ uri }}
         placeholder={thumbnail ? { uri: thumbnail } : undefined}
         placeholderContentFit="contain"
-        style={[
-          { width: '100%', height: '100%' },
-          Platform.OS === 'web' && ({
-            animation: 'wps5-lightbox-fade 300ms ease-out both',
-          } as any)
-        ]}
+        style={{ width: '100%', height: '100%' }}
         contentFit="contain"
         cachePolicy="memory-disk"
-        onLoad={animateIn}
-        onError={animateIn}
       />
-    </Animated.View>
+    </View>
   );
 });
 HomeLightboxImage.displayName = 'HomeLightboxImage';
 
 // Animar el panel ya montado conserva el estado y los efectos de sus widgets.
-function WelcomePanel({ layout, children }: React.PropsWithChildren<{ layout: React.ComponentProps<typeof Animated.View>['style'] }>) {
+function WelcomePanel({ layout, children }: React.PropsWithChildren<{ layout: React.ComponentProps<typeof View>['style'] }>) {
   const ready = useAnimClockReady();
-  const progress = useSharedValue(0);
-  useEffect(() => {
-    progress.value = ready ? withDelay(150, withTiming(1, { duration: 500 })) : 0;
-    return () => cancelAnimation(progress);
-  }, [ready, progress]);
-  const entry = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [{ translateY: 25 * (1 - progress.value) }],
-  }));
-  return <Animated.View style={[styles.welcomePanel, layout, entry]}>{children}</Animated.View>;
+  const entry = ready ? animation('wps5Welcome 500ms ease-out 150ms backwards') : { opacity: 0 };
+  return <View style={[styles.welcomePanel, layout, entry]}>{children}</View>;
 }
 
 export default function ConsoleHome() {
@@ -451,7 +415,6 @@ export default function ConsoleHome() {
     presentationEnabled,
     inactivityTime,
     isPresentationMode,
-    presentationAnim,
     slideshowAlbumName,
     setSlideshowAlbumName,
     slideshowDuration,
@@ -490,7 +453,7 @@ export default function ConsoleHome() {
   const [uiReady, setUiReady] = useState(false);
 
   // --- Subtle scale transition between views ------------------
-  const homeTransitionAnim = useSharedValue(1);
+  const [leavingHome, setLeavingHome] = useState(false);
 
   const isAnyFullViewOpen =
     isSettingsVisible ||
@@ -502,36 +465,18 @@ export default function ConsoleHome() {
     isWelcomeSettingsVisible;
 
   useEffect(() => {
-    if (!isAnyFullViewOpen) {
-      homeTransitionAnim.value = withTiming(1, {
-        duration: 560,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
-      });
-    }
+    if (!isAnyFullViewOpen) setLeavingHome(false);
   }, [isAnyFullViewOpen]);
 
-  const homeElementsAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      opacity: homeTransitionAnim.value,
-      transform: [
-        {
-          scale: interpolate(
-            homeTransitionAnim.value,
-            [0, 1],
-            [0.96, 1],
-            Extrapolation.CLAMP
-          ),
-        },
-      ],
-    };
-  });
+  const homeElementsAnimatedStyle = transition({
+    opacity: leavingHome ? 0 : 1,
+    transform: [{ scale: leavingHome ? 0.96 : 1 }],
+  }, 'opacity transform', leavingHome ? 160 : 560,
+  leavingHome ? 'cubic-bezier(.4,0,.2,1)' : 'cubic-bezier(.16,1,.3,1)');
 
   const openSettings = useCallback((initialScreen: SettingsScreenType = 'main') => {
     setSettingsInitialScreen(initialScreen);
-    homeTransitionAnim.value = withTiming(0, {
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
-    });
+    setLeavingHome(true);
     setTimeout(() => {
       setSettingsVisible(true);
     }, 140);
@@ -556,10 +501,7 @@ export default function ConsoleHome() {
   }, [availableRelease, storageInfo.disks, unseenTheme, openSettings, t]);
 
   const openSearch = useCallback(() => {
-    homeTransitionAnim.value = withTiming(0, {
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
-    });
+    setLeavingHome(true);
     setTimeout(() => {
       setSearchVisible(true);
     }, 140);
@@ -570,30 +512,21 @@ export default function ConsoleHome() {
     if (editMode !== undefined) {
       setDetailInitialEditMode(editMode);
     }
-    homeTransitionAnim.value = withTiming(0, {
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
-    });
+    setLeavingHome(true);
     setTimeout(() => {
       setDetailVisible(true);
     }, 140);
   }, []);
 
   const openMediaGallery = useCallback(() => {
-    homeTransitionAnim.value = withTiming(0, {
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
-    });
+    setLeavingHome(true);
     setTimeout(() => {
       setMediaGalleryVisible(true);
     }, 140);
   }, []);
 
   const openFavorites = useCallback(() => {
-    homeTransitionAnim.value = withTiming(0, {
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
-    });
+    setLeavingHome(true);
     setTimeout(() => {
       setFavoritesVisible(true);
     }, 140);
@@ -601,20 +534,14 @@ export default function ConsoleHome() {
 
   const openTrophies = useCallback((item?: ConsoleItem) => {
     if (item) setTrophiesItem(item);
-    homeTransitionAnim.value = withTiming(0, {
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
-    });
+    setLeavingHome(true);
     setTimeout(() => {
       setTrophiesVisible(true);
     }, 140);
   }, []);
 
   const openWelcomeSettings = useCallback(() => {
-    homeTransitionAnim.value = withTiming(0, {
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
-    });
+    setLeavingHome(true);
     setTimeout(() => {
       setWelcomeSettingsVisible(true);
     }, 140);
@@ -738,7 +665,7 @@ export default function ConsoleHome() {
   const [newCollectionName, setNewCollectionName] = useState('');
   const [isCollectionKeyboardVisible, setIsCollectionKeyboardVisible] = useState(false);
   const [contextMenuTargetItem, setContextMenuTargetItem] = useState<ConsoleItem | null>(null);
-  const activeCardRef = useAnimatedRef<View>();
+  const activeCardRef = useRef<View>(null);
   const [contextMenuCoords, setContextMenuCoords] = useState({ top: 250, left: 335 });
   const [isLibraryDetailVisible, setIsLibraryDetailVisible] = useState(false);
 
@@ -933,15 +860,8 @@ export default function ConsoleHome() {
   const editingWidgetId = isWidgetEditOpen ? (PANEL_WIDGETS[widgetEditFocusIndex]?.id ?? null) : null;
 
   const [showTrailer, setShowTrailer] = useState(false);
-  const tabFade = useSharedValue(1);
-  const gamePanelFocusAnim = useSharedValue(0);
-  const welcomeWidgetsFocusAnim = useSharedValue(0);
-  // Overlay negro que cubre la splash de lanzamiento antes de abrir el juego.
-  // 0 = transparente (splash visible), 1 = negro total (juego lanz?ndose).
-  const launchFadeToBlack = useSharedValue(0);
-  const launchFadeToBlackStyle = useAnimatedStyle(() => ({
-    opacity: launchFadeToBlack.value,
-  }));
+  const [blackoutMs, setBlackoutMs] = useState(0);
+  const launchFadeToBlackStyle = transition({ opacity: blackoutMs ? 1 : 0 }, 'opacity', blackoutMs, 'ease-in');
 
 
   useEffect(() => {
@@ -1015,7 +935,7 @@ export default function ConsoleHome() {
         setBackgroundedGame(item);
         setIsLaunching(false);
         setLaunchingItem(null);
-        launchFadeToBlack.value = 0;
+        setBlackoutMs(0);
         setDetailVisible(false);
         libraryGridRef.current?.closeDetail();
         setIsLibraryDetailVisible(false);
@@ -1030,25 +950,15 @@ export default function ConsoleHome() {
     return () => { remove?.(); };
   }, []);
 
-  // Evita que el efecto de cambio de pesta�a corra en el primer render
-  // (desmontaba y volv�a a montar todas las tarjetas del carrusel al arrancar).
-  const firstTabRun = useRef(true);
+  const switchingTabs = activeTab !== currentRenderedTab;
   useEffect(() => {
-    if (firstTabRun.current) { firstTabRun.current = false; return; }
-    // Fade out old content
-    tabFade.value = withTiming(0, { duration: 150, easing: Easing.out(Easing.quad) }, (isFinished) => {
-      if (isFinished) {
-        runOnJS(setCurrentRenderedTab)(activeTab);
-        // Bump carouselKey so cards remount and replay the entrance animation
-        runOnJS(setCarouselKey)((prev: number) => prev + 1);
-      }
-    });
-  }, [activeTab]);
-
-  useEffect(() => {
-    // Fade in new content once swap happens
-    tabFade.value = withTiming(1, { duration: 250, easing: Easing.out(Easing.quad) });
-  }, [currentRenderedTab]);
+    if (!switchingTabs) return;
+    const timer = setTimeout(() => {
+      setCurrentRenderedTab(activeTab);
+      setCarouselKey(prev => prev + 1);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [activeTab, switchingTabs]);
 
   // Fetch PlayStation Storefront offers
   useEffect(() => {
@@ -1087,26 +997,17 @@ export default function ConsoleHome() {
     height: windowHeight, scale: homeScale, cardSize: CARD_SIZE, presentation: isPresentationMode,
   });
 
-  useEffect(() => {
-    gamePanelFocusAnim.value = withTiming(isTopHidden ? 1 : 0, { duration: 300 });
-  }, [isTopHidden]);
+  const widgetsFocused = focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar';
+  const collapsed = isTopHidden || widgetsFocused;
+  const animatedTabContentStyle = transition({
+    opacity: switchingTabs ? 0 : 1,
+    transform: [{ translateY: switchingTabs ? 10 : 0 }],
+  }, 'opacity transform', switchingTabs ? 150 : 250, 'ease-out');
 
-  useEffect(() => {
-    welcomeWidgetsFocusAnim.value = withTiming(
-      (focusArea === 'welcome_widgets' || focusArea === 'welcome_toolbar') ? 1 : 0,
-      { duration: 280, easing: Easing.out(Easing.quad) }
-    );
-  }, [focusArea]);
-
-  const animatedTabContentStyle = useAnimatedStyle(() => ({
-    opacity: tabFade.value,
-    transform: [{ translateY: interpolate(tabFade.value, [0, 1], [10, 0]) }]
-  }));
-
-  const welcomePanelLayout = useAnimatedStyle(() => ({
-    position: 'absolute' as const, left: 0, right: 0,
-    zIndex: 3, bottom: (48 + 128 * welcomeWidgetsFocusAnim.value) * homeScale,
-  }));
+  const welcomePanelLayout = transition({
+    position: 'absolute', left: 0, right: 0, zIndex: 3,
+    bottom: (widgetsFocused ? 176 : 48) * homeScale,
+  }, 'bottom', 280, 'ease-out');
 
   const mainScrollContentStyle = useMemo(() => ({
     ...styles.mainScrollContent,
@@ -1115,10 +1016,11 @@ export default function ConsoleHome() {
   }), [windowHeight, homeScale]);
 
   // --- Presentation mode: hide/show animations ---------------
-  const presentationWidgetsStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(presentationAnim.value, [0, 1], [1, 0]),
-    transform: [{ translateY: interpolate(presentationAnim.value, [0, 1], [0, 100]) }],
-  }));
+  const presentationWidgetsStyle = transition({
+    opacity: isPresentationMode ? 0 : 1,
+    transform: [{ translateY: isPresentationMode ? 100 : 0 }],
+  }, 'opacity transform', 800, 'ease-out');
+
   useEffect(() => {
     if (Platform.OS === 'web') {
       const savedBg = localStorage.getItem('home_background');
@@ -1760,7 +1662,7 @@ export default function ConsoleHome() {
 
     soundService.playActivation();
     // Resetear el fade-to-black antes de mostrar la splash
-    launchFadeToBlack.value = 0;
+    setBlackoutMs(0);
     setLaunchingItem(targetItem);
     setIsLaunching(true);
 
@@ -1769,10 +1671,7 @@ export default function ConsoleHome() {
     // fadeDuration: duraci?n del fade a negro (ms).
     const doFadeThenLaunch = (launchAction: () => void, splashDuration = 1400, fadeDuration = 700) => {
       setTimeout(() => {
-        launchFadeToBlack.value = withTiming(1, {
-          duration: fadeDuration,
-          easing: Easing.in(Easing.cubic),
-        });
+        setBlackoutMs(fadeDuration);
         setTimeout(launchAction, fadeDuration);
       }, splashDuration);
     };
@@ -1831,14 +1730,14 @@ export default function ConsoleHome() {
           setTimeout(() => {
             setIsLaunching(false);
             setLaunchingItem(null);
-            launchFadeToBlack.value = 0;
+            setBlackoutMs(0);
           }, 5000);
         }
       }).catch((e: any) => {
         console.error('[Launch] Error lanzando el juego:', e);
         setIsLaunching(false);
         setLaunchingItem(null);
-        launchFadeToBlack.value = 0;
+        setBlackoutMs(0);
         toastService.show(t('toast.error'));
       });
       }); // end doFadeThenLaunch
@@ -2052,7 +1951,7 @@ export default function ConsoleHome() {
         setIsLaunching(false);
         setBackgroundedGame(null);
         setLaunchingItem(null);
-        launchFadeToBlack.value = 0;
+        setBlackoutMs(0);
         // Higiene al volver: ning�n modal ni flag debe atrapar el teclado.
         setDetailVisible(false);
         libraryGridRef.current?.closeDetail();
@@ -2397,48 +2296,18 @@ export default function ConsoleHome() {
     notInstalled: t('action.notInstalled'),
   });
 
-  const collapseAnim = useDerivedValue(() => {
-    return Math.max(gamePanelFocusAnim.value, welcomeWidgetsFocusAnim.value);
-  });
-
-  const activeCardReady = useSharedValue(false);
-
+  // Guardar la posición de reposo sin medir durante la contracción de la fila.
+  const [coverOrigin, setCoverOrigin] = useState({ left: 140, top: 187, width: 180, height: 180 });
   useEffect(() => {
-    activeCardReady.value = false;
-  }, [activeIndex, carouselKey]);
-
-  const startX = useSharedValue(140);
-  const startY = useSharedValue(187);
-  const startW = useSharedValue(180);
-  const startH = useSharedValue(180);
-  const cardMounted = useSharedValue(false);
-
-  useEffect(() => {
+    if (collapsed) return;
+    let cancelled = false;
     const timer = setTimeout(() => {
-      cardMounted.value = true;
-    }, 100);
-
-    return () => clearTimeout(timer);
-  }, [activeIndex, currentRenderedTab]);
-
-  useDerivedValue(() => {
-    if (collapseAnim.value !== 0 || !activeCardReady.value) {
-      return;
-    }
-
-    const measurement = measure(activeCardRef);
-
-    if (
-      measurement &&
-      measurement.width > 0 &&
-      measurement.height > 0
-    ) {
-      startX.value = measurement.pageX;
-      startY.value = measurement.pageY;
-      startW.value = measurement.width;
-      startH.value = measurement.height;
-    }
-  });
+      activeCardRef.current?.measureInWindow((left, top, width, height) => {
+        if (!cancelled && width > 0 && height > 0) setCoverOrigin({ left, top, width, height });
+      });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [collapsed, activeIndex, carouselKey, windowWidth, windowHeight, activeCardRef]);
 
   const getTransitionImageSource = () => {
     if (focusArea === 'library_grid') {
@@ -2457,32 +2326,12 @@ export default function ConsoleHome() {
     return activeItem.image;
   };
 
-  const floatingImageStyle = useAnimatedStyle(() => {
-    const c = collapseAnim.value;
-
-    const width = interpolate(c, [0, 1], [startW.value, 60]);
-    const height = interpolate(c, [0, 1], [startH.value, 60]);
-    const left = interpolate(c, [0, 1], [startX.value, 50]);
-    const top = interpolate(c, [0, 1], [startY.value, 40]);
-    const borderRadius = interpolate(c, [0, 1], [30, 8]);
-
-    const opacity = c;
-
-    return {
-      position: 'absolute',
-      left,
-      top,
-      width,
-      height,
-      borderRadius,
-      opacity,
-      zIndex: 9999,
-      pointerEvents: 'none',
-      overflow: 'hidden',
-    };
-  });
-
-
+  const floatingImageStyle = transition({
+    position: 'absolute',
+    ...(collapsed ? { left: 50, top: 40, width: 60, height: 60 } : coverOrigin),
+    borderRadius: collapsed ? 8 : 30, opacity: collapsed ? 1 : 0,
+    zIndex: 9999, pointerEvents: 'none', overflow: 'hidden',
+  }, 'left top width height border-radius opacity', 300);
 
   const welcomeWidgets = (
     <WelcomeWidgets
@@ -2690,7 +2539,7 @@ export default function ConsoleHome() {
       </MenuPresence>
 
       {/* === HOME UI ELEMENTS WRAPPER (Contracts subtly on view transition, backgrounds stay fixed) === */}
-      <Animated.View
+      <View
         style={[
           styles.homeElementsContainer,
           (isWidgetEditOpen || isWidgetMoveMode) && { display: 'none' },
@@ -2908,7 +2757,7 @@ export default function ConsoleHome() {
         )}
 
         {/* === MAIN SCROLLABLE CONTENT === */}
-        <Animated.ScrollView
+        <ScrollView
           ref={mainScrollRef}
           scrollEnabled={!isWelcomeSettingsVisible && !isWidgetEditOpen} // <--- Deshabilita el scroll del fondo cuando la configuraci�n o edici�n est� abierta
           style={[styles.mainContent, animatedTabContentStyle]}
@@ -2927,7 +2776,6 @@ export default function ConsoleHome() {
               focusArea={focusArea}
               isContextMenuOpen={isContextMenuOpen}
               activeCardRef={activeCardRef}
-              activeCardReady={activeCardReady}
               scrollRef={scrollRef}
               handleAppPress={handleAppPress}
               openContextMenu={openContextMenu}
@@ -2938,7 +2786,7 @@ export default function ConsoleHome() {
               RIGHT_PADDING={RIGHT_PADDING}
               media={media}
               games={games}
-              collapseAnim={collapseAnim}
+              collapsed={collapsed}
               isLaunching={isLaunching}
             />
           </View>
@@ -3054,10 +2902,10 @@ export default function ConsoleHome() {
               />
             )
           )}
-        </Animated.ScrollView>
+        </ScrollView>
         {!isLibraryFocused && uiReady && launcherSettled && activeItem?.id === '1' && !isWidgetEditOpen && !isWidgetMoveMode && (
           <WelcomePanel layout={welcomePanelLayout}>
-            <Animated.View style={presentationWidgetsStyle}>{welcomeWidgets}</Animated.View>
+            <View style={presentationWidgetsStyle}>{welcomeWidgets}</View>
           </WelcomePanel>
         )}
 
@@ -3067,7 +2915,7 @@ export default function ConsoleHome() {
           bleed={BG_SLIDE_PX}
           clipBottom={clipForegroundToCarousel ? (carouselClipBottom ?? CARD_SIZE + 80 + Math.round(windowHeight * 0.12)) : null}
         />
-      </Animated.View>
+      </View>
 
       {/* WPS5 UI EXPANSION COMPONENTS */}
       <ErrorBoundary
@@ -3548,13 +3396,13 @@ export default function ConsoleHome() {
       )}
       {/* FLOATING TRANSITION COVER */}
       {!isWidgetMoveMode && !isWidgetEditOpen && getTransitionImageSource() && (
-        <Animated.View style={floatingImageStyle}>
+        <View style={floatingImageStyle}>
           <Image
             source={getTransitionImageSource()}
             style={{ width: '100%', height: '100%' }}
             contentFit="cover"
           />
-        </Animated.View>
+        </View>
       )}
 
     </SafeAreaView >

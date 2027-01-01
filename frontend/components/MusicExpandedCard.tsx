@@ -1,3 +1,4 @@
+import { transition, usePresence } from '@/components/launcherMotion';
 import { useControlBar } from './ControlPanel';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
@@ -13,13 +14,6 @@ import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import PSIcon from './PSIcon';
 import { PSIcons } from '@/constants/psIcons';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  Easing,
-  runOnJS,
-} from 'react-native-reanimated';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { soundService } from '@/services/soundService';
 import { musicHistoryService, HistoryTrackItem } from '@/services/musicHistoryService';
@@ -74,12 +68,7 @@ export default function MusicExpandedCard({ isOpen, onClose }: MusicExpandedCard
 
   const scrollRef = useRef<ScrollView>(null);
 
-  const backdropOpacity = useSharedValue(0);
-  const cardOpacity = useSharedValue(0);
-  const cardTranslateY = useSharedValue(24);
-  const cardScale = useSharedValue(0.96);
-
-  const [shouldRender, setShouldRender] = useState(isOpen);
+  const { mounted: shouldRender, shown } = usePresence(isOpen, 200);
 
   useEffect(() => {
     return musicHistoryService.subscribe(setHistoryList);
@@ -107,31 +96,14 @@ export default function MusicExpandedCard({ isOpen, onClose }: MusicExpandedCard
   ]);
 
   useEffect(() => {
-    if (isOpen) setShouldRender(true);
+    if (isOpen) setFocusedIndex(0);
   }, [isOpen]);
 
-  useEffect(() => {
-    if (isOpen) {
-      backdropOpacity.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
-      cardOpacity.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
-      cardTranslateY.value = withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) });
-      cardScale.value = withTiming(1, { duration: 320, easing: Easing.out(Easing.cubic) });
-      setFocusedIndex(0);
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 200, easing: Easing.in(Easing.cubic) });
-      cardOpacity.value = withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) });
-      cardTranslateY.value = withTiming(16, { duration: 200, easing: Easing.in(Easing.cubic) });
-      cardScale.value = withTiming(0.97, { duration: 200, easing: Easing.in(Easing.cubic) }, (finished) => {
-        if (finished) runOnJS(setShouldRender)(false);
-      });
-    }
-  }, [isOpen]);
-
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdropOpacity.value }));
-  const cardAnimStyle = useAnimatedStyle(() => ({
-    opacity: cardOpacity.value,
-    transform: [{ translateY: cardTranslateY.value }, { scale: cardScale.value }],
-  }));
+  const backdropStyle = transition({ opacity: shown ? 1 : 0 }, 'opacity', isOpen ? 260 : 200);
+  const cardAnimStyle = transition({
+    opacity: shown ? 1 : 0,
+    transform: [{ translateY: shown ? 0 : isOpen ? 24 : 16 }, { scale: shown ? 1 : 0.96 }],
+  }, 'opacity transform', isOpen ? 320 : 200, isOpen ? 'ease-out' : 'ease-in');
 
   useEffect(() => {
     if (focusedIndex > Math.max(0, historyList.length - 1)) {
@@ -204,12 +176,12 @@ export default function MusicExpandedCard({ isOpen, onClose }: MusicExpandedCard
 
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 50 }]} pointerEvents={isOpen ? 'auto' : 'none'}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }, backdropStyle]} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }, backdropStyle]} />
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 
       <View style={{ position: 'absolute', ...bar.panel(4, EXPANDED_W),
         transformOrigin: 'center bottom', transform: [{ scale: musicScale }] }} pointerEvents="box-none">
-        <Animated.View style={[styles.card, { width: EXPANDED_W, height: EXPANDED_H }, cardAnimStyle]}>
+        <View style={[styles.card, { width: EXPANDED_W, height: EXPANDED_H }, cardAnimStyle]}>
           {/* Header Superior */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
@@ -338,7 +310,7 @@ export default function MusicExpandedCard({ isOpen, onClose }: MusicExpandedCard
               </View>
             </View>
           </View>
-        </Animated.View>
+        </View>
       </View>
     </View>
   );

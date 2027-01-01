@@ -1,17 +1,8 @@
+import { animation } from '@/components/launcherMotion';
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, useWindowDimensions, Platform, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Modal, Platform, type ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  withSpring,
-  runOnJS,
-  interpolate,
-  Easing,
-  useAnimatedReaction,
-} from 'react-native-reanimated';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { ConsoleItem } from '@/app/(tabs)/index';
 import { soundService } from '@/services/soundService';
@@ -33,34 +24,10 @@ export default function RandomSelectorView({ isVisible, games, onClose, onLaunch
   const [displayGames, setDisplayGames] = useState<ConsoleItem[]>([]);
   const [rollCount, setRollCount] = useState(0);
 
-  const opacity = useSharedValue(0);
-  const scale = useSharedValue(0.9);
-  const rollX = useSharedValue(0);
-  const { width: windowWidth } = useWindowDimensions();
+  const track = React.useRef<View>(null);
   const CARD_WIDTH = 240;
   const GAP = 30;
   const ITEM_SIZE = CARD_WIDTH + GAP;
-
-  useAnimatedReaction(
-    () => Math.floor(rollX.value / ITEM_SIZE),
-    (next, prev) => {
-      if (next !== prev && next !== null && isRolling) {
-        runOnJS(() => soundService.playNavigation())();
-      }
-    }
-  );
-
-  useEffect(() => {
-    if (isVisible) {
-      opacity.value = withTiming(1, { duration: 300 });
-      scale.value = withSpring(1);
-      startRoll();
-    } else {
-      opacity.value = withTiming(0, { duration: 200 });
-      scale.value = withTiming(0.9, { duration: 200 });
-      rollX.value = 0;
-    }
-  }, [isVisible]);
 
   const startRoll = useCallback(() => {
     const available = games.filter(g => !g.isFolder && !g.isGrid && g.id !== '1' && g.id !== 'last_played');
@@ -84,22 +51,54 @@ export default function RandomSelectorView({ isVisible, games, onClose, onLaunch
     }
     setDisplayGames(longList);
 
-    rollX.value = 0;
+  }, [games, isRolling]);
 
-    // Land on the penultimate item
-    const targetIndex = longList.length - 2;
-    const targetOffset = -targetIndex * ITEM_SIZE;
+  const wasVisible = React.useRef(false);
+  useEffect(() => {
+    if (isVisible && !wasVisible.current) startRoll();
+    if (!isVisible && wasVisible.current) {
+      setIsRolling(false);
+      setDisplayGames([]);
+    }
+    wasVisible.current = isVisible;
+  }, [isVisible, startRoll]);
 
-    rollX.value = withTiming(targetOffset, {
-      duration: 3800,
-      easing: Easing.bezier(0.15, 0, 0, 1)
-    }, (finished) => {
-      if (finished) {
-        runOnJS(setIsRolling)(false);
-        runOnJS(() => soundService.playActivation())();
-      }
-    });
-  }, [games, isRolling, ITEM_SIZE]);
+  // Chromium anima la fila y las 45 tarjetas con el mismo progreso. Solo el
+  // sonido de navegación necesita consultar la posición durante el giro.
+  const winner = displayGames.length - 2;
+  useEffect(() => {
+    if (!isVisible || !isRolling || winner < 0) return;
+    const node = track.current as unknown as HTMLElement | null;
+    const finish = () => {
+      setIsRolling(false);
+      soundService.playActivation();
+    };
+    if (!node?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      finish();
+      return;
+    }
+    const roll = node.animate(
+      [{ '--wps5-roll': '0' }, { '--wps5-roll': String(winner) }],
+      { duration: 3800, fill: 'forwards', easing: 'cubic-bezier(.15,0,0,1)' }
+    );
+    let last = 0;
+    let frame: number;
+    const tick = () => {
+      const progress = roll.effect?.getComputedTiming().progress;
+      if (progress == null) return;
+      const next = Math.ceil(progress * winner);
+      if (next !== last) soundService.playNavigation();
+      last = next;
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    roll.onfinish = finish;
+    return () => {
+      roll.onfinish = null;
+      roll.cancel();
+      cancelAnimationFrame(frame);
+    };
+  }, [isVisible, isRolling, winner, rollCount]);
 
   useEffect(() => {
     const handleKeyDown = (e: any) => {
@@ -109,7 +108,7 @@ export default function RandomSelectorView({ isVisible, games, onClose, onLaunch
         onClose();
       } else if (e.key === 'Enter' || e.key === 'a' || e.key === 'A') {
         if (!isRolling && displayGames.length > 0) {
-          onLaunch(displayGames[displayGames.length - 2]);
+          onLaunch(displayGames[winner]);
         }
       } else if (e.key === 'x' || e.key === 'X' || e.key === 'r' || e.key === 'R') {
         if (!isRolling) startRoll();
@@ -120,16 +119,13 @@ export default function RandomSelectorView({ isVisible, games, onClose, onLaunch
       window.addEventListener('keydown', handleKeyDown);
       return () => window.removeEventListener('keydown', handleKeyDown);
     }
-  }, [isVisible, isRolling, displayGames, startRoll, onClose, onLaunch]);
+  }, [isVisible, isRolling, displayGames, winner, startRoll, onClose, onLaunch]);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ scale: scale.value }]
-  }));
-
-  const rollWrapperStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: rollX.value - (CARD_WIDTH / 2 + 15) }]
-  }));
+  const animatedStyle = animation('wps5View 300ms ease-out backwards');
+  const rollWrapperStyle = {
+    '--wps5-roll': isRolling ? '0' : String(Math.max(0, winner)),
+    transform: `translateX(calc((-0.5 - var(--wps5-roll)) * ${ITEM_SIZE}px))`,
+  };
 
   if (!isVisible) return null;
 
@@ -138,7 +134,7 @@ export default function RandomSelectorView({ isVisible, games, onClose, onLaunch
       <View style={styles.container}>
         <BlurView intensity={80} tint="dark" style={StyleSheet.absoluteFill} />
 
-        <Animated.View style={[styles.content, animatedStyle]}>
+        <View style={[styles.content, animatedStyle]}>
           <View style={styles.topHeader}>
             <View style={styles.slantedTag}>
               <Text style={styles.tagLabel}>TU JUEGO</Text>
@@ -148,17 +144,15 @@ export default function RandomSelectorView({ isVisible, games, onClose, onLaunch
           </View>
 
           <View style={styles.cardsViewPort}>
-            <Animated.View style={[styles.rollWrapper, rollWrapperStyle]}>
+            <View ref={track} style={[styles.rollWrapper, rollWrapperStyle]}>
               {displayGames.map((game, index) => (
                 <RollCard
                   key={game.id + index}
                   game={game}
                   index={index}
-                  rollX={rollX}
-                  itemSize={ITEM_SIZE}
                 />
               ))}
-            </Animated.View>
+            </View>
           </View>
 
           <View style={styles.bottomLeftControls}>
@@ -174,46 +168,31 @@ export default function RandomSelectorView({ isVisible, games, onClose, onLaunch
 
             <TouchableOpacity
               style={[styles.controlBtn, styles.confirmBtn]}
-              onPress={() => displayGames.length > 0 && onLaunch(displayGames[displayGames.length - 2])}
+              onPress={() => displayGames.length > 0 && onLaunch(displayGames[winner])}
               disabled={isRolling}
             >
               <ControlPrompt btn="A" label="INICIAR" inputMode={inputMode} />
             </TouchableOpacity>
           </View>
-        </Animated.View>
+        </View>
       </View>
     </Modal>
   );
 }
 
-function RollCard({ game, index, rollX, itemSize }: { game: ConsoleItem, index: number, rollX: any, itemSize: number }) {
-  const animatedStyle = useAnimatedStyle(() => {
-    const position = index * itemSize + rollX.value;
-    const scale = interpolate(
-      position,
-      [-itemSize, 0, itemSize],
-      [0.85, 1.15, 0.85],
-      'clamp'
-    );
-    const opacity = interpolate(
-      position,
-      [-itemSize * 2, -itemSize, 0, itemSize, itemSize * 2],
-      [0, 0.4, 1, 0.4, 0],
-      'clamp'
-    );
-
-    return {
-      transform: [{ scale }],
-      opacity,
-    };
-  });
+function RollCard({ game, index }: { game: ConsoleItem; index: number }) {
+  const animatedStyle = {
+    '--distance': `abs(${index} - var(--wps5-roll))`,
+    transform: 'scale(calc(1.15 - .30 * min(1, var(--distance))))',
+    opacity: 'max(0, 1 - .6 * var(--distance), .8 - .4 * var(--distance))',
+  } as unknown as ViewStyle;
 
   const platformIcons: Record<string, string> = PLATFORM_ICONS;
   const platform = game.platform;
   const iconName = (platform && platformIcons[platform]) || 'alpha-z-box';
 
   return (
-    <Animated.View style={[styles.cardWrapper, animatedStyle]}>
+    <View style={[styles.cardWrapper, animatedStyle]}>
       <View style={styles.cardSlant}>
         <Image source={game.image} style={styles.cardImage} contentFit="cover" />
         <View style={styles.cardOverlay}>
@@ -228,7 +207,7 @@ function RollCard({ game, index, rollX, itemSize }: { game: ConsoleItem, index: 
           <View style={styles.slantLine} /><View style={styles.slantLine} /><View style={styles.slantLine} />
         </View>
       </View>
-    </Animated.View>
+    </View>
   );
 }
 

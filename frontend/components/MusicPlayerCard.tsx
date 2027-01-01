@@ -1,3 +1,4 @@
+import { animation } from '@/components/launcherMotion';
 import { IdleShimmer } from './FocusMotion';
 /**
  * MusicPlayerCard
@@ -32,14 +33,6 @@ import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  withRepeat,
-  interpolate,
-  Easing,
-} from 'react-native-reanimated';
 import staticTracks, { Track as StaticTrack } from '@/constants/tracks';
 import { useSystemMedia } from '@/hooks/useSystemMedia';
 import {
@@ -438,21 +431,19 @@ export default function MusicPlayerCard({ isFocused = false }: MusicPlayerCardPr
   };
 
   // ── Animación de barras ───────────────────────────────────────────────────
-  const barAnim = useSharedValue(1);
   const displayPlaying = systemActive
     ? nowPlaying?.playbackStatus === 'playing'
     : isPlaying;
 
-  useEffect(() => {
-    barAnim.value = displayPlaying
-      ? withRepeat(withTiming(0.35, { duration: 480, easing: Easing.inOut(Easing.ease) }), -1, true)
-      : withTiming(0.5, { duration: 200 });
-  }, [displayPlaying]);
-
-  const bar1 = useAnimatedStyle(() => ({ height: interpolate(barAnim.value, [0.35, 1], [4, 15]) }));
-  const bar2 = useAnimatedStyle(() => ({ height: interpolate(barAnim.value, [0.35, 1], [15, 5]) }));
-  const bar3 = useAnimatedStyle(() => ({ height: interpolate(barAnim.value, [0.35, 1], [7, 17]) }));
-  const bar4 = useAnimatedStyle(() => ({ height: interpolate(barAnim.value, [0.35, 1], [12, 4]) }));
+  const bar = (from: number, to: number) => ({
+    height: displayPlaying ? from : to + (from - to) * 0.23,
+    '--wps5-bar-height': to + 'px',
+    ...displayPlaying && animation('wps5Bar 480ms ease-in-out infinite alternate'),
+  });
+  const bar1 = bar(15, 4);
+  const bar2 = bar(5, 15);
+  const bar3 = bar(17, 7);
+  const bar4 = bar(4, 12);
 
   const displayTitle = systemActive ? nowPlaying!.title : track?.title;
   const displayArtist = systemActive ? nowPlaying!.artist : track?.artist;
@@ -606,10 +597,10 @@ export default function MusicPlayerCard({ isFocused = false }: MusicPlayerCardPr
             </View>
 
             <View style={styles.bars}>
-              <Animated.View style={[styles.bar, { backgroundColor: accentColor }, bar1]} />
-              <Animated.View style={[styles.bar, { backgroundColor: accentColor }, bar2]} />
-              <Animated.View style={[styles.bar, { backgroundColor: accentColor }, bar3]} />
-              <Animated.View style={[styles.bar, { backgroundColor: accentColor }, bar4]} />
+              <View style={[styles.bar, { backgroundColor: accentColor }, bar1]} />
+              <View style={[styles.bar, { backgroundColor: accentColor }, bar2]} />
+              <View style={[styles.bar, { backgroundColor: accentColor }, bar3]} />
+              <View style={[styles.bar, { backgroundColor: accentColor }, bar4]} />
             </View>
           </View>
 

@@ -1,10 +1,10 @@
+import { animation, transition } from '@/components/launcherMotion';
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, Dimensions, useWindowDimensions, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { ConsoleItem } from '../app/(tabs)/index';
-import Animated, { useSharedValue, useAnimatedStyle, withTiming, interpolate } from 'react-native-reanimated';
 import ControlPrompt from './ControlPrompt';
 
 interface FavoritesViewProps {
@@ -24,22 +24,16 @@ const FavoriteItem: React.FC<{
     HERO_HEIGHT: number;
 }> = ({ item, isActive, onPress, HERO_WIDTH, HERO_HEIGHT }) => {
     // Animated scale for the active item
-    const scale = useSharedValue(1);
-    
-    useEffect(() => {
-        scale.value = withTiming(isActive ? 1.08 : 1, { duration: 300 });
-    }, [isActive]);
-
-    const animatedCardStyle = useAnimatedStyle(() => ({
-        transform: [{ scale: scale.value }],
+    const animatedCardStyle = transition({
+        transform: [{ scale: isActive ? 1.08 : 1 }],
         borderColor: isActive ? '#FF2D55' : 'rgba(255,255,255,0.1)',
         borderWidth: isActive ? 4 : 2,
         boxShadow: isActive ? '0px 0px 25px rgba(255,45,85,0.8)' : '0px 0px 10px rgba(0,0,0,0.4)',
-    }));
+    }, 'transform border-color box-shadow', 300);
 
     return (
         <View style={[styles.heroWrapper, { width: HERO_WIDTH, height: HERO_HEIGHT, marginHorizontal: 20 }]}>
-            <Animated.View style={[styles.heroCard, animatedCardStyle]}>
+            <View style={[styles.heroCard, animatedCardStyle]}>
                 <TouchableOpacity 
                     activeOpacity={0.9} 
                     onPress={onPress}
@@ -58,7 +52,7 @@ const FavoriteItem: React.FC<{
                         )}
                     </View>
                 </TouchableOpacity>
-            </Animated.View>
+            </View>
         </View>
     );
 };
@@ -76,7 +70,7 @@ const FavoritesView: React.FC<FavoritesViewProps> = ({ isVisible, favorites, onC
   const SIDE_SPACING = (windowWidth - HERO_WIDTH) / 2;
 
   // Background transition
-  const fade = useSharedValue(0);
+  const [revision, setRevision] = useState(0);
   const [bgImage, setBgImage] = useState<any>(null);
   const [prevBgImage, setPrevBgImage] = useState<any>(null);
 
@@ -86,15 +80,12 @@ const FavoritesView: React.FC<FavoritesViewProps> = ({ isVisible, favorites, onC
       if (currentHero !== bgImage) {
         setPrevBgImage(bgImage);
         setBgImage(currentHero);
-        fade.value = 0;
-        fade.value = withTiming(1, { duration: 500 });
+        setRevision(value => value + 1);
       }
     }
   }, [activeIndex, favorites]);
 
-  const animatedBgStyle = useAnimatedStyle(() => ({
-    opacity: fade.value,
-  }));
+  const animatedBgStyle = animation('wps5Fade 500ms ease backwards');
 
   // Keyboard Navigation
   useEffect(() => {
@@ -161,11 +152,11 @@ const FavoritesView: React.FC<FavoritesViewProps> = ({ isVisible, favorites, onC
           {prevBgImage && (
             <Image source={prevBgImage} style={styles.absoluteBg} contentFit="cover" />
           )}
-          <Animated.View style={[StyleSheet.absoluteFill, animatedBgStyle]}>
+          <View key={revision} style={[StyleSheet.absoluteFill, animatedBgStyle]}>
             {bgImage && (
               <Image source={bgImage} style={styles.absoluteBg} contentFit="cover" />
             )}
-          </Animated.View>
+          </View>
           <View style={styles.blurOverlay} />
         </View>
 

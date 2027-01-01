@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 
 interface UsePresentationModeOptions {
   isLaunching: boolean;
@@ -11,7 +10,6 @@ interface UsePresentationModeReturn {
   inactivityTime: string;
   isPresentationMode: boolean;
   setIsPresentationMode: React.Dispatch<React.SetStateAction<boolean>>;
-  presentationAnim: ReturnType<typeof useSharedValue<number>>;
   slideshowAlbumName: string | null;
   setSlideshowAlbumName: React.Dispatch<React.SetStateAction<string | null>>;
   slideshowDuration: string;
@@ -43,7 +41,6 @@ export function usePresentationMode({
   });
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const lastInteractionRef = useRef(Date.now());
-  const presentationAnim = useSharedValue(0);
 
   // ─── Estado del slideshow ─────────────────────────────────
   const [slideshowAlbumName, setSlideshowAlbumName] = useState<string | null>(() => {
@@ -149,14 +146,7 @@ export function usePresentationMode({
   }, [presentationEnabled, inactivityTime, isPresentationMode, isLaunching]);
 
   // ─── Presentation mode: animate UI hide/show ─────────────
-  useEffect(() => {
-    presentationAnim.value = withTiming(isPresentationMode ? 1 : 0, {
-      duration: 800,
-      easing: Easing.inOut(Easing.cubic),
-    });
-    // presentationAnim es un shared value: estable por referencia, no es dep real
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPresentationMode]);
+
 
   // ─── Slideshow: cycle through album images ────────────────
   useEffect(() => {
@@ -213,7 +203,6 @@ export function usePresentationMode({
     inactivityTime,
     isPresentationMode,
     setIsPresentationMode,
-    presentationAnim,
     slideshowAlbumName,
     setSlideshowAlbumName,
     slideshowDuration,

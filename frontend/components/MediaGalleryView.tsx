@@ -1,3 +1,4 @@
+import { viewEntry, transition } from '@/components/launcherMotion';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -12,7 +13,7 @@ import {
   TextInput,
 } from 'react-native';
 import { Image } from 'expo-image';
-import Animated, { Easing, Extrapolation, FadeIn, FadeOut, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { soundService } from '@/services/soundService';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -112,21 +113,15 @@ const MediaGalleryTile = React.memo<{
 });
 
 const LightboxImage = React.memo(({ uri }: { uri: string }) => {
-  const opacity = useSharedValue(0);
-  const scale = useSharedValue(0.96);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ scale: scale.value }],
-  }));
-
-  const handleReady = useCallback(() => {
-    opacity.value = withTiming(1, { duration: 380, easing: Easing.out(Easing.cubic) });
-    scale.value = withTiming(1, { duration: 480, easing: Easing.out(Easing.cubic) });
-  }, []);
+  const [loadedUri, setLoadedUri] = useState('');
+  const ready = loadedUri === uri;
+  const animatedStyle = transition({
+    opacity: ready ? 1 : 0, transform: [{ scale: ready ? 1 : 0.96 }],
+  }, 'opacity transform', 480, 'ease-out');
+  const handleReady = () => setLoadedUri(uri);
 
   return (
-    <Animated.View style={[lightboxStyles.imageContainer, animatedStyle]}>
+    <View style={[lightboxStyles.imageContainer, animatedStyle]}>
       <Image
         source={{ uri }}
         style={lightboxStyles.image}
@@ -136,9 +131,10 @@ const LightboxImage = React.memo(({ uri }: { uri: string }) => {
         onLoad={handleReady}
         onError={handleReady}
       />
-    </Animated.View>
+    </View>
   );
 });
+LightboxImage.displayName = 'LightboxImage';
 MediaGalleryTile.displayName = 'MediaGalleryTile';
 
 const tileStyles = StyleSheet.create({
@@ -160,31 +156,7 @@ const loadPersisted = <T,>(key: string, fallback: T): T => {
 };
 
 const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({ visible, onClose, capturePath, wallpaperPath }) => {
-  const galleryContentAnim = useSharedValue(0);
-
-  useEffect(() => {
-    if (visible) {
-      galleryContentAnim.value = 0;
-      galleryContentAnim.value = withTiming(1, {
-        duration: 560,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
-      });
-    }
-  }, [visible]);
-
-  const galleryContentAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: galleryContentAnim.value,
-    transform: [
-      {
-        scale: interpolate(
-          galleryContentAnim.value,
-          [0, 1],
-          [0.96, 1],
-          Extrapolation.CLAMP
-        ),
-      },
-    ],
-  }));
+  const galleryContentAnimatedStyle = viewEntry;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { t } = useTranslation();
 
@@ -870,7 +842,7 @@ const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({ visible, onClose, c
             espacio vacío) — deben ir en un contenedor con flexDirection: 'row' para que
             el panel aparezca al lado en vez de debajo (React Native usa 'column' por
             defecto). */}
-        <Animated.View style={[rootStyles.mainRow, galleryContentAnimatedStyle]}>
+        <View style={[rootStyles.mainRow, galleryContentAnimatedStyle]}>
           <Animated.View style={[rootStyles.content, uiStyles.content]} entering={FadeIn.delay(60).duration(240)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: s(12), marginBottom: s(8) }}>
               {activeTab === 'albums' && openAlbumIndex !== null && (
@@ -1023,7 +995,7 @@ const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({ visible, onClose, c
               ))}
             </Animated.View>
           )}
-        </Animated.View>
+        </View>
 
         {/* Lightbox */}
         {lightboxVisible && lightboxImage && (

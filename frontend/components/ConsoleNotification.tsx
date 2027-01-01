@@ -1,14 +1,12 @@
+import { transition } from '@/components/launcherMotion';
 import React, {
-    useCallback, useEffect, useRef, useState,
+    useCallback, useEffect, useState,
 } from 'react';
 import {
     View, Text, StyleSheet, TouchableOpacity, Platform, useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-    useSharedValue, useAnimatedStyle, withTiming, runOnJS,
-} from 'react-native-reanimated';
 import { soundService } from '@/services/soundService';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { TranslationKey } from '@/i18n/translations';
@@ -85,53 +83,38 @@ export default function ConsoleNotification({
     const defaultTitle = t(TYPE_TITLE_KEY[type] as TranslationKey);
     const title = notification.title || defaultTitle;
 
-    const opacity = useSharedValue(0);
-    const translateX = useSharedValue(winW * 0.35); // entra desde la derecha
-    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    const dismiss = useCallback(() => {
-        if (dismissed) return;
-        setDismissed(true);
-        opacity.value = withTiming(0, { duration: 220 });
-        translateX.value = withTiming(24, { duration: 220 }, (finished) => {
-            if (finished) runOnJS(onDismiss)(notification.id);
-        });
-    }, [dismissed, notification.id, onDismiss, opacity, translateX]);
-
-    const autoDismiss = useCallback(() => {
-        const ms = notification.durationMs ?? 6000;
-        timerRef.current = setTimeout(dismiss, ms);
-    }, [dismiss, notification.durationMs]);
+    const [entered, setEntered] = useState(false);
+    const dismiss = useCallback(() => setDismissed(true), []);
+    useEffect(() => {
+        const timer = setTimeout(() => setEntered(true), index * 90 + 16);
+        return () => clearTimeout(timer);
+    }, [index]);
 
     useEffect(() => {
-        // Entrada animada con stagger según el índice en la pila.
-        const enterDelay = index * 90;
-        timerRef.current = setTimeout(() => {
-            opacity.value = withTiming(1, { duration: 300 });
-            translateX.value = withTiming(0, { duration: 350 });
-        }, enterDelay);
-        autoDismiss();
+        const timer = dismissed
+            ? setTimeout(() => onDismiss(notification.id), 220)
+            : setTimeout(dismiss, notification.durationMs ?? 6000);
+        return () => clearTimeout(timer);
+    }, [dismiss, dismissed, notification.id, notification.durationMs, onDismiss]);
+
+    useEffect(() => {
         if (type === 'achievement-unlocked') {
             soundService.playTrophy?.(notification.data?.rarity).catch(() => { });
         } else {
             soundService.playNotification?.().catch(() => { });
         }
-        return () => {
-            if (timerRef.current) clearTimeout(timerRef.current);
-        };
-    }, [autoDismiss, index, opacity, translateX, type, notification.data?.rarity]);
+    }, [type, notification.data?.rarity]);
 
-    const animatedStyle = useAnimatedStyle(() => ({
-        opacity: opacity.value,
-        transform: [{ translateX: translateX.value }],
-    }));
+    const animatedStyle = transition({
+        opacity: entered && !dismissed ? 1 : 0,
+        transform: [{ translateX: dismissed ? 24 : entered ? 0 : winW * 0.35 }],
+    }, 'opacity transform', dismissed ? 220 : 350);
 
     const handlePress = useCallback(() => {
         if (notification.onPress) notification.onPress();
         dismiss();
     }, [notification, dismiss]);
 
-    if (dismissed) return null;
 
     const hasImage = !!notification.icon;
 
@@ -141,7 +124,7 @@ export default function ConsoleNotification({
             onPress={handlePress}
             style={styles.container}
         >
-            <Animated.View style={[styles.wrapper, animatedStyle]}>
+            <View style={[styles.wrapper, animatedStyle]}>
                 <View style={styles.root}>
                     {/* Barra de acento izquierda */}
                     <View style={[styles.accentBar, { backgroundColor: accent }]} />
@@ -197,7 +180,7 @@ export default function ConsoleNotification({
                         <Ionicons name="close" size={16} color="rgba(255,255,255,0.5)" />
                     </TouchableOpacity>
                 </View>
-            </Animated.View>
+            </View>
         </TouchableOpacity>
     );
 }

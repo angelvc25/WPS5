@@ -1,3 +1,4 @@
+import { viewEntry, transition } from '@/components/launcherMotion';
 import { isRetroPlatform, PLATFORM_IDS, PLATFORMS, RETRO_SYSTEMS } from '@/constants/platforms';
 import { PSIcons } from '@/constants/psIcons';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -7,7 +8,7 @@ import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import Animated, { Easing, Extrapolation, FadeIn, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
 import { useUser } from '../contexts/UserContext';
 import { fetchGameVideosByName } from '../services/gameVideoService';
@@ -58,31 +59,7 @@ interface GameDetailViewProps {
 }
 
 const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClose, onLaunch, onRefresh, isLaunching, inputMode, installedSteamAppIds = null, onOpenMediaGallery, onOpenTrophies, gamepadConnected = false, initialEditMode = false }) => {
-  const detailContentAnim = useSharedValue(0);
-
-  useEffect(() => {
-    if (isVisible) {
-      detailContentAnim.value = 0;
-      detailContentAnim.value = withTiming(1, {
-        duration: 560,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
-      });
-    }
-  }, [isVisible]);
-
-  const detailContentAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: detailContentAnim.value,
-    transform: [
-      {
-        scale: interpolate(
-          detailContentAnim.value,
-          [0, 1],
-          [0.96, 1],
-          Extrapolation.CLAMP
-        ),
-      },
-    ],
-  }));
+  const detailContentAnimatedStyle = viewEntry;
   const [isEditModalVisible, setEditModalVisible] = useState(false);
   const [isDeleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [editData, setEditData] = useState<Partial<ConsoleItem>>({});
@@ -851,25 +828,6 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
 
   // focusIndex >= 2 → ocultar logo+botones (topPanel)
   // focusIndex >= 4 → ocultar cards trofeos/amigos
-  const topPanelAnim = useSharedValue(1);   // 1=visible, 0=oculto
-  const infoCardsAnim = useSharedValue(1);  // 1=visible, 0=oculto
-  const panelLiftAnim = useSharedValue(0);  // 0=normal, 1=levantado (focusIndex >= 2)
-  const darkOverlayAnim = useSharedValue(0); // 0=normal, 1=más oscuro
-
-  useEffect(() => {
-    topPanelAnim.value = withTiming(focusIndex >= 2 ? 0 : 1, { duration: 300 });
-  }, [focusIndex]);
-
-  useEffect(() => {
-    const isElevated = focusIndex >= 2; // cards, capturas y noticias
-    panelLiftAnim.value = withTiming(isElevated ? 1 : 0, { duration: 350 });
-    darkOverlayAnim.value = withTiming(isElevated ? 1 : 0, { duration: 350 });
-  }, [focusIndex]);
-
-  useEffect(() => {
-    infoCardsAnim.value = withTiming(focusIndex >= 4 ? 0 : 1, { duration: 300 });
-  }, [focusIndex]);
-
   // Auto-scroll del panel inferior en GameDetailView para mantener la fila enfocada en pantalla.
   // Los valores anteriores eran coordenadas fijas que NO tenían en cuenta que GameInfoPanel
   // colapsa las secciones superiores (maxHeight → 0, 300 ms) cuando se navega hacia abajo.
@@ -928,32 +886,21 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
   }, [gridFocusIndex, assetSelectorFocusArea]);
 
 
-  const topPanelStyle = useAnimatedStyle(() => ({
-    opacity: topPanelAnim.value,
-    transform: [{ translateY: interpolate(topPanelAnim.value, [0, 1], [-20, 0]) }],
-    maxHeight: interpolate(topPanelAnim.value, [0, 1], [0, 500]),
-    overflow: topPanelAnim.value < 0.99 ? 'hidden' : 'visible',
-  }));
-
-  const infoCardsStyle = useAnimatedStyle(() => ({
-    opacity: infoCardsAnim.value,
-    transform: [{ translateY: interpolate(infoCardsAnim.value, [0, 1], [20, 0]) }],
-    maxHeight: interpolate(infoCardsAnim.value, [0, 1], [0, 200]),
-    overflow: 'hidden',
-  }));
-
-  // panelLiftStyle vacio - el lift se hace animando paddingTop del ScrollView
-  const panelLiftStyle = useAnimatedStyle(() => ({}));
-
+  const elevated = focusIndex >= 2;
+  const hideCards = focusIndex >= 4;
+  const topPanelStyle = transition({
+    opacity: elevated ? 0 : 1, maxHeight: elevated ? 0 : 500,
+    overflow: elevated ? 'hidden' : 'visible', transform: [{ translateY: elevated ? -20 : 0 }],
+  }, 'opacity max-height transform', 300);
+  const infoCardsStyle = transition({
+    opacity: hideCards ? 0 : 1, maxHeight: hideCards ? 0 : 200,
+    overflow: 'hidden', transform: [{ translateY: hideCards ? 20 : 0 }],
+  }, 'opacity max-height transform', 300);
   const isGallery = item?.id === 'media_gallery';
-  const scrollPaddingStyle = useAnimatedStyle(() => ({
-    paddingTop: interpolate(panelLiftAnim.value, [0, 1], [isGallery ? 520 : 380, 60]),
-    paddingBottom: 80,
-  }));
-
-  const darkOverlayStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(darkOverlayAnim.value, [0, 1], [0, 0.5]),
-  }));
+  const scrollPaddingStyle = transition({
+    paddingTop: elevated ? 60 : isGallery ? 520 : 380, paddingBottom: 80,
+  }, 'padding-top', 350);
+  const darkOverlayStyle = transition({ opacity: elevated ? 0.5 : 0 }, 'opacity', 350);
 
   const editTitleRef = React.useRef<TextInput>(null);
   const editDescRef = React.useRef<TextInput>(null);
@@ -1904,7 +1851,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
           )}
 
           {/* MAIN ELEMENTS: with subtle scale pop-up */}
-          <Animated.View style={[StyleSheet.absoluteFill, detailContentAnimatedStyle]} pointerEvents="box-none">
+          <View style={[StyleSheet.absoluteFill, detailContentAnimatedStyle]} pointerEvents="box-none">
             {/* TOP LEFT: game cover + title (replaces back/escape button) */}
             <View style={styles.topHeader}>
               {(editData.image || item.image) && (
@@ -1922,7 +1869,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
 
             {/* DARK OVERLAY — se oscurece al enfocar cards */}
             {Platform.OS === 'web' && (
-              <Animated.View style={[{
+              <View style={[{
                 position: 'absolute', inset: 0, zIndex: 2,
                 backgroundColor: '#000',
                 pointerEvents: 'none',
@@ -1936,7 +1883,7 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
               contentContainerStyle={{ paddingBottom: 80 }}
               showsVerticalScrollIndicator={false}
             >
-              <Animated.View style={scrollPaddingStyle}>
+              <View style={scrollPaddingStyle}>
                 <GameInfoPanel
                   activeItem={{
                     ...item,
@@ -1972,9 +1919,9 @@ const GameDetailView: React.FC<GameDetailViewProps> = ({ isVisible, item, onClos
                   onOpenMediaGallery={onOpenMediaGallery}
                   onOpenTrophies={onOpenTrophies}
                 />
-              </Animated.View>
+              </View>
             </ScrollView>
-          </Animated.View>
+          </View>
 
           {isLaunching && item && (
             <Animated.View

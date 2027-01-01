@@ -1,3 +1,4 @@
+import { animation, transition } from '@/components/launcherMotion';
 import { useTravel, Sweep } from './FocusMotion';
 import { PLATFORM_ICONS, PLATFORM_IDS, RETRO_SYSTEMS, isRetroPlatform } from '@/constants/platforms';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -9,7 +10,7 @@ import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Image as RNImage, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
-import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
 import ErrorBoundary from './ErrorBoundary';
 import GameDetailView from './GameDetailView';
@@ -226,47 +227,8 @@ const SlidingGameTitle = ({
 }) => {
   const shouldScroll = title.length > 18;
 
-  const translateX = useSharedValue(0);
-
-  useEffect(() => {
-    if (!shouldScroll) return;
-
-    if (focused) {
-      translateX.value = 0;
-
-      translateX.value = withDelay(
-        2000,
-        withTiming(-300, {
-          duration: 8000,
-        })
-      );
-    } else {
-      translateX.value = withTiming(0, {
-        duration: 250,
-      });
-    }
-  }, [focused, shouldScroll]);
-
-  useEffect(() => {
-    if (!focused || !shouldScroll) return;
-
-    const interval = setInterval(() => {
-      translateX.value = 0;
-
-      translateX.value = withDelay(
-        100,
-        withTiming(-300, {
-          duration: 8000,
-        })
-      );
-    }, 8100);
-
-    return () => clearInterval(interval);
-  }, [focused, shouldScroll]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-  }));
+  const animatedStyle = focused && shouldScroll
+    ? animation('wps5Marquee 8s linear 2s infinite') : undefined;
 
   // ─── Texto corto: normal ─────────────────────────────
   if (!shouldScroll) {
@@ -285,7 +247,7 @@ const SlidingGameTitle = ({
   // ─── Texto largo: marquee infinito ──────────────────
   return (
     <View style={styles.gameTitleWrapper}>
-      <Animated.View
+      <View
         style={[
           {
             flexDirection: 'row',
@@ -301,7 +263,7 @@ const SlidingGameTitle = ({
         <Text style={styles.gameTitleMarquee}>
           {title}
         </Text>
-      </Animated.View>
+      </View>
     </View>
   );
 };
@@ -335,7 +297,6 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [selectedGame, setSelectedGame] = useState<ConsoleItem | null>(null);
   const [isReloading, setIsReloading] = useState(false);
-  const reloadRotation = useSharedValue(0);
 
   // Ref de la tarjeta actualmente enfocada para medir su posición en pantalla
   const focusedCardRef = useRef<any>(null);
@@ -751,7 +712,6 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
     onItemPress?.(index, game);
   };
 
-  const translateY = useSharedValue(0);
 
   const GAP = 20;
   const gridWidth = windowWidth - 200 - FILTER_RAIL_WIDTH;
@@ -759,19 +719,8 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
   const cardHeight = cardWidth;
   const rowHeight = Platform.OS === 'web' ? cardHeight + GAP : 180;
 
-  useEffect(() => {
-    if (isFocused) {
-      const row = Math.floor(focusedIndex / COLUMNS);
-      const targetY = -(row * rowHeight);
-      translateY.value = withTiming(targetY, { duration: 300 });
-    } else {
-      translateY.value = withTiming(0, { duration: 300 });
-    }
-  }, [focusedIndex, isFocused, rowHeight]);
-
-  const animatedGridStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }]
-  }));
+  const rowOffset = isFocused ? -Math.floor(focusedIndex / COLUMNS) * rowHeight : 0;
+  const animatedGridStyle = transition({ transform: [{ translateY: rowOffset }] }, 'transform', 300);
 
   const travel = useTravel(focusedIndex, COLUMNS);
   const currentRow = isFocused ? Math.floor(focusedIndex / COLUMNS) : 0;
@@ -805,18 +754,14 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
     if (isReloading || !onReloadLibrary) return;
     setIsReloading(true);
     // Animación de rotación continua mientras recarga
-    reloadRotation.value = withTiming(360 * 3, { duration: 1500 });
     try {
       await onReloadLibrary();
     } finally {
       setIsReloading(false);
-      reloadRotation.value = 0;
     }
   };
 
-  const reloadAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${reloadRotation.value}deg` }],
-  }));
+  const reloadAnimatedStyle = isReloading ? animation('wps5Reload 500ms linear infinite') : undefined;
 
   return (
     <Animated.View entering={FadeInDown.duration(500)} style={styles.container}>
@@ -861,7 +806,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
                 ]}
                 activeOpacity={0.7}
               >
-                <Animated.View style={reloadAnimatedStyle}>
+                <View style={reloadAnimatedStyle}>
                   <Ionicons
                     name="refresh"
                     size={24}
@@ -873,7 +818,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
                           : 'rgba(255,255,255,0.65)'
                     }
                   />
-                </Animated.View>
+                </View>
               </TouchableOpacity>
             </RadarFocusWrapper>
           )}
@@ -1209,7 +1154,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
                 )}
               </View>
             ) : (
-              <Animated.View style={animatedGridStyle}>
+              <View style={animatedGridStyle}>
                 <View style={[styles.grid, { paddingTop: startRow * rowHeight }]}>
                   {(() => {
                     const firstVisibleIndex = startRow * COLUMNS;
@@ -1597,7 +1542,7 @@ const LibraryGrid = forwardRef<LibraryGridHandle, LibraryGridProps>(function Lib
                     });
                   })()}
                 </View>
-              </Animated.View>
+              </View>
             )}
           </View>
         </View>

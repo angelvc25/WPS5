@@ -170,7 +170,7 @@ export function LaunchingOverlayModal({
             </Animated.View>
           </View>
 
-          <Animated.View
+          <View
             pointerEvents="none"
             style={[StyleSheet.absoluteFill, { backgroundColor: '#000', zIndex: 10 }, launchFadeToBlackStyle]}
           />

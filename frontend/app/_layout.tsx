@@ -1,3 +1,4 @@
+import { transition } from '@/components/launcherMotion';
 import { downloadProgressCss } from '@/components/DownloadProgressFill';
 import { DesktopMotionConfig } from '@/components/DesktopMotionConfig';
 import { markLauncherRevealed, resetLauncherSettled } from '@/hooks/useLauncherSettled';
@@ -8,13 +9,7 @@ import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, LogBox, Platform, StyleSheet, View } from 'react-native';
-import Animated, {
-  FadeOut,
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming
-} from 'react-native-reanimated';
+import Animated, { FadeOut } from 'react-native-reanimated';
 
 LogBox.ignoreLogs([
   'props.pointerEvents is deprecated. Use style.pointerEvents',
@@ -278,7 +273,12 @@ function RootLayoutInner() {
   }, [activeUser?.id]);
 
   // Valores compartidos de Reanimated
-  const splashOpacity = useSharedValue(1);
+  const [splashFading, setSplashFading] = useState(false);
+  useEffect(() => {
+    if (!splashFading) return;
+    const timer = setTimeout(() => setShowSplash(false), 600);
+    return () => clearTimeout(timer);
+  }, [splashFading]);
   const splashFinishedRef = useRef(false);
 
   // Marca el fin del splash y avisa a la app: la música de fondo de la
@@ -294,11 +294,7 @@ function RootLayoutInner() {
       window.dispatchEvent(new CustomEvent('wps5-splash-done'));
     }
     soundService.playBackground().catch(() => { });
-    splashOpacity.value = withTiming(0, { duration: 600 }, (finished) => {
-      if (finished) {
-        runOnJS(setShowSplash)(false);
-      }
-    });
+    setSplashFading(true);
   };
 
   // Listener global de skip: cualquier tecla, clic o botón de mando
@@ -451,7 +447,7 @@ function RootLayoutInner() {
     }
 
     splashFinishedRef.current = false;
-    splashOpacity.value = 1;
+    setSplashFading(false);
     setShowSplash(true);
 
     if (!hasBootVideo) {
@@ -464,9 +460,7 @@ function RootLayoutInner() {
   }, [isOverlayMode, hasBootVideo, customBootActive]);
 
   // Estilos animados
-  const animatedSplashStyle = useAnimatedStyle(() => ({
-    opacity: splashOpacity.value,
-  }));
+  const animatedSplashStyle = transition({ opacity: splashFading ? 0 : 1 }, 'opacity', 600);
 
   const transparentTheme = {
     ...(colorScheme === 'dark' ? DarkTheme : DefaultTheme),
@@ -596,7 +590,7 @@ function RootLayoutInner() {
             )}
 
             {!activeUser && showSplash && (
-              <Animated.View style={[
+              <View style={[
                 StyleSheet.absoluteFillObject,
                 styles.splashContainer,
                 animatedSplashStyle
@@ -620,7 +614,7 @@ function RootLayoutInner() {
                     contentFit="contain"
                   />
                 )}
-              </Animated.View>
+              </View>
             )}
             {!activeUser && <StatusBar style="light" />}
 

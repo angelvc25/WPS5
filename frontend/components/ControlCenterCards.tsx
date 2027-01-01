@@ -1,3 +1,4 @@
+import { animation, transition, usePresence } from '@/components/launcherMotion';
 import React, { useEffect } from 'react';
 import {
   StyleSheet,
@@ -11,16 +12,7 @@ import {
   TextInput,
   useWindowDimensions,
 } from 'react-native';
-import Animated, {
-  FadeIn,
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  withDelay,
-  Easing,
-  interpolate,
-  runOnJS,
-} from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { fetchSteamGridData } from '../services/steamGridService';
@@ -201,7 +193,7 @@ function AnimatedCard({
   const [focusedDiscoverIndex, setFocusedDiscoverIndex] = React.useState(0);
   const [focusedDiscoverTip, setFocusedDiscoverTip] = React.useState(0);
   const [isDiscoverLightboxOpen, setIsDiscoverLightboxOpen] = React.useState(false);
-  const discoverLightboxAnim = useSharedValue(0);
+  const lightbox = usePresence(isDiscoverLightboxOpen, 220);
   const scrollRef = React.useRef<ScrollView>(null);
   const [realNews, setRealNews] = React.useState<SteamNewsItem[]>([]);
   const [mediaControlFocus, setMediaControlFocus] = React.useState(1);
@@ -210,37 +202,18 @@ function AnimatedCard({
 
   const openDiscoverLightbox = () => {
     setIsDiscoverLightboxOpen(true);
-    discoverLightboxAnim.value = withTiming(1, {
-      duration: 300,
-      easing: Easing.out(Easing.cubic),
-    });
     soundService.playActivation?.();
   };
 
   const closeDiscoverLightbox = () => {
-    discoverLightboxAnim.value = withTiming(0, {
-      duration: 220,
-      easing: Easing.in(Easing.cubic),
-    }, (finished) => {
-      if (finished) {
-        runOnJS(setIsDiscoverLightboxOpen)(false);
-      }
-    });
+    setIsDiscoverLightboxOpen(false);
     soundService.playBack?.();
   };
 
-  const lightboxBackdropStyle = useAnimatedStyle(() => ({
-    opacity: discoverLightboxAnim.value,
-  }));
-
-  const lightboxImageAnimStyle = useAnimatedStyle(() => {
-    const scale = interpolate(discoverLightboxAnim.value, [0, 1], [0.55, 1.0]);
-    const translateY = interpolate(discoverLightboxAnim.value, [0, 1], [40, 0]);
-    return {
-      opacity: discoverLightboxAnim.value,
-      transform: [{ translateY }, { scale }],
-    };
-  });
+  const lightboxImageAnimStyle = transition({
+    opacity: lightbox.shown ? 1 : 0,
+    transform: [{ translateY: lightbox.shown ? 0 : 40 }, { scale: lightbox.shown ? 1 : 0.55 }],
+  }, 'opacity transform', isDiscoverLightboxOpen ? 300 : 220, isDiscoverLightboxOpen ? 'ease-out' : 'ease-in');
 
   const { activeUser } = useUser();
   const [captureImage, setCaptureImage] = React.useState<string | null>(null);
@@ -372,7 +345,6 @@ function AnimatedCard({
       setSelectedDiscoverCategory(null);
       setFocusedDiscoverTip(0);
       setIsDiscoverLightboxOpen(false);
-      discoverLightboxAnim.value = 0;
       if (card.type === 'nowPlaying') setMediaControlFocus(1);
     }
   }, [isExpanded, card.type]);
@@ -1301,7 +1273,7 @@ function AnimatedCard({
       </Modal>
 
       {/* Discover Tip Fullscreen Image Modal with Smooth Growth Animation from Initial Position to Side */}
-      {isDiscoverLightboxOpen && (
+      {lightbox.mounted && (
         <Modal visible={true} transparent animationType="none">
           <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'transparent' }]} pointerEvents="box-none">
             {/* Transparent click catcher to close when clicking outside */}
@@ -1310,7 +1282,7 @@ function AnimatedCard({
               onPress={closeDiscoverLightbox}
             />
 
-            <Animated.View
+            <View
               style={[
                 {
                   position: 'absolute',
@@ -1455,7 +1427,7 @@ function AnimatedCard({
                   <Ionicons name="close" size={20} color="#FFF" />
                 </TouchableOpacity>
               </View>
-            </Animated.View>
+            </View>
           </View>
         </Modal>
       )}
@@ -1632,21 +1604,10 @@ export function NowPlayingCardBody({
 }
 
 function NewsRow({ title, desc, tag, date, imageUri, icon, color, enterDelay, isFocused }: NewsRowProps) {
-  const translateX = useSharedValue(-20);
-  const opacity = useSharedValue(0);
-
-  useEffect(() => {
-    translateX.value = withDelay(enterDelay, withTiming(0, { duration: 300, easing: Easing.out(Easing.cubic) }));
-    opacity.value = withDelay(enterDelay, withTiming(1, { duration: 300 }));
-  }, []);
-
-  const style = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateX: translateX.value }],
-  }));
+  const style = animation(`wps5News 300ms ease-out ${enterDelay}ms backwards`);
 
   return (
-    <Animated.View style={[styles.newsItem, style, isFocused && { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
+    <View style={[styles.newsItem, style, isFocused && { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
       <View style={{ flex: 1, flexDirection: 'row', gap: 14 }}>
         <View style={[styles.newsThumb, color ? { backgroundColor: color } : { backgroundColor: '#1a1a1a' }, { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }]}>
           {imageUri ? (
@@ -1671,7 +1632,7 @@ function NewsRow({ title, desc, tag, date, imageUri, icon, color, enterDelay, is
           size={13}
         />
       )}
-    </Animated.View>
+    </View>
   );
 }
 

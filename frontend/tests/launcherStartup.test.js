@@ -56,6 +56,57 @@ test('El carrusel conserva la posición al repetir e invertir la dirección', ()
   assert.equal(frame, undefined);
 });
 
+test('Los paneles animan la primera apertura y cancelan la salida al reabrir', async t => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<main></main>');
+  global.window = dom.window;
+  global.document = dom.window.document;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const main = document.querySelector('main');
+  const root = require('react-dom/client').createRoot(main);
+  t.after(async () => {
+    await React.act(() => root.unmount());
+    dom.window.close();
+    delete global.window;
+    delete global.document;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+  let frame, timeout;
+  const { usePresence, transition } = load('../components/launcherMotion.ts', {}, {
+    requestAnimationFrame: fn => (frame = fn),
+    cancelAnimationFrame: () => { frame = undefined; },
+    setTimeout: fn => (timeout = fn),
+    clearTimeout: () => { timeout = undefined; },
+  });
+  function Panel({ open }) {
+    const { mounted, shown } = usePresence(open, 200);
+    return mounted ? React.createElement('div', {
+      style: transition({ opacity: shown ? 1 : 0 }, 'opacity transform', 200),
+    }) : null;
+  }
+  const render = open => React.act(() => root.render(React.createElement(Panel, { open })));
+  const advance = () => React.act(() => { frame(); });
+  await render(true);
+  const panel = main.firstChild;
+  assert.match(panel.style.transition, /opacity 200ms.*transform 200ms/);
+  await advance();
+  assert.equal(panel.style.opacity, '0');
+  await advance();
+  assert.equal(panel.style.opacity, '1');
+  await render(false);
+  assert.equal(panel.style.opacity, '0');
+  assert.equal(typeof timeout, 'function');
+  await render(true);
+  assert.equal(timeout, undefined);
+  await advance();
+  await advance();
+  assert.equal(main.firstChild, panel);
+  assert.equal(panel.style.opacity, '1');
+  await render(false);
+  await React.act(() => timeout());
+  assert.equal(main.firstChild, null);
+});
+
 test('Reanimated recibe los cambios de movimiento del sistema sin recargar', async t => {
   const { JSDOM } = require('jsdom');
   const dom = new JSDOM('');
@@ -616,7 +667,7 @@ test('Music scales its original 580 by 660 layout as a unit', () => {
     const metrics = controlMetrics(width, width * 9 / 16);
     const Music = load('../components/MusicExpandedCard.tsx', {
       'react-native': native,
-      'react-native-reanimated': { View: native.View, useSharedValue: value => ({ value }), useAnimatedStyle: fn => fn() },
+      '@/components/launcherMotion': load('../components/launcherMotion.ts'),
       './ControlPanel': { useControlBar: () => metrics },
       '@expo/vector-icons': { Ionicons: () => null },
       './PSIcon': () => null, '@/constants/psIcons': { PSIcons: {} },
@@ -657,8 +708,7 @@ test('Power and overlay actions use the shared panel and closing a game requires
   const empty = () => null;
   const mocks = {
     'react-native': native, '@expo/vector-icons': { Ionicons: empty },
-    'react-native-reanimated': { View: native.View, useSharedValue: value => ({ value }),
-      useAnimatedStyle: fn => fn(), withTiming: value => value, Easing: { out: empty } },
+    '@/components/launcherMotion': load('../components/launcherMotion.ts'),
     'expo-blur': { BlurView: native.View },
     '@/contexts/LanguageContext': { useTranslation: () => ({ t: key => key }) },
     '@/services/soundService': { soundService: { playNavigation: empty } },

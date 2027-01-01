@@ -1,13 +1,8 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { transition, usePresence } from '@/components/launcherMotion';
+import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  runOnJS,
-  LinearTransition,
-} from 'react-native-reanimated';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 import { toastService, ToastOptions } from '@/services/toastService';
 import { soundService } from '@/services/soundService';
 
@@ -22,33 +17,18 @@ interface ToastData {
 }
 
 function ToastItem({ toast, onRemove }: { toast: ToastData; onRemove: (id: string) => void }) {
-  const opacity = useSharedValue(0);
-  const translateX = useSharedValue(24);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const hide = useCallback(() => {
-    opacity.value = withTiming(0, { duration: 280 });
-    translateX.value = withTiming(24, { duration: 280 }, (finished) => {
-      if (finished) runOnJS(onRemove)(toast.id);
-    });
-  }, [toast.id, opacity, translateX, onRemove]);
-
+  const [visible, setVisible] = useState(true);
+  const { shown } = usePresence(visible, 280);
   useEffect(() => {
-    opacity.value = withTiming(1, { duration: 280 });
-    translateX.value = withTiming(0, { duration: 280 });
+    const timer = visible
+      ? setTimeout(() => setVisible(false), toast.duration ?? DEFAULT_TOAST_DURATION_MS)
+      : setTimeout(() => onRemove(toast.id), 280);
+    return () => clearTimeout(timer);
+  }, [visible, toast.id, toast.duration, onRemove]);
 
-    const duration = toast.duration ?? DEFAULT_TOAST_DURATION_MS;
-    timerRef.current = setTimeout(hide, duration);
-
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [hide, opacity, translateX, toast.duration]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateX: translateX.value }],
-  }));
+  const animatedStyle = transition({
+    opacity: shown ? 1 : 0, transform: [{ translateX: shown ? 0 : 24 }],
+  }, 'opacity transform', 280);
 
   return (
     <Animated.View
@@ -56,7 +36,7 @@ function ToastItem({ toast, onRemove }: { toast: ToastData; onRemove: (id: strin
       style={styles.toastItemContainer}
       pointerEvents="none"
     >
-      <Animated.View style={animatedStyle}>
+      <View style={animatedStyle}>
       <View style={styles.toast}>
         <div
           style={{
@@ -86,7 +66,7 @@ function ToastItem({ toast, onRemove }: { toast: ToastData; onRemove: (id: strin
         ) : null}
         <Text style={styles.label}>{toast.message}</Text>
       </View>
-      </Animated.View>
+      </View>
     </Animated.View>
   );
 }

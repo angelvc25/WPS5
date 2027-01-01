@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect } from 'react';
+import { animation } from '@/components/launcherMotion';
+import React from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { type SteamMediaItem } from '../../services/steamMediaService';
 import { ResizeMode, Video } from '../AppVideo';
 import YoutubePlayer from '../YoutubePlayer';
@@ -14,48 +14,19 @@ const DetailLightboxImage = React.memo(({
   uri: string;
   thumbnail?: string;
 }) => {
-  const opacity = useSharedValue(0);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }));
-
-  const animateIn = useCallback(() => {
-    opacity.value = withTiming(1, { duration: 300, easing: Easing.out(Easing.cubic) });
-  }, [opacity]);
-
-  useEffect(() => {
-    animateIn();
-  }, [animateIn]);
+  const animatedStyle = animation('wps5Fade 300ms ease-out');
 
   return (
-    <Animated.View style={[{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }, animatedStyle]}>
-      {Platform.OS === 'web' && (
-        <style>
-          {`
-            @keyframes wps5-lightbox-fade {
-              0% { opacity: 0; }
-              100% { opacity: 1; }
-            }
-          `}
-        </style>
-      )}
+    <View style={[{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }, animatedStyle]}>
       <Image
         source={{ uri }}
         placeholder={thumbnail ? { uri: thumbnail } : undefined}
         placeholderContentFit="contain"
-        style={[
-          { width: '100%', height: '100%' },
-          Platform.OS === 'web' && ({
-            animation: 'wps5-lightbox-fade 300ms ease-out both',
-          } as any),
-        ]}
+        style={{ width: '100%', height: '100%' }}
         contentFit="contain"
         cachePolicy="memory-disk"
-        onLoad={animateIn}
-        onError={animateIn}
       />
-    </Animated.View>
+    </View>
   );
 });
 DetailLightboxImage.displayName = 'DetailLightboxImage';

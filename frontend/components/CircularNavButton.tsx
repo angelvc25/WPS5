@@ -1,7 +1,7 @@
-import React, { useEffect } from 'react';
+import { transition } from '@/components/launcherMotion';
+import React from 'react';
 import { StyleSheet, TouchableOpacity, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
 interface CircularNavButtonProps {
   icon: string;
@@ -11,28 +11,17 @@ interface CircularNavButtonProps {
 }
 
 export default function CircularNavButton({ icon, label, isActive, onPress }: CircularNavButtonProps) {
-  const scale = useSharedValue(1);
-  const glowOpacity = useSharedValue(0);
-
-  useEffect(() => {
-    scale.value = withTiming(isActive ? 1.15 : 1, { duration: 250 });
-    glowOpacity.value = withTiming(isActive ? 1 : 0, { duration: 250 });
-  }, [isActive]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
+  const animatedStyle = transition({
+    transform: [{ scale: isActive ? 1.15 : 1 }],
     borderColor: isActive ? '#00FFFF' : 'rgba(255, 255, 255, 0.15)',
     borderWidth: isActive ? 2 : 1,
-  }));
-
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: glowOpacity.value,
-  }));
+  }, 'transform border-color', 250);
+  const glowStyle = transition({ opacity: isActive ? 1 : 0 }, 'opacity', 250);
 
   return (
     <View style={styles.container}>
-      <Animated.View style={[styles.glowRing, glowStyle]} />
-      <Animated.View style={[styles.buttonWrapper, animatedStyle]}>
+      <View style={[styles.glowRing, glowStyle]} />
+      <View style={[styles.buttonWrapper, animatedStyle]}>
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={onPress}
@@ -44,7 +33,7 @@ export default function CircularNavButton({ icon, label, isActive, onPress }: Ci
             color={isActive ? '#00FFFF' : 'rgba(255, 255, 255, 0.7)'}
           />
         </TouchableOpacity>
-      </Animated.View>
+      </View>
       {isActive && (
         <View style={styles.tooltip}>
           <Text style={styles.tooltipText}>{label}</Text>

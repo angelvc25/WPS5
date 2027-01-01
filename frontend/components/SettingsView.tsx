@@ -1,3 +1,4 @@
+import { transition, usePresence } from '@/components/launcherMotion';
 import { Sweep, useTravel, rowMotion, panelMotion } from './FocusMotion';
 import { watchAudioConnections } from '@/services/audioDeviceService';
 import { PSIcons } from '@/constants/psIcons';
@@ -19,7 +20,6 @@ import {
   View,
   useWindowDimensions
 } from 'react-native';
-import Animated, { Easing, Extrapolation, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import {
   FIELD_SOURCE_OPTIONS,
   SOURCE_LABELS,
@@ -1209,52 +1209,14 @@ export default function SettingsView({
     onClose,
   ]);
 
-  const [renderMounted, setRenderMounted] = useState(visible);
-  const elementsAnim = useSharedValue(visible ? 1 : 0);
+  const { mounted, shown } = usePresence(visible, 160);
+  const duration = visible ? 320 : 160;
+  const settingsRootStyle = transition({ opacity: shown ? 1 : 0 }, 'opacity', duration);
+  const settingsElementsStyle = transition({
+    opacity: shown ? 1 : 0, transform: [{ scale: shown ? 1 : 0.96 }],
+  }, 'opacity transform', duration, visible ? 'cubic-bezier(.16,1,.3,1)' : 'ease-in');
 
-  useEffect(() => {
-    if (visible) {
-      setRenderMounted(true);
-      elementsAnim.value = 0;
-      elementsAnim.value = withTiming(1, {
-        duration: 320,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
-      });
-    } else if (renderMounted) {
-      elementsAnim.value = withTiming(
-        0,
-        {
-          duration: 160,
-          easing: Easing.bezier(0.4, 0, 0.2, 1),
-        },
-        (finished) => {
-          if (finished) {
-            runOnJS(setRenderMounted)(false);
-          }
-        }
-      );
-    }
-  }, [visible]);
-
-  const settingsRootStyle = useAnimatedStyle(() => ({
-    opacity: elementsAnim.value,
-  }));
-
-  const settingsElementsStyle = useAnimatedStyle(() => ({
-    opacity: elementsAnim.value,
-    transform: [
-      {
-        scale: interpolate(
-          elementsAnim.value,
-          [0, 1],
-          [0.96, 1],
-          Extrapolation.CLAMP
-        ),
-      },
-    ],
-  }));
-
-  if (!renderMounted && !visible) return null;
+  if (!mounted) return null;
 
   // Active user avatar URL
   const userAvatarUri =
@@ -2214,7 +2176,7 @@ export default function SettingsView({
   );
 
   return (
-    <Animated.View
+    <View
       style={[styles.fullScreenContainer, settingsRootStyle]}
     >
       {/* Background Video */}
@@ -2231,7 +2193,7 @@ export default function SettingsView({
       <View style={styles.darkOverlay} />
 
       {/* Main Container with Subtle Scale Pop-Up */}
-      <Animated.View style={[{ flex: 1 }, settingsElementsStyle]}>
+      <View style={[{ flex: 1 }, settingsElementsStyle]}>
         <View key={currentScreen} style={[styles.settingsBody, panelMotion as any]}>
           {currentScreen === 'main' && renderMainScreen()}
           {currentScreen === 'guide' && renderGuideScreen()}
@@ -2354,7 +2316,7 @@ export default function SettingsView({
             </View>
           </View>
         )}
-      </Animated.View>
+      </View>
 
       <VirtualKeyboard
         visible={showSplashVK && gamepadConnected}
@@ -2362,6 +2324,6 @@ export default function SettingsView({
         onChange={setSplashQuery}
         onClose={() => setShowSplashVK(false)}
       />
-    </Animated.View>
+    </View>
   );
 }

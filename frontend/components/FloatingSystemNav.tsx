@@ -1,9 +1,9 @@
+import { transition, usePresence } from '@/components/launcherMotion';
 import { OpenPanelIcon, useControlBar } from './ControlPanel';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, Pressable } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { useSharedValue, useAnimatedStyle, withTiming, Easing, runOnJS } from 'react-native-reanimated';
 import ControlCenterCards from './ControlCenterCards';
 import FriendsExpandedCard from './FriendsExpandedCard';
 import NotificationsExpandedCard from './NotificationsExpandedCard';
@@ -96,12 +96,10 @@ export default function FloatingSystemNav({
   onSelectPowerAction,
 }: FloatingSystemNavProps) {
   const { t } = useTranslation();
-  const opacity = useSharedValue(0);
-  const translateY = useSharedValue(50);
   // Mantiene el menú montado mientras termina la salida, sin leer un
   // SharedValue durante el render de React.
   const bar = useControlBar();
-  const [isRendered, setIsRendered] = useState(isFocused);
+  const { mounted: isRendered, shown } = usePresence(isFocused, 200);
 
   // Game Base – Friends expanded card (controlado por padre si se provee, sino local)
   const [internalFriendsOpen, setInternalFriendsOpen] = useState(false);
@@ -214,35 +212,19 @@ export default function FloatingSystemNav({
     soundService.playBack?.();
   };
 
-  useEffect(() => {
-    if (isFocused) {
-      setIsRendered(true);
-      opacity.value = withTiming(1, { duration: 250, easing: Easing.out(Easing.ease) });
-      translateY.value = withTiming(0, { duration: 250, easing: Easing.out(Easing.ease) });
-    } else {
-      opacity.value = withTiming(0, { duration: 200, easing: Easing.in(Easing.ease) }, (finished) => {
-        if (finished) runOnJS(setIsRendered)(false);
-      });
-      translateY.value = withTiming(50, { duration: 200, easing: Easing.in(Easing.ease) });
-    }
-  }, [isFocused]);
-
-  const overlayStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
+  const duration = isFocused ? 250 : 200;
+  const overlayStyle = transition({ opacity: shown ? 1 : 0 }, 'opacity', duration);
+  const menuStyle = transition({
+    opacity: shown ? 1 : 0,
+    transform: [{ translateY: shown ? 0 : 50 }],
     pointerEvents: isFocused ? 'auto' : 'none',
-  }));
-
-  const menuStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: translateY.value }],
-    pointerEvents: isFocused ? 'auto' : 'none',
-  }));
+  }, 'opacity transform', duration, isFocused ? 'ease-out' : 'ease-in');
 
   if (!isRendered) return null;
 
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 1000 }]} pointerEvents={isFocused ? 'auto' : 'none'}>
-      <Animated.View style={[StyleSheet.absoluteFill, overlayStyle]} pointerEvents="none">
+      <View style={[StyleSheet.absoluteFill, overlayStyle]} pointerEvents="none">
         {/* Gradient overlay: transparent top → deep black bottom */}
         {/* @ts-ignore */}
         <div
@@ -253,16 +235,16 @@ export default function FloatingSystemNav({
             pointerEvents: 'none',
           }}
         />
-      </Animated.View>
+      </View>
       {/* Backdrop to close — disabled while a card is expanded so controls stay clickable.
           Si la card de amigos está abierta, el backdrop no cierra el nav completo, solo la card
           (la card tiene su propio backdrop). */}
-      <Animated.View
+      <View
         style={[StyleSheet.absoluteFill, { opacity: 0 }]}
         pointerEvents={isFocused && !isCardExpanded && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && !accessoriesOpen && !isPowerOpen ? 'auto' : 'none'}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      </Animated.View>
+      </View>
 
       {/* Expanded Cards */}
       <FriendsExpandedCard isOpen={isFriendsOpen} onClose={handleCloseFriends} />
@@ -287,7 +269,7 @@ export default function FloatingSystemNav({
         index={10}
       />
 
-      <Animated.View style={[styles.menuContainer, { bottom: bar.bottom }, menuStyle, { zIndex: 2 }]}>
+      <View style={[styles.menuContainer, { bottom: bar.bottom }, menuStyle, { zIndex: 2 }]}>
         {isFocused && !isFriendsOpen && !isNotificationsOpen && !isMusicOpen && !isDownloadsOpen && !isSoundOpen && !accessoriesOpen && !isPowerOpen && (
           <ControlCenterCards
             isFocusedLayer={isFocused && navLevel === 1}
@@ -355,7 +337,7 @@ export default function FloatingSystemNav({
             );
           })}
         </BlurView>
-      </Animated.View>
+      </View>
     </View>
   );
 }

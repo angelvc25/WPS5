@@ -1,8 +1,9 @@
+import { animation, transition } from '@/components/launcherMotion';
 import { useTravel } from './FocusMotion';
 import { DownloadProgressFill } from './DownloadProgressFill';
 import { isRetroPlatform } from '@/constants/platforms';
 import { useTranslation } from '@/contexts/LanguageContext';
-import { useIntroReady, useLauncherSettled, useSplashDone } from '@/hooks/useLauncherSettled';
+import { useIntroReady, useSplashDone } from '@/hooks/useLauncherSettled';
 import type { SteamDownloadItem } from '@/hooks/useSteamDownloads';
 import { getSteamAppId, isSteamGame } from '@/services/steamLaunchService';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -10,7 +11,7 @@ import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { ConsoleItem } from '../app/(tabs)/index';
 import { animateCarousel } from '../services/carouselMotion';
 import AnimatedCardWrapper from './AnimatedCardWrapper';
@@ -20,13 +21,11 @@ import SpinningBorder, { SpinningBorderStyles } from './SpinningBorderConic';
 interface ConsoleCarouselProps {
   currentData: ConsoleItem[];
   activeIndex: number;
-  prevActiveIndex?: number;
   carouselKey: number;
   lastPlayedGame: ConsoleItem | null;
   focusArea: string;
   isContextMenuOpen: boolean;
   activeCardRef: React.RefObject<View | null>;
-  activeCardReady: SharedValue<boolean>;
   scrollRef: React.RefObject<ScrollView | null>;
   handleAppPress: (index: number, item: ConsoleItem) => void;
   openContextMenu: () => void;
@@ -37,7 +36,7 @@ interface ConsoleCarouselProps {
   RIGHT_PADDING: number;
   media: ConsoleItem[];
   games: ConsoleItem[];
-  collapseAnim: SharedValue<number>;
+  collapsed: boolean;
   downloadsByAppId?: Map<string, SteamDownloadItem>;
   isLaunching?: boolean;
 }
@@ -96,12 +95,6 @@ const CarouselCardImage = React.memo(function CarouselCardImage({
     />
   );
 });
-
-// Tiempos de la transición del spinning border al cambiar de juego (ms).
-// Sube/baja estos valores para hacerla más o menos evidente.
-const SPIN_OUT_MS = 150;  // desaparece
-const SPIN_GAP_MS = 100;  // pausa sin borde visible
-const SPIN_IN_MS = 200;   // reaparece en el nuevo juego
 
 const renderPlatformBadge = (item: ConsoleItem, lastPlayedGame: ConsoleItem | null) => {
   const platformSource = item.isLastPlayed ? (lastPlayedGame ?? item) : item;
@@ -210,7 +203,6 @@ interface CarouselCardItemProps {
   openContextMenu: () => void;
   handleAppPress: (index: number, item: ConsoleItem) => void;
   activeCardRef: React.RefObject<View | null>;
-  activeCardReady: SharedValue<boolean>;
   lastPlayedGame: ConsoleItem | null;
   downloadsByAppId?: Map<string, SteamDownloadItem>;
   favoriteMedia: ConsoleItem[];
@@ -234,7 +226,6 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
   openContextMenu,
   handleAppPress,
   activeCardRef,
-  activeCardReady,
   lastPlayedGame,
   downloadsByAppId,
   favoriteMedia,
@@ -277,13 +268,13 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     cardContent = (
       <AnimatedCardWrapper cardSize={CARD_SIZE} key={`more-${carouselKey}`} isActive={isActive} style={{ opacity: 0.75 }} entryIndex={index}>
         <TouchableOpacity onPress={() => handleAppPress(index, item)} activeOpacity={0.9}>
-          <Animated.View style={isActive ? activeImageStyle : inactiveImageStyle}>
+          <View style={isActive ? activeImageStyle : inactiveImageStyle}>
             {libraryContent}
-          </Animated.View>
+          </View>
           {isActive && (
-            <Animated.View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
+            <View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
               <SpinningBorder size={CARD_SIZE} />
-            </Animated.View>
+            </View>
           )}
         </TouchableOpacity>
       </AnimatedCardWrapper>
@@ -312,9 +303,9 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
             </View>
           </View>
           {isActive && (
-            <Animated.View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
+            <View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
               <SpinningBorder size={CARD_SIZE} />
-            </Animated.View>
+            </View>
           )}
         </TouchableOpacity>
       </AnimatedCardWrapper>
@@ -343,9 +334,9 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
             </View>
           </View>
           {isActive && (
-            <Animated.View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
+            <View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
               <SpinningBorder size={CARD_SIZE} />
-            </Animated.View>
+            </View>
           )}
         </TouchableOpacity>
       </AnimatedCardWrapper>
@@ -358,9 +349,9 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
             <MaterialCommunityIcons name="history" size={32} color={isActive ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.2)"} />
           </BlurView>
           {isActive && (
-            <Animated.View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
+            <View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
               <SpinningBorder size={CARD_SIZE} />
-            </Animated.View>
+            </View>
           )}
         </TouchableOpacity>
       </AnimatedCardWrapper>
@@ -393,13 +384,13 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     cardContent = (
       <AnimatedCardWrapper cardSize={CARD_SIZE} key={`${item.id}-${carouselKey}`} isActive={isActive} style={{ opacity: customOpacity }} entryIndex={index} syncedCard={storeGame && carouselKey === 0}>
         <TouchableOpacity onPress={() => handleAppPress(index, item)} activeOpacity={0.9}>
-          <Animated.View style={isActive ? activeImageStyle : inactiveImageStyle}>
+          <View style={isActive ? activeImageStyle : inactiveImageStyle}>
             {cardImage}
-          </Animated.View>
+          </View>
           {isActive && (
-            <Animated.View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
+            <View style={[spinningBorderContainerStyle, spinningBorderStyle]}>
               <SpinningBorder size={CARD_SIZE} />
-            </Animated.View>
+            </View>
           )}
         </TouchableOpacity>
       </AnimatedCardWrapper>
@@ -410,11 +401,6 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
     <View
       ref={isActive ? (activeCardRef as any) : null}
       key={item.id}
-      onLayout={() => {
-        if (isActive) {
-          activeCardReady.value = true;
-        }
-      }}
       style={{
         position: 'relative',
         overflow: 'visible',
@@ -481,6 +467,7 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
   if (prev.index !== next.index) return false;
   if (prev.isActive !== next.isActive) return false;
   if (next.isActive) {
+    if (prev.spinningBorderStyle !== next.spinningBorderStyle) return false;
     if (prev.focusArea !== next.focusArea) return false;
     if (prev.isContextMenuOpen !== next.isContextMenuOpen) return false;
     if (prev.titleText !== next.titleText) return false;
@@ -505,13 +492,11 @@ const CarouselCardItem = React.memo(function CarouselCardItem({
 const ConsoleCarouselComponent = ({
   currentData,
   activeIndex,
-  prevActiveIndex = -1,
   carouselKey,
   lastPlayedGame,
   focusArea,
   isContextMenuOpen,
   activeCardRef,
-  activeCardReady,
   scrollRef,
   handleAppPress,
   openContextMenu,
@@ -522,7 +507,7 @@ const ConsoleCarouselComponent = ({
   RIGHT_PADDING,
   media,
   games,
-  collapseAnim,
+  collapsed,
   downloadsByAppId,
   isLaunching = false,
 }: ConsoleCarouselProps) => {
@@ -539,110 +524,17 @@ const ConsoleCarouselComponent = ({
   const favoriteMedia = React.useMemo(() => media.filter(m => m.isFavorite), [media]);
   const favoriteGames = React.useMemo(() => games.filter(g => g.isFavorite), [games]);
 
-  const activeImageStyle = useAnimatedStyle(() => ({
-    opacity: 1 - collapseAnim.value,
-  }));
-
-  const inactiveImageStyle = useAnimatedStyle(() => ({
-    opacity: 1,
-  }));
-
-  // Spinning border transition:
-  // - Fades out when leaving, fades in when entering.
-  // - Al seleccionar/lanzar el juego: se expande hacia afuera (scale 1 -> 1.15) y desaparece (opacity 1 -> 0).
-  // - Al bajar de la barra de navegación al carrusel o subir desde el gameinfopanel: animación contraria
-  //   (se comprime de scale 1.15 -> 1 y reaparece opacity 0 -> 1 dando la impresión que el spinning encierra el juego).
-  // Arranque: hasta que el launcher se asienta, el borde cambia sin animar.
-  const launcherSettled = useLauncherSettled();
-  const launcherSettledRef = React.useRef(launcherSettled);
-  launcherSettledRef.current = launcherSettled;
-  const anim = (to: number, cfg?: any) => (launcherSettledRef.current ? withTiming(to, cfg) : to);
-
-  const isCarouselFocused = focusArea === 'main_carousel';
-  const spinningBorderOpacity = useSharedValue(isCarouselFocused && !isLaunching && !isContextMenuOpen ? 1 : 0);
-  const spinningBorderScale = useSharedValue(isCarouselFocused ? 1 : 1.15);
-  const prevFocusAreaRef = React.useRef(focusArea);
   const travel = useTravel(activeIndex, Infinity);
-  const prevActiveIndexRef = React.useRef(prevActiveIndex);
-  const spinTimeoutRef = React.useRef<any>(null);
-  const justEnteredCarouselRef = React.useRef(false);
-
-  React.useEffect(() => {
-    const isFocused = focusArea === 'main_carousel';
-    const wasFocused = prevFocusAreaRef.current === 'main_carousel';
-    prevFocusAreaRef.current = focusArea;
-
-    if (isLaunching || isContextMenuOpen) {
-      if (spinTimeoutRef.current) clearTimeout(spinTimeoutRef.current);
-      spinningBorderScale.value = anim(1.15, { duration: 320, easing: Easing.out(Easing.cubic) });
-      spinningBorderOpacity.value = anim(0, { duration: 380, easing: Easing.out(Easing.quad) });
-      justEnteredCarouselRef.current = false;
-      return;
-    }
-
-    if (!isFocused) {
-      // Al salir del carrusel (subir a barra de navegación o bajar al gameinfopanel):
-      // El spinning se expande y desaparece de forma similar a cuando se lanza un juego
-      if (spinTimeoutRef.current) clearTimeout(spinTimeoutRef.current);
-      spinningBorderScale.value = anim(1.15, { duration: 320, easing: Easing.out(Easing.cubic) });
-      spinningBorderOpacity.value = anim(0, { duration: 380, easing: Easing.out(Easing.quad) });
-      justEnteredCarouselRef.current = false;
-      return;
-    }
-
-    // A partir de aquí: el carrusel tiene el foco (isFocused === true) y no se está lanzando ni menú abierto
-    if (!wasFocused) {
-      // Entrada al carrusel: al bajar de la barra de navegación o al subir desde el gameinfopanel.
-      // Animación contraria a abrir un juego: se comprime desde 1.15 a 1 y reaparece (opacity 0 -> 1)
-      // dando la impresión de que el spinning reaparece y encierra el juego.
-      if (spinTimeoutRef.current) clearTimeout(spinTimeoutRef.current);
-      justEnteredCarouselRef.current = true;
-      spinningBorderScale.value = 1.15;
-      spinningBorderOpacity.value = 0;
-      spinningBorderScale.value = anim(1, { duration: 320, easing: Easing.out(Easing.cubic) });
-      spinningBorderOpacity.value = anim(1, { duration: 380, easing: Easing.out(Easing.quad) });
-    } else {
-      // Ya estaba en el carrusel y volvió de context menu o launch cancelado
-      spinningBorderScale.value = anim(1, { duration: 250 });
-      spinningBorderOpacity.value = anim(1, { duration: 250 });
-      justEnteredCarouselRef.current = false;
-    }
-  }, [focusArea, isLaunching, isContextMenuOpen]);
-
-  React.useEffect(() => {
-    if (isLaunching || isContextMenuOpen || focusArea !== 'main_carousel') {
-      prevActiveIndexRef.current = activeIndex;
-      return;
-    }
-    // Si acaba de entrar desde afuera, la animación de compresión ya se está ejecutando
-    if (justEnteredCarouselRef.current) {
-      justEnteredCarouselRef.current = false;
-      prevActiveIndexRef.current = activeIndex;
-      return;
-    }
-    if (prevActiveIndexRef.current !== activeIndex && prevActiveIndexRef.current !== -1) {
-      if (spinTimeoutRef.current) clearTimeout(spinTimeoutRef.current);
-      // Desaparece en la tarjeta anterior: se expande levemente y se desvanece.
-      spinningBorderScale.value = withTiming(1, { duration: SPIN_OUT_MS, easing: Easing.out(Easing.cubic) });
-      spinningBorderOpacity.value = withTiming(0, { duration: SPIN_OUT_MS, easing: Easing.out(Easing.quad) });
-      // Tras una pausa breve (el borde se "ve" ausente), reaparece en la nueva
-      // tarjeta comprimiéndose de 1.12 -> 1 y haciendo fade-in, como si la enmarcara.
-      spinTimeoutRef.current = setTimeout(() => {
-        spinningBorderScale.value = 1;
-        spinningBorderScale.value = withTiming(1, { duration: SPIN_IN_MS, easing: Easing.out(Easing.cubic) });
-        spinningBorderOpacity.value = withTiming(1, { duration: SPIN_IN_MS, easing: Easing.out(Easing.quad) });
-      }, SPIN_OUT_MS + SPIN_GAP_MS);
-    }
-    prevActiveIndexRef.current = activeIndex;
-    return () => {
-      if (spinTimeoutRef.current) clearTimeout(spinTimeoutRef.current);
-    };
-  }, [activeIndex, isLaunching, isContextMenuOpen, focusArea]);
-
-  const spinningBorderStyle = useAnimatedStyle(() => ({
-    opacity: spinningBorderOpacity.value,
-    transform: [{ scale: spinningBorderScale.value }],
-  }));
+  const activeImageStyle = transition({ opacity: collapsed ? 0 : 1 }, 'opacity', 300);
+  const inactiveImageStyle = undefined;
+  const showBorder = focusArea === 'main_carousel' && !isLaunching && !isContextMenuOpen;
+  const spinningBorderStyle = React.useMemo(() => ({
+    ...transition({
+      opacity: showBorder ? 1 : 0,
+      transform: [{ scale: showBorder ? 1 : 1.15 }],
+    }, 'opacity transform', 320, 'ease-out'),
+    ...animation('wps5Fade 200ms ease-out 250ms backwards'),
+  }), [showBorder]);
 
   // Container style for the spinning border wrapper - ensures proper positioning context
   const spinningBorderContainerStyle = React.useMemo(() => ({
@@ -734,7 +626,6 @@ const ConsoleCarouselComponent = ({
               openContextMenu={openContextMenu}
               handleAppPress={handleAppPress}
               activeCardRef={activeCardRef}
-              activeCardReady={activeCardReady}
               lastPlayedGame={lastPlayedGame}
               downloadsByAppId={downloadsByAppId}
               favoriteMedia={favoriteMedia}

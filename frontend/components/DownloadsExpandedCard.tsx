@@ -1,3 +1,4 @@
+import { animation } from '@/components/launcherMotion';
 import { ControlPanel, PanelFocus, panelRow, panelHeader, panelTitle } from './ControlPanel';
 import { useTravel } from './FocusMotion';
 import { DownloadProgressFill } from './DownloadProgressFill';
@@ -17,14 +18,6 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import Animated, {
-    Easing,
-    useAnimatedStyle,
-    useSharedValue,
-    withRepeat,
-    withSequence,
-    withTiming,
-} from 'react-native-reanimated';
 import PSIcon from './PSIcon';
 
 interface DownloadsExpandedCardProps {
@@ -70,26 +63,15 @@ function getTimeSince(timestamp: number): string {
 
 /** Animated indeterminate progress bar matching the existing Steam bar style. */
 function IndeterminateBar() {
-  const translateX = useSharedValue(-1);
-  React.useEffect(() => {
-    translateX.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
-        withTiming(-1, { duration: 0 })
-      ),
-      -1,
-      false
-    );
-  }, []);
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: `${translateX.value * 100}%` as unknown as number }],
+  const animStyle = {
+    ...animation('wps5Shimmer 1200ms ease-in-out infinite'),
     width: '45%',
     height: '100%',
     backgroundColor: '#fff',
     borderRadius: 2,
     opacity: 0.85,
-  }));
-  return <Animated.View style={animStyle} />;
+  } as const;
+  return <View style={animStyle} />;
 }
 
 export default function DownloadsExpandedCard({

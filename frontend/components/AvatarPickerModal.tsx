@@ -12,14 +12,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Video, ResizeMode } from '@/components/AppVideo';
-import Animated, {
-  FadeIn,
-  FadeOut,
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { soundService } from '@/services/soundService';
 import RadarFocusWrapper from './RadarFocusWrapper';
@@ -66,22 +59,10 @@ const AvatarTile = React.memo<AvatarTileProps>(({
   onMouseEnter,
 }) => {
   const [isLoaded, setIsLoaded] = useState(false);
-  const scale = useSharedValue(1);
 
   useEffect(() => {
     setIsLoaded(false);
   }, [previewUri]);
-
-  useEffect(() => {
-    scale.value = withTiming(isFocused ? 1 : 1, {
-      duration: 260,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [isFocused]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
 
   const radarSize = Math.round(tileSize + tileSize * 0.16);
 
@@ -95,7 +76,7 @@ const AvatarTile = React.memo<AvatarTileProps>(({
         zIndex: isFocused ? 10 : 1,
       }}
     >
-      <Animated.View style={animatedStyle}>
+      <View>
         <RadarFocusWrapper
           id={`avatar-${previewUri}`}
           isFocused={isFocused}
@@ -140,7 +121,7 @@ const AvatarTile = React.memo<AvatarTileProps>(({
             )}
           </TouchableOpacity>
         </RadarFocusWrapper>
-      </Animated.View>
+      </View>
     </View>
   );
 });
