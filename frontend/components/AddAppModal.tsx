@@ -10,7 +10,7 @@ import { PSIcons } from '@/constants/psIcons';
 import VirtualKeyboard from './VirtualKeyboard';
 import { Sweep, SpinningBorder, useTravel } from './FocusMotion';
 import { Image } from 'expo-image';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useUser } from '@/contexts/UserContext';
 import { fetchSteamInfo } from '@/services/steamDescriptionService';
 import { fetchPsnMetadata, psnLocaleForLanguage, isPsnEligiblePlatform } from '@/services/psnMetadataService';
@@ -701,8 +701,14 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
         setFolder(prev.folder);
         setFiles([]);
         setPosition(prev.position);
-      } else setPicker(null);
-    } else if (review) {
+      } else {
+        setPicker(null);
+        setReading(false);
+        if (filePicker) setAction(current ? null : 0);
+      }
+      return;
+    }
+    if (review) {
       setReview(false);
       setIndex(
         Math.max(
@@ -718,15 +724,26 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
       setAction(null);
     } else onClose();
   };
-  useEffect(() => {
+  // Actualizar la captura antes de pintar cada nivel, incluso mientras se lee una carpeta.
+  useLayoutEffect(() => {
     if (Platform.OS !== 'web' || field) return;
+    function keyup(event: KeyboardEvent) {
+      if (event.key === 'Escape') event.stopImmediatePropagation();
+    }
+    function mouseBack(event: MouseEvent) {
+      if (event.button !== 3) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.type === 'mouseup') back();
+    }
     function keydown(event: KeyboardEvent) {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const goBack = event.key === 'BrowserBack' || (event.altKey && event.key === 'ArrowLeft');
+      if (!goBack && (event.altKey || event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       const k = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-      if (busy.current || (event.repeat && !k.startsWith('Arrow'))) return;
-      if (['Escape', 'Backspace', 'b'].includes(k)) {
+      if (busy.current || (event.repeat && (goBack || !k.startsWith('Arrow')))) return;
+      if (goBack || ['Escape', 'Backspace', 'b'].includes(k)) {
         back();
         return;
       }
@@ -773,7 +790,15 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
       soundService.playNavigation();
     }
     window.addEventListener('keydown', keydown, true);
-    return () => window.removeEventListener('keydown', keydown, true);
+    window.addEventListener('keyup', keyup, true);
+    window.addEventListener('mousedown', mouseBack, true);
+    window.addEventListener('mouseup', mouseBack, true);
+    return () => {
+      window.removeEventListener('keydown', keydown, true);
+      window.removeEventListener('keyup', keyup, true);
+      window.removeEventListener('mousedown', mouseBack, true);
+      window.removeEventListener('mouseup', mouseBack, true);
+    };
   });
   const title = picker ? labels[picker] : review ? t('importGames.selected') : t('importGames.library');
   const hint = picker ? folder : current?.path;
@@ -813,7 +838,7 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={Platform.OS === 'web' ? undefined : back}>
-      <View style={{ flex: 1, backgroundColor: '#070a10', justifyContent: 'center', alignItems: 'center' }}>
+      <View nativeID="wps-add-app-modal" style={{ flex: 1, backgroundColor: '#070a10', justifyContent: 'center', alignItems: 'center' }}>
         <Image
           source={require('@/assets/images/gamesGrid.png')}
           contentFit="cover"

@@ -479,8 +479,10 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
   });
   let navigation;
   const changes = [];
-  function Launcher({ source = 'steam' }) {
+  function Launcher({ source = 'steam', importer }) {
     navigation = useFocusNavigation({
+      isAddModalVisible: importer === 'widget',
+      isSystemNavCardExpanded: importer === 'card',
       activeUser: { settings: { storeSource: source } },
       currentData: [{ id: '1' }, { id: '5' }],
       libraryGridRef: { current: null },
@@ -491,7 +493,7 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
       resetInteraction() {},
       setInputMode() {},
     });
-    return null;
+    return importer === 'card' ? React.createElement('div', { id: 'wps-add-app-modal' }) : null;
   }
   await act(async () => root.render(React.createElement(Launcher)));
   await act(async () => navigation.setFocusArea('game_panel'));
@@ -505,4 +507,10 @@ test('Navegación con eventos del mando, guardados por perfil, apertura y salida
   await act(async () => navigation.setFocusArea('main_carousel'));
   await press('e');
   assert.deepEqual(changes, ['Media']);
+  for (const importer of ['widget', 'card']) {
+    await act(async () => root.render(React.createElement(Launcher, { importer })));
+    await press('Escape');
+    await press('e');
+    assert.deepEqual(changes, ['Media']);
+  }
 });

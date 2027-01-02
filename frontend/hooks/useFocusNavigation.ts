@@ -388,6 +388,8 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
     const onKeyDown = (e: KeyboardEvent) => {
       // Leer siempre desde las refs para acceder al estado actual sin re-registrar el listener
       const o = optionsRef.current;
+      // La tarjeta monta su propio importador sin activar isAddModalVisible.
+      if (o.isAddModalVisible || (o.isSystemNavCardExpanded && document.getElementById('wps-add-app-modal'))) return;
       const fa = focusAreaRef.current;
       const fi = focusIndexRef.current;
       const ai = activeIndexRef.current;
@@ -680,10 +682,6 @@ export function useFocusNavigation(options: UseFocusNavigationOptions): UseFocus
         return;
       }
 
-      if (o.isAddModalVisible) {
-        if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') o.setAddModalVisible(false);
-        return;
-      }
       if (o.isHomeBgModalVisible) return;
       if (o.isSlidesModalVisible) return;
       if (o.isSearchVisible) return;

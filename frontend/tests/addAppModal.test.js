@@ -149,6 +149,39 @@ test('Añadir con mando permite filtrar, revisar, editar, explorar archivos y re
         window.dispatchEvent(new window.KeyboardEvent('keydown', { key }));
       });
   }
+  const originalFiles = window.electronAPI.listImportFiles;
+  for (const entry of ['card', 'widget']) {
+    window.electronAPI.listImportFiles = async (folder) => {
+      if (!folder) return [{ name: 'Example', path: 'C:\\Example', directory: true }];
+      if (folder === 'C:\\Example') return [
+        { name: 'Other', path: 'C:\\Example\\Other', directory: true },
+        { name: 'Games', path: 'C:\\Example\\Games', directory: true },
+      ];
+      return [];
+    };
+    await show(entry + '-back');
+    await press('ArrowRight', 'Enter', 'Enter', 'ArrowDown', 'Enter');
+    assert.match(document.body.textContent, /C:\\Example\\Games/);
+    await act(async () => {
+      const circle = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      circle.fromGamepad = true;
+      window.dispatchEvent(circle);
+      assert.ok(circle.defaultPrevented);
+    });
+    assert.match(document.body.textContent, /Other/);
+    await press('Enter');
+    assert.match(document.body.textContent, /C:\\Example\\Games/);
+    await press('Backspace', 'Escape');
+    assert.match(document.body.textContent, /Example/);
+    assert.doesNotMatch(document.body.textContent, /Other/);
+    await press('BrowserBack');
+    assert.match(document.body.textContent, /Bravo/);
+    assert.equal(closes, 0);
+    await press('Escape');
+    assert.equal(closes, 1);
+    closes = 0;
+  }
+  window.electronAPI.listImportFiles = originalFiles;
   await show('widget');
   await press('Enter', 't');
   await act(async () => keyboard.onConfirm('Bravo'));
