@@ -682,6 +682,20 @@ test('La bienvenida solo aparece con datos vacíos y una lectura correcta', asyn
   assert.equal(await needsWelcome(storage, { getApps: async () => { throw Error(); } }), false);
 });
 
+test('Primeros pasos mantiene las rutas y los atajos en los tres idiomas', () => {
+  const { quickGuide } = load('../i18n/quickGuide.ts');
+  for (const language of ['es', 'en', 'pt']) {
+    const { pages } = quickGuide[language];
+    assert.deepEqual(pages.map(page => page[3]), quickGuide.es.pages.map(page => page[3]));
+    const instructions = topic => pages.find(page => page[3] === topic)[2].join(' ');
+    assert.match(instructions('add'), /widget.*Share.*Home/i);
+    assert.match(instructions('import'), /\.exe.*\.lnk/);
+    assert.match(instructions('metadata'), /⋯/);
+    assert.match(instructions('sources'), /SteamGridDB/);
+    assert.match(instructions('overlay'), /✕/);
+  }
+});
+
 test('Primer arranque espera al splash, permite volver y no se repite tras completar o saltar', async t => {
   const dom = new (require('jsdom').JSDOM)('', { url: 'http://localhost/' });
   global.window = dom.window;
@@ -729,7 +743,10 @@ test('Primer arranque espera al splash, permite volver y no se repite tras compl
     window.dispatchEvent(new window.KeyboardEvent('keydown', { key, cancelable: true }));
   });
   const pages = guide.quickGuide.es.pages;
-  const shown = index => assert.ok(rootText().includes(pages[index][0]));
+  const shown = index => {
+    const [heading, route, steps] = pages[index];
+    for (const part of [heading, route, ...steps]) assert.ok(rootText().includes(part), part);
+  };
   let users = [];
   window.electronAPI = {
     getUsers: async () => users, getApps: async () => ({ games: [], media: [] }),

@@ -9,9 +9,19 @@ import { LANGUAGE_OPTIONS } from '@/i18n/translations';
 import { quickGuide } from '@/i18n/quickGuide';
 import { soundService } from '@/services/soundService';
 
-const icons = ['game-controller-outline', 'person-add-outline', 'camera-outline', 'add-circle-outline',
-  'link-outline', 'hardware-chip-outline', 'library-outline'] as const;
-const accents = ['#77d6ff', '#bfaaff', '#ffbfa1', '#83eee2', '#99caff', '#d3b2ff', '#99efc6'];
+const accents = {
+  welcome: '#77d6ff', profile: '#bfaaff', avatar: '#ffbfa1', add: '#83eee2',
+  import: '#83eee2', accounts: '#99caff', emulator: '#d3b2ff', metadata: '#ffbfa1',
+  sources: '#83eee2', overlay: '#99caff', tips: '#d3b2ff', finish: '#99efc6',
+};
+
+const examples = {
+  add: [['grid-outline', 'widgets.addGame'], ['game-controller-outline', 'Share'], ['keypad-outline', 'Home']],
+  import: [['game-controller-outline', 'importGames.installed'], ['folder-open-outline', 'importGames.browse'], ['checkmark-circle-outline', 'importGames.review']],
+  metadata: [['ellipsis-horizontal', '⋯'], ['create-outline', 'edit.title'], ['checkmark-circle-outline', 'common.save']],
+  sources: [['document-text-outline', 'settings.fieldDescription', 'Steam'], ['image-outline', 'settings.cover', 'SteamGridDB']],
+  overlay: [['toggle-outline', 'settings.enableOverlay'], ['game-controller-outline', 'settings.overlayCombo']],
+} as const;
 
 export default function QuickGuide({ firstRun = false, onFinish }: { firstRun?: boolean; onFinish: () => void }) {
   const { language, setLanguage, t } = useTranslation();
@@ -19,9 +29,10 @@ export default function QuickGuide({ firstRun = false, onFinish }: { firstRun?: 
   const { width, height } = useWindowDimensions();
   const scale = Math.min(width / 1920, height / 1080);
   const copy = quickGuide[language];
-  const [heading, route, body] = copy.pages[page];
+  const [heading, route, steps, topic] = copy.pages[page];
   const last = page === copy.pages.length - 1;
-  const accent = accents[page];
+  const accent = accents[topic];
+  const rows = topic in examples ? examples[topic as keyof typeof examples] : undefined;
   const chooseLanguage = firstRun && page === 0;
   function switchLanguage(delta: number) {
     const current = LANGUAGE_OPTIONS.findIndex(option => option.id === language);
@@ -75,7 +86,14 @@ export default function QuickGuide({ firstRun = false, onFinish }: { firstRun?: 
             <View style={{ width: 872, gap: 32 }}>
               <Text style={{ color: accent, fontFamily: 'SSTRg', fontSize: 27 }}>{route}</Text>
               <Text accessibilityRole="header" style={{ fontFamily: 'SSTLight', color: '#fff', fontSize: 76, lineHeight: 89 }}>{heading}</Text>
-              <Text style={{ fontFamily: 'SSTLight', color: '#d9e3f3', fontSize: 33, lineHeight: 49 }}>{body}</Text>
+              {steps.map((step, index) => (
+                <View key={index} style={{ flexDirection: 'row', gap: 18 }}>
+                  <Text style={{ fontFamily: 'SSTBold', fontSize: 26, lineHeight: 42, color: accent }}>
+                    {topic === 'add' || topic === 'welcome' ? '•' : index + 1}
+                  </Text>
+                  <Text style={{ flex: 1, fontFamily: 'SSTLight', color: '#d9e3f3', fontSize: 30, lineHeight: 42 }}>{step}</Text>
+                </View>
+              ))}
               {chooseLanguage && (
                 <Pressable onPress={() => switchLanguage(1)} style={[styles.row, { gap: 14, alignSelf: 'flex-start', paddingVertical: 14 }]}>
                   <Ionicons name="globe-outline" size={28} color={accent} />
@@ -88,7 +106,7 @@ export default function QuickGuide({ firstRun = false, onFinish }: { firstRun?: 
                 <View key={size} style={{ position: 'absolute', width: size, height: size, borderRadius: size / 2,
                   backgroundColor: accent + '09', borderColor: accent + '26', borderWidth: 1 }} />
               ))}
-              {page === 1 ? (
+              {topic === 'profile' ? (
                 <View style={[styles.row, { gap: 40 }]}>
                   <View style={{ width: 168, height: 168, borderRadius: 84, borderWidth: 3, borderColor: accent,
                     backgroundColor: '#303451', alignItems: 'center', justifyContent: 'center' }}>
@@ -97,7 +115,7 @@ export default function QuickGuide({ firstRun = false, onFinish }: { firstRun?: 
                   <Image source={require('@/assets/images/userDefault.jpeg')} style={styles.avatar} />
                   <Image source={require('@/assets/images/userDefault.jpeg')} style={[styles.avatar, { opacity: 0.6 }]} />
                 </View>
-              ) : page === 2 ? (
+              ) : topic === 'avatar' ? (
                 <View>
                   <Image source={require('@/assets/images/userDefault.jpeg')}
                     style={{ width: 298, height: 298, borderRadius: 149, borderColor: accent, borderWidth: 5 }} />
@@ -106,28 +124,29 @@ export default function QuickGuide({ firstRun = false, onFinish }: { firstRun?: 
                     <Ionicons name="camera" size={55} color="#172639" />
                   </View>
                 </View>
-              ) : page === 3 ? (
-                <View style={{ gap: 14, backgroundColor: '#0e182cf5', padding: 26, width: 484, borderRadius: 24 }}>
-                  {['game-controller-outline', 'folder-open-outline', 'checkmark-circle-outline'].map((icon, i) => (
+              ) : rows ? (
+                <View style={{ gap: 14, backgroundColor: '#0e182cf5', padding: 26, width: 590, borderRadius: 24 }}>
+                  {rows.map(([icon, label, value], i) => (
                     <View key={icon} style={[styles.row, { gap: 18, padding: 20, borderRadius: 12,
-                      backgroundColor: i === 1 ? '#fff' : '#ffffff0e' }]}>
-                      <Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={38} color={i === 1 ? '#172639' : accent} />
-                      <Text style={{ fontFamily: 'SSTRg', fontSize: 24, color: i === 1 ? '#172639' : '#fff' }}>
-                        {t((['importGames.installed', 'importGames.browse', 'importGames.review'] as const)[i])}
+                      backgroundColor: i === 1 && !value ? '#fff' : '#ffffff0e' }]}>
+                      <Ionicons name={icon} size={38} color={i === 1 && !value ? '#172639' : accent} />
+                      <Text style={{ flex: 1, fontFamily: 'SSTRg', fontSize: 24, color: i === 1 && !value ? '#172639' : '#fff' }}>
+                        {label === 'Share' || label === 'Home' || label === '⋯' ? label : t(label)}
                       </Text>
+                      {value && <Text style={[styles.label, { color: accent }]}>{value}</Text>}
                     </View>
                   ))}
                 </View>
-              ) : page === 4 ? (
+              ) : topic === 'accounts' ? (
                 <View style={[styles.row, { gap: 36 }]}>
                   <Image source={require('@/assets/images/Steamico.png')} contentFit="contain" style={styles.badge} />
                   <Ionicons name="link" color="white" size={58} />
                   <Image source={require('@/assets/images/Epicico.png')} contentFit="contain" style={styles.badge} />
                 </View>
-              ) : page === 5 ? (
+              ) : topic === 'emulator' ? (
                 <Image source={require('@/assets/images/EmulatedGames.png')} contentFit="contain" style={{ width: 660, height: 440 }} />
               ) : (
-                <Ionicons name={icons[page]} size={218} color={accent} />
+                <Ionicons name={topic === 'welcome' ? 'game-controller-outline' : topic === 'tips' ? 'bulb-outline' : 'library-outline'} size={218} color={accent} />
               )}
             </View>
           </Animated.View>
@@ -136,7 +155,7 @@ export default function QuickGuide({ firstRun = false, onFinish }: { firstRun?: 
             {copy.pages.map(([title], i) => (
               <Pressable key={i} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ selected: page === i }}
                 onPress={() => setPage(i)} style={{ paddingVertical: 26, paddingRight: 12 }}>
-                <View style={{ width: 68, height: 6, borderRadius: 3, backgroundColor: i <= page ? accent : '#ffffff32' }} />
+                <View style={{ width: Math.floor(720 / copy.pages.length) - 12, height: 6, borderRadius: 3, backgroundColor: i <= page ? accent : '#ffffff32' }} />
               </Pressable>
             ))}
             <View style={{ flex: 1 }} />
