@@ -90,7 +90,7 @@ test('Añadir con mando permite filtrar, revisar, editar, explorar archivos y re
   };
   const stub = ({ children }) => React.createElement('div', null, children);
   const translations = load('../i18n/translations.ts').translations.es;
-  const modal = load('../components/AddAppModal.tsx', {
+  const { default: modal, ProfileImagePicker } = load('../components/AddAppModal.tsx', {
     react: { ...React, default: React },
     'react-native': {
       View: stub,
@@ -131,7 +131,7 @@ test('Añadir con mando permite filtrar, revisar, editar, explorar archivos y re
     },
     '@/assets/images/gamesGrid.png': 1,
     '@/assets/images/install.png': 2,
-  }).default;
+  });
   const show = (key) =>
     act(async () =>
       root.render(
@@ -209,5 +209,44 @@ test('Añadir con mando permite filtrar, revisar, editar, explorar archivos y re
   assert.equal(saves[2].path, 'C:\\Example\\Game.exe');
   assert.equal(closes, 2);
   assert.equal(refreshes, 3);
+  // El perfil comparte el explorador sin pasar por la detecci\u00f3n de programas.
+  let scans = 0;
+  window.electronAPI.getInstalledPrograms = () => { scans++; };
+  window.electronAPI.listImportFiles = async (folder, kind) => {
+    assert.equal(kind, 'cover');
+    return folder ? [{ name: 'Mi #1.png', path: 'C:\\Fotos\\Mi #1.png' }]
+      : [{ name: 'Fotos', path: 'C:\\Fotos', directory: true }];
+  };
+  let requested, result, exits = 0;
+  t.mock.method(global, 'fetch', async uri => {
+    requested = uri;
+    return new Response('test');
+  });
+  window.FileReader = class {
+    readAsDataURL(blob) {
+      this.result = 'data:' + blob.type + ';base64,dGVzdA==';
+      this.onload();
+    }
+  };
+  window.Image = class { async decode() {} };
+  for (const target of ['picture', 'cover']) {
+    await act(async () => root.render(React.createElement(ProfileImagePicker, {
+      key: target, target, onSelect: data => { result = data; }, onClose: () => exits++,
+    })));
+    await press('Enter', 'x', 'Escape');
+    assert.doesNotMatch(document.body.textContent, /Mi #1/);
+    assert.equal(exits, 0);
+    await press('Enter', 'Enter');
+    assert.equal(requested, 'local-file:///C:/Fotos/Mi%20%231.png');
+    assert.equal(result, 'data:image/png;base64,dGVzdA==');
+    assert.equal(exits, 1);
+    result = undefined;
+    exits = 0;
+    await press('Escape', 'Escape');
+    assert.equal(exits, 1);
+    assert.equal(result, undefined);
+    exits = 0;
+  }
+  assert.equal(scans, 0);
   assert.equal(leaked, 0);
 });

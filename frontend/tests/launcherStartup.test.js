@@ -175,6 +175,61 @@ test('Steam y Epic tienen tarjetas en el primer render, sin esperar al final de 
   assert.equal(row('B'), '5,1,last_played,epic_7,more_library');
 });
 
+test('Al vincular Steam los manifiestos locales aparecen antes de abrir Colección', async t => {
+  const dom = new (require('jsdom').JSDOM)('', { url: 'http://localhost/' });
+  global.window = dom.window;
+  global.document = dom.window.document;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = require('react-dom/client').createRoot(document.createElement('div'));
+  t.after(async () => {
+    await React.act(() => root.unmount());
+    dom.window.close();
+    delete global.window;
+    delete global.document;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+  window.electronAPI = { getSteamInstalledApps: true, getSteamInstalledAppsDetailed: true };
+  const mocks = {
+    '@/hooks/useLauncherSettled': { useIntroDone: () => true },
+    './useSteamDownloads': { useSteamDownloads: () => ({ downloads: [] }) },
+    './useEpicInstalls': { useEpicInstalls: () => ({ downloads: [] }) },
+    '@/services/steamLaunchService': load('../services/steamLaunchService.ts'),
+    '@/services/steamInstallService': {
+      fetchSteamInstalledAppIds: async () => new Set(['42', '228980']),
+      fetchSteamInstalledGamesDetailed: async () => [
+        { appId: '42', name: 'Game' }, { appId: '228980', name: 'Redistributables' },
+      ],
+    },
+    '@/services/steamUserService': { fetchSteamOwnedGames: async () => [
+      { appid: 42, name: 'Game' }, { appid: 99, name: 'Other' },
+    ] },
+    '@/services/steamGridService': { fetchSteamGridData: async () => null },
+    '@/services/steamWishlistService': { fetchWishlistDeals: async () => [] },
+  };
+  const { useSteamSync } = load('../hooks/useSteamSync.ts', mocks, {
+    localStorage: window.localStorage,
+    // No esperar los avisos diferidos de la lista de deseos.
+    setTimeout: (fn, delay) => setTimeout(fn, delay).unref(),
+  });
+  const options = { t: key => key, games: [] };
+  let sync;
+  function Home({ steamId, libraryTab = 'installed' }) {
+    sync = useSteamSync({ ...options, activeUser: { settings: { steamId } }, libraryTab });
+    return null;
+  }
+  const render = (steamId, libraryTab) => React.act(async () =>
+    root.render(React.createElement(Home, { steamId, libraryTab })));
+  await render('');
+  assert.equal(sync.steamGames.length, 0);
+  await render('A');
+  assert.deepEqual(sync.steamGames.map(g => g.id), ['steam_42']);
+  assert.ok(sync.installedSteamAppIds.has('42'));
+  await render('A', 'collection');
+  assert.deepEqual(sync.steamGames.map(g => g.id), ['steam_42', 'steam_99']);
+  await render('');
+  assert.equal(sync.steamGames.length, 0);
+});
+
 test('La tarjeta sincronizada tarde no empieza oculta ni repite el escalonado', () => {
   const { AnimatedCardWrapper } = load('../components/AnimatedCardWrapper.tsx', {
     '@/hooks/useLauncherSettled': { useIntroReady: () => true, useSplashDone: () => true },

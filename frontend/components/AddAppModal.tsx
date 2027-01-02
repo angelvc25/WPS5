@@ -147,7 +147,44 @@ export function AddAppModal(props: AddAppModalProps) {
   return props.visible ? <ImportPanel {...props} /> : null;
 }
 
-function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
+type ProfileImageProps = {
+  target: 'picture' | 'cover';
+  onSelect: (data: string) => void;
+  onClose: () => void;
+};
+
+export function ProfileImagePicker(props: ProfileImageProps) {
+  return <ImportPanel profile={props} onClose={props.onClose} />;
+}
+
+function localImageUri(path: string) {
+  const [drive, ...parts] = path.split(String.fromCharCode(92));
+  return 'local-file:///' + drive + '/' + parts.map(encodeURIComponent).join('/');
+}
+
+async function readProfileImage(path: string): Promise<string> {
+  const response = await fetch(localImageUri(path));
+  if (!response.ok) throw new Error('Image unavailable');
+  const file = await response.blob();
+  const extension = path.split('.').pop()?.toLowerCase();
+  const mime = extension === 'png' || extension === 'webp' ? 'image/' + extension : 'image/jpeg';
+  const blob = file.slice(0, file.size, mime);
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new window.FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(blob);
+  });
+  const image = new window.Image();
+  image.src = data;
+  await image.decode();
+  return data;
+}
+
+type PanelProps = AddAppModalProps & { profile?: never } |
+  { profile: ProfileImageProps; onClose: () => void; onAppsAdded?: never };
+
+function ImportPanel({ onClose, onAppsAdded, profile }: PanelProps) {
   const { t, language } = useTranslation();
   const { activeUser } = useUser();
   const { width, height } = useWindowDimensions();
@@ -168,12 +205,12 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
   const [review, setReview] = useState(false);
   const [field, setField] = useState<Field | null>(null);
   const [draft, setDraft] = useState('');
-  const [picker, setPicker] = useState<Picker | null>(null);
+  const [picker, setPicker] = useState<Picker | null>(profile ? 'cover' : null);
   const [folder, setFolder] = useState('');
   const history = useRef<{ folder: string; position: number }[]>([]);
   const [files, setFiles] = useState<Entry[]>([]);
   const [position, setPosition] = useState(0);
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(!!profile);
   const busy = useRef(false);
   const selected = useMemo(() => programs.filter((p) => p.checked), [programs]);
   const filtered = useMemo(() => {
@@ -204,6 +241,7 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
 
   useEffect(() => {
     let alive = true;
+    if (profile) return;
     async function scan() {
       try {
         const result = await api?.getInstalledPrograms?.();
@@ -229,7 +267,7 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
     return () => {
       alive = false;
     };
-  }, [api]);
+  }, [api, profile]);
 
   useEffect(() => {
     if (!filePicker) return;
@@ -330,6 +368,22 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
     setPosition(Math.max(0, initial));
     setPicker(kind);
   }
+  async function applyProfileImage(path: string) {
+    if (!profile || busy.current) return;
+    busy.current = true;
+    setSavingStatusText(t(profile.target === 'picture' ? 'profile.profilePicture' : 'profile.coverImage'));
+    setIsSaving(true);
+    try {
+      profile.onSelect(await readProfileImage(path));
+      onClose();
+    } catch {
+      setError(true);
+    } finally {
+      busy.current = false;
+      setIsSaving(false);
+    }
+  }
+
   function choose(i: number) {
     const item = rows[i];
     if (!item) return;
@@ -347,6 +401,10 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
       setFolder(item.path);
       setFiles([]);
       setPosition(0);
+      return;
+    }
+    if (profile) {
+      void applyProfileImage(item.path);
       return;
     }
     if (picker === 'type') setSelectedType(types[i].id);
@@ -587,13 +645,13 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
         { icon: require('@/assets/images/install.png') },
       );
 
-      onAppsAdded();
+      onAppsAdded?.();
       onClose();
     } catch (err) {
       setError(true);
       if (completed.size) {
         setPrograms((old) => old.filter((p) => !completed.has(p.path)));
-        onAppsAdded();
+        onAppsAdded?.();
       }
       console.error('Error al guardar programas seleccionados:', err);
     } finally {
@@ -701,6 +759,8 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
         setFolder(prev.folder);
         setFiles([]);
         setPosition(prev.position);
+      } else if (profile) {
+        onClose();
       } else {
         setPicker(null);
         setReading(false);
@@ -755,7 +815,7 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
         edit('rename', current.name);
         return;
       }
-      if (k === 'x' && picker === 'cover') {
+      if (!profile && k === 'x' && picker === 'cover') {
         setPicker(null);
         edit('art', current?.cover);
         return;
@@ -800,7 +860,10 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
       window.removeEventListener('mouseup', mouseBack, true);
     };
   });
-  const title = picker ? labels[picker] : review ? t('importGames.selected') : t('importGames.library');
+  const preview = picker === 'cover' && rows[focus] && !rows[focus].directory
+    ? localImageUri(rows[focus].path) : null;
+  const title = profile ? t(profile.target === 'picture' ? 'profile.profilePicture' : 'profile.coverImage')
+    : picker ? labels[picker] : review ? t('importGames.selected') : t('importGames.library');
   const hint = picker ? folder : current?.path;
   const text = (size: number, strong = false, color = '#f3f6ff') => ({
     fontFamily: strong ? 'SSTBold' : 'SSTLight',
@@ -1007,7 +1070,7 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
                 )}
                 <View style={{ flex: 1, gap: s(8) }}>
                   <Text numberOfLines={1} style={text(29, true)}>
-                    {rows[focus]?.name || t('importGames.choose')}
+                    {rows[focus]?.name || t(picker ? 'importGames.browse' : 'importGames.choose')}
                   </Text>
                   <Text numberOfLines={2} ellipsizeMode="middle" style={text(19, false, muted)}>
                     {picker ? rows[focus]?.path : hint}
@@ -1016,8 +1079,17 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
               </View>
               {picker ? (
                 <View style={{ gap: s(22) }}>
+                  {!!preview && (
+                    <Pressable onPress={() => choose(focus)} accessibilityLabel={t('common.select')}
+                      style={{ alignSelf: 'center', width: s(profile?.target === 'picture' ? 390 : 560),
+                        height: s(profile?.target === 'picture' ? 390 : 315), backgroundColor: '#0005',
+                        overflow: 'hidden', borderRadius: s(profile?.target === 'picture' ? 195 : 12) }}>
+                      <Image key={preview} source={{ uri: preview }} contentFit={profile ? 'cover' : 'contain'}
+                        style={fill} />
+                    </Pressable>
+                  )}
                   {buttonHint([PSIcons.cross], t('common.select'))}
-                  {picker === 'cover' && (
+                  {!profile && picker === 'cover' && (
                     <Pressable
                       onPress={() => {
                         setPicker(null);
@@ -1070,7 +1142,7 @@ function ImportPanel({ onClose, onAppsAdded }: AddAppModalProps) {
             ]}
           >
             <Text style={text(22, true, error ? '#ffb1a0' : '#b4dcff')}>
-              {error ? t('importGames.error') : t('importGames.selected') + '   ' + selected.length}
+              {error ? t('importGames.error') : profile ? t('importGames.browse') : t('importGames.selected') + '   ' + selected.length}
             </Text>
             <View style={[row, { gap: s(30) }]}>
               {rows.length > pageSize && buttonHint([PSIcons.l1, PSIcons.r1], t('importGames.page'))}

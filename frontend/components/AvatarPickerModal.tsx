@@ -189,7 +189,6 @@ const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
   const [focusIndex, setFocusIndex] = useState(0);
   const [avatars, setAvatars] = useState<AvatarImage[]>([]);
   const [loading, setLoading] = useState(false);
-  const [resolvedAvatarFolder, setResolvedAvatarFolder] = useState<string | null>(null);
 
   const scrollRef = useRef<ScrollView>(null);
   const scrollYRef = useRef(0);
@@ -227,8 +226,7 @@ const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
     setAvatars([]);
     try {
       const api = (window as any).electronAPI;
-      let folder: string | null = avatarPath || resolvedAvatarFolder || await api.getDefaultAvatarFolder?.();
-      if (!resolvedAvatarFolder && folder) setResolvedAvatarFolder(folder);
+      const folder = avatarPath || await api.getDefaultAvatarFolder?.();
 
       if (!folder) {
         setAvatars([]);
@@ -237,14 +235,14 @@ const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
 
       const result: AvatarImage[] = await api.listFolderAvatars(folder);
       setAvatars(result);
-      setFocusIndex(0);
+      setFocusIndex(Math.max(0, result.findIndex(img => img.uri === currentAvatarUri)));
     } catch (err) {
       console.error('Error loading avatars:', err);
       setAvatars([]);
     } finally {
       setLoading(false);
     }
-  }, [avatarPath, resolvedAvatarFolder]);
+  }, [avatarPath, currentAvatarUri]);
 
   useEffect(() => {
     if (visible) {
@@ -289,12 +287,10 @@ const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
     if (!visible || Platform.OS !== 'web') return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Enter', ' '].includes(e.key)) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-
-      if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat && !e.key.startsWith('Arrow')) return;
+      if (['Escape', 'Backspace', 'b', 'B', 'BrowserBack'].includes(e.key)) {
         soundService.playBack();
         onClose();
         return;
@@ -354,8 +350,7 @@ const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
       fontSize: s(28),
       fontWeight: '300',
       fontFamily: 'SSTLight',
-      marginLeft: s(-50),
-      marginBottom: s(44),
+      flex: 1,
     },
     grid: {
       flexDirection: 'row',
@@ -434,7 +429,7 @@ const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
       transparent
       animationType="fade"
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={Platform.OS === 'web' ? undefined : onClose}
     >
       <Animated.View style={styles.root} entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)}>
         <BackgroundVideo
@@ -448,7 +443,19 @@ const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
         <View style={styles.backdropDim} />
 
         <Animated.View style={[styles.content, uiStyles.content]} entering={FadeIn.delay(60).duration(240)}>
-          <Text style={uiStyles.title}>{t('settings.chooseAvatar')}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: s(24), marginBottom: s(28) }}>
+            <TouchableOpacity onPress={onClose} accessibilityLabel={t('common.back')} style={{ padding: s(10) }}>
+              <Ionicons name="arrow-back" size={s(28)} color="#fff" />
+            </TouchableOpacity>
+            <Text style={uiStyles.title}>{t('settings.chooseAvatar')}</Text>
+            {!!avatars[focusIndex] && <>
+              <Text numberOfLines={1} style={{ fontSize: s(20), color: '#dce4ef', maxWidth: '35%' }}>
+                {avatars[focusIndex].name}   ·   {focusIndex + 1} / {avatars.length}
+              </Text>
+              <Image source={{ uri: avatars[focusIndex].thumbnail || avatars[focusIndex].uri }}
+                style={{ width: s(84), height: s(84), borderRadius: s(42) }} contentFit="cover" />
+            </>}
+          </View>
 
           {loading ? (
             <View style={uiStyles.loadingWrap}>

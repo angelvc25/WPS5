@@ -24,6 +24,8 @@ import {
   type TrophyGameSummary,
 } from '../services/onlineTrophiesService';
 import { fetchOnlineFriends } from '../services/onlineFriendsService';
+import VirtualKeyboard from './VirtualKeyboard';
+import { ProfileImagePicker } from './AddAppModal';
 import { MonthlyRecap } from './MonthlyRecap';
 import { formatPlaytime } from '../services/playtimeService';
 import { fetchSteamGridAssets } from '../services/steamGridService';
@@ -422,7 +424,7 @@ export interface UserProfileViewProps {
   libraryGames?: any[];
   language: Language;
   changeLanguage: (lang: Language) => void;
-  onClose: () => void;
+  avatarPickerOpen?: boolean;
   onOpenAvatarModal?: () => void;
   onToggleSteamAvatar?: () => void;
   onGamePress?: (game: any) => void;
@@ -442,7 +444,7 @@ export default function UserProfileView({
   libraryGames = [],
   language,
   changeLanguage,
-  onClose,
+  avatarPickerOpen = false,
   onOpenAvatarModal,
   onToggleSteamAvatar,
   onGamePress,
@@ -478,9 +480,8 @@ export default function UserProfileView({
   const [friendsGrid, setFriendsGrid] = useState<FriendsGridInfo>({ count: 0, columns: 1, usernames: [] });
 
   const [profileEditSection, setProfileEditSection] = useState<ProfileEditSection>('name');
-  // Navegación con mando en la sección de "Profile Picture"
-  const [pictureFocusArea, setPictureFocusArea] = useState<'buttons' | 'thumb'>('buttons');
-  const [pictureButtonIndex, setPictureButtonIndex] = useState(0);
+  const [detailIndex, setDetailIndex] = useState(0);
+  const [draft, setDraft] = useState<string | null>(null);
   // Foco dentro del contenido del perfil: sección (índice en profileSections)
   // e item dentro de esa sección (fila en listas verticales, columna en la
   // biblioteca horizontal).
@@ -722,54 +723,42 @@ export default function UserProfileView({
     };
   }, [profileActiveTab, profileFocusArea, focusedProfileSectionId, profileItemIndex, activeUser?.about]);
 
-  // Avatar selection handler
-  const handleSelectAvatar = () => {
-    if (Platform.OS === 'web') {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'image/*';
-      input.onchange = (e: any) => {
-        const file = e.target.files?.[0];
-        if (file) {
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const base64 = event.target?.result as string;
-            updateUser({
-              avatar: base64,
-              avatarBase64: base64,
-              settings: { ...activeUser?.settings, useSteamAvatar: false } as any,
-            });
-          };
-          reader.readAsDataURL(file);
-        }
-      };
-      input.click();
+  const [imageTarget, setImageTarget] = useState<'picture' | 'cover' | null>(null);
+  function applyImage(target: 'picture' | 'cover', data: string) {
+    if (target === 'cover') {
+      setEditCoverImage(data);
+      updateUser({ coverImage: data });
+    } else {
+      updateUser({
+        avatar: data,
+        avatarBase64: data,
+        settings: { ...activeUser?.settings, useSteamAvatar: false } as any,
+      });
     }
-  };
+  }
 
-  // Cover image selection handler
-  const handleSelectCover = () => {
-    if (Platform.OS === 'web') {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'image/*';
-      input.onchange = (e: any) => {
-        const file = e.target.files?.[0];
-        if (file) {
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const base64 = event.target?.result as string;
-            setEditCoverImage(base64);
-            updateUser({ coverImage: base64 });
-          };
-          reader.readAsDataURL(file);
-        }
-      };
-      input.click();
+  function pickImage(target: 'picture' | 'cover') {
+    if (Platform.OS !== 'web') return;
+    if ((window as any).electronAPI?.listImportFiles) {
+      setImageTarget(target);
+      return;
     }
-  };
+    // En un navegador sin Electron solo tenemos acceso al selector del sistema.
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => applyImage(target, String(reader.result));
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  }
+  const handleSelectAvatar = () => pickImage('picture');
+  const handleSelectCover = () => pickImage('cover');
 
-  // ¿Perfil vinculado a la cuenta online? (el nombre se guarda en el servidor)
   const isProfileOnlineLinked = (() => {
     const sess = getOnlineSession();
     return !!sess && (activeUser?.settings as any)?.onlineUserId === sess.user.id;
@@ -1032,12 +1021,49 @@ export default function UserProfileView({
 
   const openProfileEditSection = (section: ProfileEditSection) => {
     setProfileEditSection(section);
-    if (section === 'picture') {
-      setPictureFocusArea('buttons');
-      setPictureButtonIndex(0);
-    }
+    setEditListIndex(PROFILE_EDIT_SECTIONS.indexOf(section));
+    setDetailIndex(section === 'languages' ? Math.max(0, LANGUAGE_OPTIONS.findIndex(x => x.id === language)) : 0);
     setProfileScreen('detail');
   };
+
+  const pictureActions = [
+    { icon: 'grid-outline', label: t('settings.chooseAvatar'), run: onOpenAvatarModal },
+    { icon: 'image-outline', label: t('profile.localPhoto'), run: handleSelectAvatar },
+    ...(activeUser?.settings?.steamId ? [{
+      icon: 'logo-steam', label: t('settings.useSteamAvatar') + (activeUser.settings.useSteamAvatar ? '  ✓' : ''),
+      run: onToggleSteamAvatar,
+    }] : []),
+  ] as const;
+  function resetCover() {
+    setEditCoverImage('');
+    updateUser({ coverImage: '' });
+    setDetailIndex(0);
+  }
+  const coverActions = [handleSelectCover, openCoverSearch, ...(activeUser?.coverImage ? [resetCover] : [])];
+  const textValue = profileEditSection === 'name' ? editName : profileEditSection === 'about' ? editAbout : editOnlineId;
+  const pushText = !isProfileOnlineLinked ? undefined : profileEditSection === 'name' ? handlePushDisplayName
+    : profileEditSection === 'about' ? handlePushBio : undefined;
+  function confirmText(value: string) {
+    setDraft(null);
+    if (profileEditSection === 'name') {
+      setEditName(value);
+      setNamePushError(null);
+      updateUser({ name: value });
+    } else if (profileEditSection === 'about') {
+      setEditAbout(value);
+      setBioPushError(null);
+      updateUser({ about: value });
+    } else {
+      setEditOnlineId(value);
+      updateUser({ onlineId: value });
+    }
+  }
+  function goBack() {
+    if (profileScreen === 'detail') setProfileScreen('edit');
+    else if (profileScreen === 'edit' && !editOnly) setProfileScreen('view');
+    else return onRequestBack();
+    soundService.playBack?.();
+  }
 
   // Navegación por teclado/mando del perfil (fase de captura: SettingsView no
   // ve estas teclas y la pantalla de detrás no se mueve).
@@ -1045,25 +1071,22 @@ export default function UserProfileView({
     if (!visible || Platform.OS !== 'web') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       // El modal de portada tiene su propio handler (registrado antes).
-      if (coverSearchVisible) return;
+      if (imageTarget || coverSearchVisible || avatarPickerOpen || draft !== null) return;
       // El perfil online de un amigo se muestra encima: que el mando no mueva lo de atrás.
       if (onlineProfileUsername) return;
       // Don't intercept if user is typing in an input
       const target = e.target as HTMLElement | null;
       const isInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
 
-      if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
-        if (isInput) return;
+      if (e.key === 'Escape' || e.key === 'BrowserBack' || (!isInput && ['b', 'B', 'Backspace'].includes(e.key))) {
         e.preventDefault();
-        e.stopPropagation();
-        soundService.playBack?.();
-        if (profileScreen === 'detail') setProfileScreen('edit');
-        else if (profileScreen === 'edit' && !editOnly) setProfileScreen('view');
-        else onRequestBack();
+        e.stopImmediatePropagation();
+        if (!e.repeat) goBack();
         return;
       }
 
       if (isInput) return;
+      if (e.repeat && e.key === 'Enter') return;
 
       if (profileScreen === 'edit') {
         const lastIndex = PROFILE_EDIT_SECTIONS.length - 1;
@@ -1090,74 +1113,23 @@ export default function UserProfileView({
       }
 
       if (profileScreen === 'detail') {
-        if (profileEditSection === 'picture') {
-          const maxBtnIdx = activeUser?.settings?.steamId ? 2 : 1;
-          if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            e.stopPropagation();
-            if (pictureFocusArea === 'buttons') {
-              setPictureButtonIndex((prev) => {
-                const next = Math.max(0, prev - 1);
-                if (next !== prev) soundService.playNavigation();
-                return next;
-              });
-            }
-            return;
-          }
-
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            e.stopPropagation();
-            if (pictureFocusArea === 'buttons') {
-              setPictureButtonIndex((prev) => {
-                const next = Math.min(maxBtnIdx, prev + 1);
-                if (next !== prev) soundService.playNavigation();
-                return next;
-              });
-            }
-            return;
-          }
-
-          if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            e.stopPropagation();
-            if (pictureFocusArea !== 'thumb') {
-              setPictureFocusArea('thumb');
-              soundService.playNavigation();
-            }
-            return;
-          }
-
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            e.stopPropagation();
-            if (pictureFocusArea === 'thumb') {
-              setPictureFocusArea('buttons');
-              soundService.playNavigation();
-            }
-            return;
-          }
-
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            e.stopPropagation();
-            soundService.playActivation?.();
-            if (pictureFocusArea === 'thumb') {
-              handleSelectAvatar();
-            } else {
-              if (pictureButtonIndex === 0) {
-                onClose();
-                onOpenAvatarModal?.();
-              } else if (pictureButtonIndex === 1) {
-                handleSelectAvatar();
-              } else if (pictureButtonIndex === 2 && activeUser?.settings?.steamId) {
-                onToggleSteamAvatar?.();
-              }
-            }
-            return;
-          }
+        const actions = profileEditSection === 'picture' ? pictureActions.map(item => item.run)
+          : profileEditSection === 'cover' ? coverActions
+          : profileEditSection === 'languages' ? LANGUAGE_OPTIONS.map(item => () => changeLanguage(item.id))
+          : [() => setDraft(textValue), ...(pushText ? [pushText] : [])];
+        const step = ['ArrowDown', 'ArrowRight'].includes(e.key) ? 1
+          : ['ArrowUp', 'ArrowLeft'].includes(e.key) ? -1 : 0;
+        if (!step && e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (step) {
+          const next = Math.max(0, Math.min(detailIndex + step, actions.length - 1));
+          if (next !== detailIndex) soundService.playNavigation();
+          setDetailIndex(next);
+        } else if (!e.repeat) {
+          soundService.playActivation?.();
+          actions[detailIndex]?.();
         }
-        // Los inputs se manejan solos; no hay navegación por teclado aquí.
         return;
       }
 
@@ -1416,6 +1388,15 @@ export default function UserProfileView({
     friendsGrid,
     onlineProfileUsername,
     profileEditSection,
+    detailIndex,
+    avatarPickerOpen,
+    imageTarget,
+    draft,
+    textValue,
+    pushText,
+    onOpenAvatarModal,
+    onToggleSteamAvatar,
+    language,
     editListIndex,
     coverSearchVisible,
     allUsers,
@@ -1457,6 +1438,26 @@ export default function UserProfileView({
   const cardFocused = (col: number) => isFocused('cards', col);
   const cardStyle = (col: number) => [styles.profileCard, cardFocused(col) && styles.profileCardFocused];
   const recentFocusIdx = Math.min(profileRecentIndex, Math.max(0, profileRecentGames.length - 1));
+  const detailFocus = (index: number) => detailIndex === index
+    ? { borderColor: '#e3efff', borderWidth: s(2), backgroundColor: 'rgba(165,197,240,0.14)' } : null;
+  const profilePreview = profileScreen !== 'view' && (
+    <View style={{ width: '36%', borderRadius: s(12), overflow: 'hidden', backgroundColor: '#121822' }}>
+      <View style={{ height: s(220), backgroundColor: userColor }}>
+        {!!coverUri && <Image source={resolveImageSource(coverUri)} style={StyleSheet.absoluteFillObject} contentFit="cover" />}
+        <LinearGradient colors={['transparent', '#121822']} style={StyleSheet.absoluteFillObject} />
+      </View>
+      <View style={{ marginTop: s(-110), paddingHorizontal: s(32), paddingBottom: s(36), gap: s(10) }}>
+        <View style={{ width: s(174), height: s(174), borderRadius: s(87), overflow: 'hidden', backgroundColor: '#202734',
+          borderColor: userColor, borderWidth: s(3), alignItems: 'center', justifyContent: 'center' }}>
+          {userAvatarUri ? <Image source={resolveImageSource(userAvatarUri)} style={StyleSheet.absoluteFillObject} contentFit="cover" />
+            : <Ionicons name="person" size={s(68)} color="#fff" />}
+        </View>
+        <Text numberOfLines={1} style={{ fontSize: s(34), color: 'white', fontFamily: 'SSTLight' }}>{editName}</Text>
+        {!!editOnlineId && <Text numberOfLines={1} style={{ fontSize: s(20), color: '#bec9da' }}>@{editOnlineId}</Text>}
+        {!!editAbout && <Text numberOfLines={3} style={{ fontSize: s(19), lineHeight: s(28), color: '#e2e5eb' }}>{editAbout}</Text>}
+      </View>
+    </View>
+  );
   const trophyPct = trophyTotals.total > 0
     ? Math.round((trophyTotals.unlocked * 100) / trophyTotals.total)
     : 0;
@@ -1924,14 +1925,15 @@ export default function UserProfileView({
       {profileScreen === 'edit' && (
         <View style={styles.contentWrapper}>
           <View style={styles.subScreenHeader}>
-            <TouchableOpacity style={styles.backButtonInline} onPress={editOnly ? onRequestBack : () => setProfileScreen('view')}>
+            <TouchableOpacity style={styles.backButtonInline} onPress={goBack}>
               <Ionicons name="arrow-back" size={s(24)} color="#FFF" />
             </TouchableOpacity>
-            <Text style={styles.subScreenHeaderTitle}>{t('settings.profile')}</Text>
+            <Text style={styles.subScreenHeaderTitle}>{t('profile.editProfile')}</Text>
           </View>
 
-          <View style={styles.elongatedListWrap}>
-            <View style={styles.psMenuList}>
+          <Animated.View entering={FadeIn.duration(180)} style={[styles.elongatedListWrap, { flexDirection: 'row', justifyContent: 'center', gap: s(64) }]}>
+            {profilePreview}
+            <View style={[styles.psMenuList, { width: '50%' }]}>
               {PROFILE_EDIT_SECTIONS.map((section, index) => {
                 const isRowFocused = editListIndex === index;
                 return (
@@ -1943,21 +1945,24 @@ export default function UserProfileView({
                     onPress={() => openProfileEditSection(section)}
                   >
                     {isRowFocused && <SpinningBorderSearch size={s(180)} spread={2} borderRadius={1} />}
-                    <Text style={[styles.psMenuRowText, isRowFocused && styles.psMenuRowTextFocused]}>
+                    <Ionicons name={(['person-outline','at','camera-outline','image-outline','reader-outline','language-outline'] as const)[index]}
+                      size={s(26)} color={isRowFocused ? '#fff' : '#b4bcc8'} style={{ marginRight: s(22) }} />
+                    <Text style={[styles.psMenuRowText, { flex: 1 }, isRowFocused && styles.psMenuRowTextFocused]}>
                       {profileEditLabels[section]}
                     </Text>
+                    <Ionicons name="chevron-forward" size={s(22)} color={isRowFocused ? '#fff' : '#ffffff55'} />
                   </TouchableOpacity>
                 );
               })}
             </View>
-          </View>
+          </Animated.View>
         </View>
       )}
 
       {profileScreen === 'detail' && (
         <View style={styles.contentWrapper}>
           <View style={styles.subScreenHeader}>
-            <TouchableOpacity style={styles.backButtonInline} onPress={() => setProfileScreen('edit')}>
+            <TouchableOpacity style={styles.backButtonInline} onPress={goBack}>
               <Ionicons name="arrow-back" size={s(24)} color="#FFF" />
             </TouchableOpacity>
             <Text style={styles.subScreenHeaderTitle}>{profileEditLabels[profileEditSection]}</Text>
@@ -1970,7 +1975,7 @@ export default function UserProfileView({
                   <Text style={styles.editListLabel}>{t('profile.name')}</Text>
                   <TextInput
                     ref={nameInputRef}
-                    style={styles.editInputWide}
+                    style={[styles.editInputWide, detailFocus(0)]}
                     value={editName}
                     onChangeText={(text) => {
                       setEditName(text);
@@ -1983,7 +1988,7 @@ export default function UserProfileView({
                   {isProfileOnlineLinked && (
                     <View style={{ marginTop: s(12) }}>
                       <TouchableOpacity
-                        style={[styles.actionBtnSecondary, styles.actionBtnStretch]}
+                        style={[styles.actionBtnSecondary, styles.actionBtnStretch, detailFocus(1)]}
                         onPress={handlePushDisplayName}
                         disabled={namePushBusy}
                       >
@@ -2007,7 +2012,7 @@ export default function UserProfileView({
                   <Text style={styles.editListLabel}>{t('profile.onlineId')}</Text>
                   <TextInput
                     ref={onlineIdInputRef}
-                    style={styles.editInputWide}
+                    style={[styles.editInputWide, detailFocus(0)]}
                     value={editOnlineId}
                     onChangeText={(text) => {
                       setEditOnlineId(text);
@@ -2019,112 +2024,37 @@ export default function UserProfileView({
                 </View>
               )}
 
-              {profileEditSection === 'picture' && (() => {
-                const isThumbFocused = pictureFocusArea === 'thumb';
-                const isBtn0Focused = pictureFocusArea === 'buttons' && pictureButtonIndex === 0;
-                const isBtn1Focused = pictureFocusArea === 'buttons' && pictureButtonIndex === 1;
-                const isBtn2Focused = pictureFocusArea === 'buttons' && pictureButtonIndex === 2;
-                const hasSteamAvatar = Boolean(activeUser?.settings?.steamId);
-
-                return (
-                  <View style={styles.profileDetailBlock}>
-                    <Text style={styles.editListLabel}>{t('profile.profilePicture')}</Text>
-                    <View style={styles.profilePictureRow}>
-                      <TouchableOpacity
-                        style={[
-                          styles.avatarPickerThumb,
-                          { overflow: 'visible' },
-                          isThumbFocused && styles.avatarPickerThumbFocused,
-                        ]}
-                        activeOpacity={0.8}
-                        onPress={handleSelectAvatar}
-                        {...(Platform.OS === 'web' ? { onMouseEnter: () => setPictureFocusArea('thumb') } : {}) as any}
-                      >
-                        {isThumbFocused && (
-                          <SpinningBorderSearch size={s(80)} spread={3} borderRadius={s(32)} />
-                        )}
-                        <View style={{ width: '100%', height: '100%', borderRadius: s(32), overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-                          {userAvatarUri ? (
-                            <Image source={resolveImageSource(userAvatarUri)} style={styles.avatarPickerImg} />
-                          ) : (
-                            <Ionicons name="person" size={s(32)} color="#FFF" />
-                          )}
-                          <View style={styles.avatarEditOverlay}>
-                            <Ionicons name="camera" size={s(16)} color="#FFF" />
-                          </View>
-                        </View>
+              {profileEditSection === 'picture' && (
+                <Animated.View entering={FadeIn.duration(180)} style={{ flexDirection: 'row', alignItems: 'center', gap: s(64) }}>
+                  {profilePreview}
+                  <View style={{ flex: 1, gap: s(12) }}>
+                    {pictureActions.map(({ icon, label, run }, index) => (
+                      <TouchableOpacity key={icon} onPress={() => { setDetailIndex(index); run?.(); }}
+                        {...(Platform.OS === 'web' ? { onMouseEnter: () => setDetailIndex(index) } : {}) as any}
+                        style={[styles.psMenuRow, { gap: s(22) }, detailIndex === index && styles.psMenuRowFocused]}>
+                        {detailIndex === index && <SpinningBorderSearch size={s(180)} spread={2} borderRadius={1} />}
+                        <Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={s(30)} color="#fff" />
+                        <Text style={[styles.psMenuRowText, { flex: 1 }]}>{label}</Text>
+                        <Ionicons name="chevron-forward" size={s(22)} color="#ffffff99" />
                       </TouchableOpacity>
-                      <View style={{ gap: 10, flex: 1 }}>
-                        <TouchableOpacity
-                          style={[
-                            styles.actionBtnSecondary,
-                            styles.actionBtnStretch,
-                            isBtn0Focused && styles.actionBtnSecondaryFocused,
-                          ]}
-                          activeOpacity={0.8}
-                          onPress={() => {
-                            onClose();
-                            onOpenAvatarModal?.();
-                          }}
-                          {...(Platform.OS === 'web' ? { onMouseEnter: () => { setPictureFocusArea('buttons'); setPictureButtonIndex(0); } } : {}) as any}
-                        >
-                          {isBtn0Focused && <SpinningBorderSearch size={s(180)} spread={2} borderRadius={1} />}
-                          <Ionicons name="person-circle-outline" size={s(18)} color="#FFF" />
-                          <Text style={[styles.actionBtnSecondaryText, isBtn0Focused && styles.actionBtnSecondaryTextFocused]}>
-                            {t('settings.chooseAvatar')}
-                          </Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[
-                            styles.actionBtnSecondary,
-                            styles.actionBtnStretch,
-                            isBtn1Focused && styles.actionBtnSecondaryFocused,
-                          ]}
-                          activeOpacity={0.8}
-                          onPress={handleSelectAvatar}
-                          {...(Platform.OS === 'web' ? { onMouseEnter: () => { setPictureFocusArea('buttons'); setPictureButtonIndex(1); } } : {}) as any}
-                        >
-                          {isBtn1Focused && <SpinningBorderSearch size={s(180)} spread={2} borderRadius={1} />}
-                          <Ionicons name="image-outline" size={s(18)} color="#FFF" />
-                          <Text style={[styles.actionBtnSecondaryText, isBtn1Focused && styles.actionBtnSecondaryTextFocused]}>
-                            {t('settings.profilePhoto')}
-                          </Text>
-                        </TouchableOpacity>
-                        {hasSteamAvatar && (
-                          <TouchableOpacity
-                            style={[
-                              styles.actionBtnSecondary,
-                              styles.actionBtnStretch,
-                              activeUser?.settings?.useSteamAvatar && { borderColor: '#1DB954' },
-                              isBtn2Focused && styles.actionBtnSecondaryFocused,
-                            ]}
-                            activeOpacity={0.8}
-                            onPress={() => onToggleSteamAvatar?.()}
-                            {...(Platform.OS === 'web' ? { onMouseEnter: () => { setPictureFocusArea('buttons'); setPictureButtonIndex(2); } } : {}) as any}
-                          >
-                            {isBtn2Focused && <SpinningBorderSearch size={s(180)} spread={2} borderRadius={1} />}
-                            <Ionicons name="logo-steam" size={s(18)} color="#FFF" />
-                            <Text style={[styles.actionBtnSecondaryText, isBtn2Focused && styles.actionBtnSecondaryTextFocused]}>
-                              {t('settings.useSteamAvatar')}
-                              {activeUser?.settings?.useSteamAvatar ? ' ✓' : ''}
-                            </Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                    </View>
+                    ))}
                   </View>
-                );
-              })()}
+                </Animated.View>
+              )}
 
               {profileEditSection === 'cover' && (
                 <View style={styles.profileDetailBlock}>
                   <Text style={styles.editListLabel}>{t('profile.coverImage')}</Text>
+                  {!!editCoverImage && (
+                    <Image source={resolveImageSource(editCoverImage)} contentFit="cover"
+                      style={{ width: '100%', height: s(320), borderRadius: s(12), marginBottom: s(24) }} />
+                  )}
                   <View style={styles.coverActionsRow}>
-                    <TouchableOpacity style={[styles.actionBtnSecondary, styles.actionBtnStretch]} onPress={handleSelectCover}>
+                    <TouchableOpacity style={[styles.actionBtnSecondary, styles.actionBtnStretch, detailFocus(0)]} onPress={() => { setDetailIndex(0); handleSelectCover(); }}>
                       <Ionicons name="image-outline" size={s(18)} color="#FFF" />
                       <Text style={styles.actionBtnSecondaryText}>{t('profile.coverImage')}</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={[styles.actionBtnSecondary, styles.actionBtnStretch]} onPress={openCoverSearch}>
+                    <TouchableOpacity style={[styles.actionBtnSecondary, styles.actionBtnStretch, detailFocus(1)]} onPress={openCoverSearch}>
                       <Ionicons name="cloud-download-outline" size={s(18)} color="#FFF" />
                       <Text style={styles.actionBtnSecondaryText}>{t('profile.coverSearchOnline')}</Text>
                     </TouchableOpacity>
@@ -2133,12 +2063,9 @@ export default function UserProfileView({
                         style={[
                           styles.actionBtnSecondary,
                           styles.actionBtnStretch,
-                          { backgroundColor: '#3D1E24', borderColor: '#772233' },
+                          { backgroundColor: '#3D1E24', borderColor: '#772233' }, detailFocus(2),
                         ]}
-                        onPress={() => {
-                          setEditCoverImage('');
-                          updateUser({ coverImage: '' });
-                        }}
+                        onPress={resetCover}
                       >
                         <Ionicons name="trash-outline" size={s(18)} color="#FF5566" />
                         <Text style={[styles.actionBtnSecondaryText, { color: '#FF5566' }]}>
@@ -2278,7 +2205,7 @@ export default function UserProfileView({
                   <Text style={styles.editListLabel}>{t('profile.about')}</Text>
                   <TextInput
                     ref={aboutInputRef}
-                    style={[styles.editInputWide, styles.editInputMultiline]}
+                    style={[styles.editInputWide, styles.editInputMultiline, detailFocus(0)]}
                     value={editAbout}
                     multiline
                     onChangeText={(text) => {
@@ -2292,7 +2219,7 @@ export default function UserProfileView({
                   {isProfileOnlineLinked && (
                     <View style={{ marginTop: s(12) }}>
                       <TouchableOpacity
-                        style={[styles.actionBtnSecondary, styles.actionBtnStretch]}
+                        style={[styles.actionBtnSecondary, styles.actionBtnStretch, detailFocus(1)]}
                         onPress={handlePushBio}
                         disabled={bioPushBusy}
                       >
@@ -2315,11 +2242,11 @@ export default function UserProfileView({
                 <View style={styles.profileDetailBlock}>
                   <Text style={styles.editListLabel}>{t('profile.languages')}</Text>
                   <View style={styles.languagePillsRow}>
-                    {LANGUAGE_OPTIONS.map((option) => (
+                    {LANGUAGE_OPTIONS.map((option, i) => (
                       <TouchableOpacity
                         key={option.id}
-                        style={[styles.platformBtn, language === option.id && styles.platformBtnActive]}
-                        onPress={() => changeLanguage(option.id)}
+                        style={[styles.platformBtn, language === option.id && styles.platformBtnActive, detailFocus(i)]}
+                        onPress={() => { setDetailIndex(i); changeLanguage(option.id); }}
                       >
                         <Text
                           style={[
@@ -2339,6 +2266,14 @@ export default function UserProfileView({
         </View>
       )}
 
+      {imageTarget && (
+        <ProfileImagePicker target={imageTarget} onClose={() => setImageTarget(null)}
+          onSelect={data => applyImage(imageTarget, data)} />
+      )}
+      {draft !== null && (
+        <VirtualKeyboard visible physicalText value={draft} onChange={setDraft}
+          onClose={() => setDraft(null)} onConfirm={confirmText} />
+      )}
       <OnlineUserFullProfile
         username={onlineProfileUsername}
         onClose={() => setOnlineProfileUsername(null)}

@@ -21,6 +21,10 @@ function loadLibraryHook() {
       notifyOnlineLibraryChanged() {},
       markOnlineLibraryLoaded() {},
     },
+    '@/services/epicLaunchService': {
+      isEpicGameInstalled: game => game.isInstalled === true,
+      resolveEpicLaunchPath: game => game.path,
+    },
     '@/services/steamLaunchService': {
       resolveLaunchPath: game => game.path,
       getSteamAppId: game => game.id.replace('steam_', ''),
@@ -74,7 +78,22 @@ test('Último jugado solo sustituye la tarjeta de Inicio y conserva el catálogo
     assert.equal(library.savedGames.find(g => g.id === 'a').isFavorite, true);
     assert.deepEqual(ids(library.currentData), ['5', '1', 'last_played', 'p', previous, 'more_library']);
   }
-  await React.act(() => root.render(React.createElement(Harness)));
+  const original = games.splice(0);
+  options.steamGames = ['1', '2', '3'].map(id => ({ id: 'steam_' + id, title: id }));
+  options.epicGames = [{ id: 'epic_a', isInstalled: true }, { id: 'epic_b', isInstalled: false }];
+  const render = () => React.act(() => root.render(React.createElement(Harness)));
+  await render();
+  await React.act(async () => library.loadApps());
+  assert.deepEqual(ids(library.currentData), ['5', '1', 'last_played', 'epic_a', 'more_library']);
+  options.installedSteamAppIds = new Set(['2', '3']);
+  await render();
+  assert.deepEqual(ids(library.currentData), ['5', '1', 'last_played', 'steam_2', 'epic_a', 'steam_3', 'more_library']);
+  games.push(...original);
+  await React.act(async () => library.loadApps());
+  check('a', 'b');
+  options.steamGames = [];
+  options.epicGames = [];
+  await render();
   await React.act(async () => library.loadApps());
   check('a', 'b');
   await React.act(() => library.markGameAsLastPlayed(library.games.find(g => g.id === 'b')));

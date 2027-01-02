@@ -87,6 +87,7 @@ const migrateCachedSteamGames = (parsed: any): ConsoleItem[] =>
 
 interface UseLibraryOptions {
     activeUser: UserProfile | null;
+    installedSteamAppIds: Set<string> | null;
     steamGames: ConsoleItem[];
     steamGamesRef: React.MutableRefObject<ConsoleItem[]>;
     epicGames: ConsoleItem[];
@@ -145,6 +146,7 @@ interface UseLibraryResult {
 
 export function useLibrary({
     activeUser,
+    installedSteamAppIds,
     steamGames,
     steamGamesRef,
     epicGames,
@@ -383,6 +385,24 @@ export function useLibrary({
             : media;
 
         if (currentRenderedTab === 'Games') {
+            // Sin historial ni tarjetas propias, mostrar instalaciones confirmadas.
+            // Alternar fuentes para no ocultar Epic si Steam llena todos los huecos.
+            if (!lastPlayedGameId && data.length === baseCards.length) {
+                const steam = installedSteamAppIds?.size ? steamGames.filter(game => {
+                    const id = getSteamAppId(game);
+                    return id && installedSteamAppIds.has(id) && !downloadsByAppId.has(id);
+                }) : [];
+                const epic = epicGames.filter(isEpicGameInstalled);
+                const seen = new Set<string>();
+                for (let i = 0; i < Math.max(steam.length, epic.length) && seen.size < 10; i++) {
+                    for (const game of [steam[i], epic[i]]) {
+                        if (!game || seen.has(game.id)) continue;
+                        seen.add(game.id);
+                        const path = game === steam[i] ? resolveLaunchPath(game) : resolveEpicLaunchPath(game);
+                        data.push({ ...game, path: path || game.path });
+                    }
+                }
+            }
             // Ten cards after Welcome, then the library. Store and Welcome are outside the limit.
             const firstSlot = data.findIndex(item => item.id === '1') + 1;
             data = data.slice(0, firstSlot + 10);
@@ -394,7 +414,7 @@ export function useLibrary({
             } as any);
         }
         return data;
-    }, [currentRenderedTab, nonSteamGames, lastPlayedGameId, downloadingSteamGames, playedSteamGames, pinnedSteamGames, playedEpicGames, pinnedEpicGames, media, t]);
+    }, [currentRenderedTab, installedSteamAppIds, steamGames, epicGames, downloadsByAppId, nonSteamGames, lastPlayedGameId, downloadingSteamGames, playedSteamGames, pinnedSteamGames, playedEpicGames, pinnedEpicGames, media, t]);
 
     const catalog = useMemo(() => {
         // Registros manuales de la DB (ediciones del usuario) que pisan los datos

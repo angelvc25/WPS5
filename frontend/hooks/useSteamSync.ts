@@ -100,6 +100,10 @@ const migrateCachedSteamGames = (parsed: any): ConsoleItem[] =>
       image: migrateSteamArtUrl(g?.image),
     }));
 
+// Una lista obtenida de los manifiestos locales no sustituye la colección de la cuenta.
+const hasSteamCollection = (games: (ConsoleItem & { localManifestOnly?: boolean })[]) =>
+  games.some(game => !game.localManifestOnly);
+
 function readSteamCache(steamId?: string): ConsoleItem[] {
   if (!steamId) return [];
   try {
@@ -231,8 +235,37 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
   useEffect(() => {
     if (!settled) return;
     if (Platform.OS !== 'web' || !(window as any).electronAPI?.getSteamInstalledApps) return;
-    fetchSteamInstalledAppIds().then(setInstalledSteamAppIds);
-  }, [settled]);
+    let cancelled = false;
+    fetchSteamInstalledAppIds().then(ids => {
+      if (!cancelled) setInstalledSteamAppIds(ids);
+    });
+    return () => { cancelled = true; };
+  }, [settled, steamProfile]);
+
+  // Al vincular Steam, Inicio no debe esperar a que el usuario abra Colección.
+  useEffect(() => {
+    if (!settled || !steamProfile || libraryTab === 'collection' || Platform.OS !== 'web') return;
+    if (!(window as any).electronAPI?.getSteamInstalledAppsDetailed) return;
+    let cancelled = false;
+    fetchSteamInstalledGamesDetailed().then(entries => {
+      if (cancelled) return;
+      setSteamGames(previous => {
+        const known = new Set(previous.map(game => game.id));
+        const additions = entries.flatMap(({ appId, name }) => {
+          const id = 'steam_' + appId;
+          if (known.has(id) || isIgnoredSteamGame({ id, name })) return [];
+          known.add(id);
+          return [{
+            id, title: name, platform: 'Steam', time: 'Steam', localManifestOnly: true,
+            path: buildSteamRunUrl(appId),
+            image: 'https://steamcdn-a.akamaihd.net/steam/apps/' + appId + '/library_600x900.jpg',
+          }];
+        });
+        return additions.length ? [...previous, ...additions] : previous;
+      });
+    });
+    return () => { cancelled = true; };
+  }, [settled, steamProfile, libraryTab]);
 
   // ── Effect: detectar fin de instalación de un juego de Steam ─────────────
   useEffect(() => {
@@ -707,7 +740,7 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
   useEffect(() => {
     if (!settled) return;
     if (libraryTab !== 'collection') return;
-    if (steamGames.length > 0 || loadingSteam) return;
+    if (hasSteamCollection(steamGamesRef.current)) return;
 
     const GLOBAL_STEAM_API_KEY = process.env.EXPO_PUBLIC_STEAM_API_KEY || 'B1F361EA3C07B455DC8B0D06ED179B00';
     const steamId = activeUser?.settings?.steamId;
@@ -718,15 +751,17 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
     if (cachedRaw) {
       try {
         const cached = migrateCachedSteamGames(JSON.parse(cachedRaw));
-        if (cached.length > 0) {
+        if (hasSteamCollection(cached)) {
           setSteamGames(cached);
           return;
         }
       } catch (e) { /* noop */ }
     }
 
+    let cancelled = false;
     setLoadingSteam(true);
     fetchSteamOwnedGames(GLOBAL_STEAM_API_KEY, steamId).then(async (gamesList) => {
+      if (cancelled) return;
       const baseFormatted: ConsoleItem[] = gamesList
         .filter((g: any) => !isIgnoredSteamGame({ id: `steam_${g.appid}`, title: g.name }))
         .map((g: any) => ({
@@ -768,20 +803,32 @@ export function useSteamSync({ activeUser, games, t, language: _language, librar
         })
       );
 
-      setSteamGames(withMetadata);
+      if (cancelled || loadedProfile.current !== steamId) return;
+      const local = new Map(steamGamesRef.current.map(game => [game.id, game]));
+      const collection: ConsoleItem[] = withMetadata.map(game => {
+        const previous = local.get(game.id);
+        local.delete(game.id);
+        return previous ? { ...previous, ...game, localManifestOnly: false } : game;
+      });
+      collection.push(...local.values());
+      setSteamGames(collection);
       try {
-        localStorage.setItem(`steam_games_${steamId}`, JSON.stringify(withMetadata));
+        localStorage.setItem(`steam_games_${steamId}`, JSON.stringify(collection));
       } catch (e) { /* noop */ }
       setLoadingSteam(false);
-    }).catch(() => setLoadingSteam(false));
-  }, [settled, libraryTab, activeUser, steamGames.length, loadingSteam, games]);
+    }).catch(() => { if (!cancelled) setLoadingSteam(false); });
+    return () => {
+      cancelled = true;
+      setLoadingSteam(false);
+    };
+  }, [settled, libraryTab, steamProfile]);
 
   // ── Effect: orphan installs (juegos instalados fuera de GetOwnedGames) ─────
   useEffect(() => {
     if (!settled) return;
     if (libraryTab !== 'collection') return;
     if (Platform.OS !== 'web' || !(window as any).electronAPI?.getSteamInstalledAppsDetailed) return;
-    if (steamGames.length === 0) return;
+    if (!hasSteamCollection(steamGames)) return;
 
     fetchSteamInstalledGamesDetailed().then(async (rawDetailed) => {
       const detailed = rawDetailed.filter(

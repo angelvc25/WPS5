@@ -121,6 +121,7 @@ interface SettingsViewProps {
   onSelectWallpaperFolder: () => void;
   onSelectCaptureFolder: () => void;
   onSelectRpcs3Folder: () => void;
+  avatarPickerOpen?: boolean;
   onOpenAvatarModal?: () => void;
   onSelectAvatarFolder?: () => void;
   onToggleSteamAvatar?: () => void;
@@ -148,6 +149,7 @@ export default function SettingsView({
   onSelectWallpaperFolder,
   onSelectCaptureFolder,
   onSelectRpcs3Folder,
+  avatarPickerOpen = false,
   onOpenAvatarModal,
   onSelectAvatarFolder,
   onToggleSteamAvatar,
@@ -735,7 +737,6 @@ export default function SettingsView({
     if (accessibilitySection === 'avatars') {
       const hasAvatarPath = !!activeUser?.settings?.avatarPath;
       if (subFocusIndex === 0) {
-        onClose();
         onOpenAvatarModal?.();
         return;
       }
@@ -1498,7 +1499,6 @@ export default function SettingsView({
                         isFocused(0, 0) && styles.rightItemFocused,
                       ]}
                       onPress={() => {
-                        onClose();
                         onOpenAvatarModal?.();
                       }}
                     >
@@ -2223,6 +2223,7 @@ export default function SettingsView({
           )}
           {(currentScreen === 'profile' || currentScreen === 'profile_edit') && (
             <UserProfileView
+              avatarPickerOpen={avatarPickerOpen}
               editOnly={currentScreen === 'profile_edit'}
               visible={visible}
               activeUser={activeUser}
@@ -2232,7 +2233,6 @@ export default function SettingsView({
               libraryGames={libraryGames}
               language={language}
               changeLanguage={changeLanguage}
-              onClose={onClose}
               onOpenAvatarModal={onOpenAvatarModal}
               onToggleSteamAvatar={onToggleSteamAvatar}
               onGamePress={onGamePress}

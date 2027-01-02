@@ -610,6 +610,7 @@ export default function ConsoleHome() {
     appsLoaded: _appsLoaded,
   } = useLibrary({
     activeUser,
+    installedSteamAppIds,
     steamGames,
     steamGamesRef,
     epicGames,
@@ -3238,6 +3239,7 @@ export default function ConsoleHome() {
         onSelectWallpaperFolder={handleSelectWallpaperFolder}
         onSelectCaptureFolder={handleSelectCaptureFolder}
         onSelectRpcs3Folder={handleSelectRpcs3Folder}
+        avatarPickerOpen={isAvatarModalVisible}
         onOpenAvatarModal={() => setAvatarModalVisible(true)}
         onSelectAvatarFolder={handleSelectAvatarFolder}
         onToggleSteamAvatar={handleToggleSteamAvatar}
