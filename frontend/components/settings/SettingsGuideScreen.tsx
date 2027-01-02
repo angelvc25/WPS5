@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import QuickGuide from '../QuickGuide';
+import { quickGuide } from '@/i18n/quickGuide';
 import { Linking, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -10,7 +12,19 @@ interface SettingsGuideScreenProps {
 }
 
 export function SettingsGuideScreen({ styles, s, onBack }: SettingsGuideScreenProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const [showGuide, setShowGuide] = useState(false);
+  useEffect(() => {
+    if (showGuide || typeof window === 'undefined') return;
+    function openGuide(e: KeyboardEvent) {
+      if (e.key !== 'Enter' || e.repeat) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setShowGuide(true);
+    }
+    window.addEventListener('keydown', openGuide, true);
+    return () => window.removeEventListener('keydown', openGuide, true);
+  }, [showGuide]);
 
   return (
     <View style={styles.contentWrapper}>
@@ -22,6 +36,12 @@ export function SettingsGuideScreen({ styles, s, onBack }: SettingsGuideScreenPr
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
+        <TouchableOpacity onPress={() => setShowGuide(true)}
+          style={[styles.supportLinkBtn, { alignSelf: 'center', marginBottom: s(24), borderWidth: 2, borderColor: '#c6e4ff' }]}>
+          <Ionicons name="compass-outline" size={s(28)} color="#fff" />
+          <Text style={styles.supportLinkBtnText}>{quickGuide[language].title}   ✕</Text>
+        </TouchableOpacity>
+        {showGuide && <QuickGuide onFinish={() => setShowGuide(false)} />}
         <View style={styles.supportMessageContainer}>
           <Ionicons
             name="heart-circle-sharp"

@@ -663,6 +663,116 @@ test('System notices use verified versions and track unseen themes per profile',
   assert.equal(notices.useRelease(), undefined);
 });
 
+test('La bienvenida solo aparece con datos vacíos y una lectura correcta', async () => {
+  const { needsWelcome, GUIDE_SEEN } = load('../services/firstRun.ts');
+  const storage = new (require('jsdom').JSDOM)('', { url: 'http://localhost/' }).window.localStorage;
+  const db = { users: [], games: [], media: [] };
+  const api = { getApps: async () => db };
+  assert.equal(await needsWelcome(storage, api), true);
+  for (const list of Object.values(db)) {
+    list.push({ id: 'existing' });
+    assert.equal(await needsWelcome(storage, api), false);
+    list.pop();
+  }
+  for (const key of ['console_users', 'steam_games_42', 'epic_games_cache', 'console_last_user_id', GUIDE_SEEN]) {
+    storage.setItem(key, '[1]');
+    assert.equal(await needsWelcome(storage, api), false);
+    storage.clear();
+  }
+  assert.equal(await needsWelcome(storage, { getApps: async () => { throw Error(); } }), false);
+});
+
+test('Primer arranque espera al splash, permite volver y no se repite tras completar o saltar', async t => {
+  const dom = new (require('jsdom').JSDOM)('', { url: 'http://localhost/' });
+  global.window = dom.window;
+  global.document = dom.window.document;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement('div');
+  const rootText = () => container.textContent;
+  const root = require('react-dom/client').createRoot(container);
+  t.after(async () => {
+    await React.act(() => root.unmount());
+    dom.window.close();
+    delete global.window;
+    delete global.document;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+  const view = ({ children }) => React.createElement('div', null, children);
+  const empty = () => null;
+  const sound = { soundService: { init() {}, playBack() {}, playNavigation() {}, playActivation() {} } };
+  const globals = { localStorage: window.localStorage, requestAnimationFrame: () => 0, cancelAnimationFrame() {} };
+  const translations = load('../i18n/translations.ts');
+  const guide = load('../i18n/quickGuide.ts');
+  const mocks = {
+    'react-native': {
+      Platform: { OS: 'web' }, View: view, Pressable: view, Modal: view, Text: view, TouchableOpacity: view,
+      StyleSheet: { create: x => x }, Easing: { bezier() {} },
+      Animated: { View: view, multiply() {}, timing: () => ({ start() {} }), Value: class { interpolate() {} } },
+      useWindowDimensions: () => ({ width: 1920, height: 1080 }),
+    },
+    'react-native-reanimated': { __esModule: true, default: { View: view }, FadeInRight: { duration() {} } },
+    'expo-linear-gradient': { LinearGradient: view }, '@expo/vector-icons': { Ionicons: empty },
+    'expo-image': { Image: empty }, '@/components/AppVideo': { ResizeMode: { COVER: 'cover' } },
+    '@/contexts/LanguageContext': { useTranslation: () => ({ language: 'es', setLanguage() {}, t: key => key }) },
+    '@/i18n/translations': translations, '@/i18n/quickGuide': guide, '@/constants/psIcons': { PSIcons: {} },
+    '@/services/firstRun': load('../services/firstRun.ts'), '@/services/soundService': sound,
+    '../services/soundService': sound, './FocusMotion': { useTravel: empty, MenuPresence: empty, Sweep: empty },
+    './PSIcon': empty, './BackgroundVideo': empty, './PowerExpandedCard': empty,
+  };
+  mocks['./QuickGuide'] = load('../components/QuickGuide.tsx', mocks);
+  let loginChecks = 0;
+  mocks['@/services/profileLogin'] = { automaticProfile() { loginChecks++; return null; } };
+  const Selector = load('../components/UserSelectScreen.tsx', mocks, globals).default;
+  const render = (key, inputEnabled) => React.act(async () =>
+    root.render(React.createElement(Selector, { key, inputEnabled, allowAutoLogin: true })));
+  const press = key => React.act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key, cancelable: true }));
+  });
+  const pages = guide.quickGuide.es.pages;
+  const shown = index => assert.ok(rootText().includes(pages[index][0]));
+  let users = [];
+  window.electronAPI = {
+    getUsers: async () => users, getApps: async () => ({ games: [], media: [] }),
+    saveUsers: list => { users = list; },
+  };
+  for (const mode of ['skip', 'complete']) {
+    window.localStorage.clear();
+    users = [];
+    await render(mode, false);
+    assert.equal(users.length, 0);
+    await render(mode, true);
+    shown(0);
+    await press('Enter');
+    shown(1);
+    await press('Escape');
+    shown(0);
+    if (mode === 'skip') await press('s');
+    else for (let i = 0; i < pages.length; i++) {
+      shown(i);
+      await press('Enter');
+    }
+    assert.equal(users[0].settings.language, 'es');
+    assert.ok(rootText().includes('Player 1'));
+    const before = loginChecks;
+    await render(mode + '-again', true);
+    assert.equal(loginChecks, before + 1);
+    assert.ok(rootText().includes('Player 1'));
+  }
+  const { SettingsGuideScreen } = load('../components/settings/SettingsGuideScreen.tsx', {
+    ...mocks, '../QuickGuide': mocks['./QuickGuide'],
+    'react-native': { ...mocks['react-native'], ScrollView: view },
+  });
+  const saved = window.localStorage.getItem('console_users');
+  await React.act(async () => root.render(React.createElement(SettingsGuideScreen, {
+    styles: {}, s: n => n, onBack() {},
+  })));
+  await press('Enter');
+  shown(0);
+  await press('Escape');
+  assert.ok(!rootText().includes(pages[0][0]));
+  assert.equal(window.localStorage.getItem('console_users'), saved);
+});
+
 test('Profile selector is visible in the static export before the first window resize', () => {
   const { JSDOM } = require('jsdom');
   const empty = () => null;

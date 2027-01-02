@@ -1,4 +1,7 @@
 import { ResizeMode } from '@/components/AppVideo';
+import QuickGuide from './QuickGuide';
+import { GUIDE_SEEN, needsWelcome } from '@/services/firstRun';
+import { isLanguage, LANGUAGE_STORAGE_KEY } from '@/i18n/translations';
 import { useTranslation } from '@/contexts/LanguageContext';
 import { toastService } from '@/services/toastService';
 import { Ionicons } from '@expo/vector-icons';
@@ -143,7 +146,9 @@ const DEFAULT_USERS: UserProfile[] = [
 
 // ─── Component ───────────────────────────────────────────────────────────────
 export default function UserSelectScreen({ onUserSelected, allowAutoLogin, inputEnabled = true }: UserSelectScreenProps) {
-  const { t } = useTranslation();
+  const { t, language, setLanguage } = useTranslation();
+  const [welcome, setWelcome] = useState(false);
+  const [ready, setReady] = useState(false);
   const autoAttempted = useRef(false);
   const [challenge, setChallenge] = useState<{ user: UserProfile; action: 'unlock' | 'delete' | 'rename' } | null>(null);
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -183,7 +188,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
   const isFirstPollRef = useRef(true);
   const selectedRef = useRef(false);
   const inputEnabledRef = useRef(inputEnabled);
-  inputEnabledRef.current = inputEnabled && !challenge;
+  inputEnabledRef.current = inputEnabled && ready && !challenge;
 
   // ── Inject CSS animations once ──────────────────────────────────────────
   useEffect(() => {
@@ -202,12 +207,30 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
     return () => { document.head.removeChild(style); };
   }, []);
 
+  function createDefaults() {
+    const profiles = DEFAULT_USERS.map(user => ({ ...user, settings: { ...user.settings, language } }));
+    localStorage.setItem('console_users', JSON.stringify(profiles));
+    setUsers(profiles);
+    setHoveredId(profiles[0].id);
+    if (Platform.OS === 'web') (window as any).electronAPI?.saveUsers(profiles);
+  }
+
+  function finishWelcome() {
+    createDefaults();
+    localStorage.setItem(GUIDE_SEEN, '1');
+    isFirstPollRef.current = true;
+    setWelcome(false);
+  }
+
   // ── Load users ──────────────────────────────────────────────────────────
   useEffect(() => {
+    let cancelled = false;
     const loadUsers = async () => {
+      let readFailed = false;
       if (Platform.OS === 'web' && (window as any).electronAPI) {
         try {
           const dbUsers = await (window as any).electronAPI.getUsers();
+          if (cancelled) return;
           if (dbUsers && dbUsers.length > 0) {
             // Al cargar desde la DB de Electron, fusionar con localStorage para
             // no perder campos que solo viven ahí (bootVideoPath, suspendVideoPath,
@@ -240,27 +263,35 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
             return;
           }
         } catch (err) {
+          readFailed = true;
           console.error('Error loading users from DB:', err);
         }
       }
 
       const saved = localStorage.getItem('console_users');
+      const api = Platform.OS === 'web' ? (window as any).electronAPI : undefined;
+      if (!readFailed && await needsWelcome(localStorage, api)) {
+        if (cancelled) return;
+        const preferred = typeof navigator !== 'undefined' ? navigator.language?.split('-')[0] : null;
+        if (!localStorage.getItem(LANGUAGE_STORAGE_KEY) && isLanguage(preferred)) setLanguage(preferred);
+        setWelcome(true);
+        return;
+      }
+      if (cancelled) return;
       if (saved) {
         const parsed = JSON.parse(saved);
         setUsers(parsed);
         setHoveredId(parsed[0]?.id ?? 'add');
+      } else if (!readFailed) {
+        createDefaults();
       } else {
-        localStorage.setItem('console_users', JSON.stringify(DEFAULT_USERS));
-        setUsers(DEFAULT_USERS);
-        setHoveredId(DEFAULT_USERS[0].id);
-        if (Platform.OS === 'web' && (window as any).electronAPI) {
-          (window as any).electronAPI.saveUsers(DEFAULT_USERS);
-        }
+        setHoveredId('add');
       }
     };
 
-    loadUsers();
+    loadUsers().finally(() => { if (!cancelled) setReady(true); });
     soundService.init();
+    return () => { cancelled = true; };
   }, []);
 
   // ── Menú contextual de perfil ───────────────────────────────────────────
@@ -274,7 +305,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
       name: `Player ${users.length + 1}`,
       avatar: 'assets/images/userDefault.jpeg',
       color: '#FFCC00',
-      settings: { autoPlayVideo: true, syncPreferences: DEFAULT_SYNC_PREFERENCES, language: 'en' },
+      settings: { autoPlayVideo: true, syncPreferences: DEFAULT_SYNC_PREFERENCES, language },
     };
     const newList = [...users, newUser];
     setUsers(newList);
@@ -365,7 +396,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
 
     // ── Keyboard navigation ──────────────────────────────────────────────
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!inputEnabledRef.current || isPowerMenuOpen) return;
+      if (!inputEnabledRef.current || welcome || isPowerMenuOpen || (e.repeat && e.key === 'Enter')) return;
       if (renaming) {
         if (e.key === 'Escape' && !saving.current) setRenaming(null);
         return;
@@ -374,7 +405,6 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
       if (!(e as any).fromGamepad) setInputMode('keyboard');
       // Con el menú abierto, todo el input se redirige al menú.
       if (menu) {
-        if (e.repeat && e.key === 'Enter') return;
         const optionCount = 2;
         if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
           soundService.playBack?.();
@@ -436,7 +466,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
 
     let wheelTimeout: ReturnType<typeof setTimeout> | null = null;
     const handleWheel = (e: WheelEvent) => {
-      if (!inputEnabledRef.current) return;
+      if (!inputEnabledRef.current || welcome) return;
       if (selectedRef.current) return;
       if (wheelTimeout || menu || renaming) return;
 
@@ -474,7 +504,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
         rafId = requestAnimationFrame(poll);
         return;
       }
-      const gp = navigator.getGamepads()[0];
+      const gp = navigator.getGamepads?.().find(pad => pad?.connected);
       if (gp) {
         if (isFirstPollRef.current) {
           isFirstPollRef.current = false;
@@ -520,7 +550,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
         window.removeEventListener('wheel', handleWheel);
       }
     };
-  }, [hoveredId, users, menu, renaming, lastIndex, isPowerMenuOpen]);
+  }, [hoveredId, users, menu, renaming, lastIndex, isPowerMenuOpen, welcome]);
 
   const handleSelect = (user: UserProfile) => {
     if (!inputEnabledRef.current) return;
@@ -534,13 +564,13 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
   };
 
   useEffect(() => {
-    if (!allowAutoLogin || !inputEnabled || !users.length || autoAttempted.current) return;
+    if (!ready || welcome || !allowAutoLogin || !inputEnabled || !users.length || autoAttempted.current) return;
     autoAttempted.current = true;
     const target = automaticProfile();
     const user = users.find(u => u.id === target);
     if (user) handleSelect(user);
     else if (target) setAutomaticProfile(null);
-  }, [allowAutoLogin, inputEnabled, users]);
+  }, [ready, welcome, allowAutoLogin, inputEnabled, users]);
 
   const finishSelection = (user: UserProfile) => {
     selectedRef.current = true;
@@ -583,6 +613,8 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
     outputRange: [0, -5],
   });
 
+  if (welcome) return inputEnabled ? <QuickGuide firstRun onFinish={finishWelcome} /> : null;
+
   if (challenge) {
     const { user, action } = challenge;
     return (
@@ -603,7 +635,7 @@ export default function UserSelectScreen({ onUserSelected, allowAutoLogin, input
   }
 
   return (
-    <View style={styles.container} pointerEvents={inputEnabled ? 'auto' : 'none'}
+    <View style={styles.container} pointerEvents={inputEnabled && ready ? 'auto' : 'none'}
       onLayout={({ nativeEvent: { layout } }) => {
         if (layout.width > 0 && layout.height > 0) {
           setBounds({ width: layout.width, height: layout.height });
